@@ -1,0 +1,4 @@
+#!/bin/sh
+# Repo hooks, enabled per clone with:  git config core.hooksPath .githooks
+# Runs the pre-commit framework (gitleaks, ruff, pyright, file checks) on staged files.
+exec uv run --quiet pre-commit run --hook-stage pre-commit

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks AI attribution lines (Co-Authored-By: <AI>, "Generated with <AI>").
+exec uv run --quiet pre-commit run --hook-stage commit-msg --commit-msg-filename "$1"

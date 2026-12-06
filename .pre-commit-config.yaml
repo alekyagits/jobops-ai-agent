@@ -1,3 +1,5 @@
+default_stages: [pre-commit]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -14,6 +16,17 @@ repos:
   # uv.lock and the CI pipeline (one source of truth for tool versions).
   - repo: local
     hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact -v
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: no-ai-attribution
+        name: no AI attribution in commit message
+        entry: uv run python scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]
       - id: ruff
         name: ruff check
         entry: uv run ruff check --fix
