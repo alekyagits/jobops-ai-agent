@@ -29,9 +29,26 @@ make down                # stop (data volumes are kept)
 
 | Service | URL |
 | --- | --- |
-| App | http://127.0.0.1:8000 (health: `/healthz`) |
+| App | http://127.0.0.1:8000 (health: `/healthz`, demo trace: `/hello`) |
 | Grafana | http://127.0.0.1:3000 |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
 | OTLP | gRPC `127.0.0.1:4317`, HTTP `127.0.0.1:4318` |
 
 Secrets live only in `.env`, which is git-ignored.
+
+## Profiles
+
+A profile holds one job seeker's target roles, experience band, locations, scoring weights
+and experience bank. Real profiles go in `profiles/` and are git-ignored; only
+[`profiles/example.yaml`](profiles/example.yaml), with fake data, is committed.
+
+## Project docs
+
+- [Contributing](CONTRIBUTING.md): branches, commits, checks
+- [Security policy](SECURITY.md): how to report a vulnerability
+- [Docs](docs/): architecture decisions, runbooks, postmortems
+
+## License
+
+No license, by decision ([ADR 0002](docs/adr/0002-no-license.md)). The code is public to
+read, but all rights are reserved: it may not be copied, modified or redistributed.

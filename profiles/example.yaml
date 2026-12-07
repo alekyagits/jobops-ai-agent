@@ -1,0 +1,66 @@
+# Example profile with FAKE data. Real profiles live next to this file and are git-ignored
+# (only example.yaml is committed). Copy it to profiles/<you>.yaml and fill in your own.
+
+profile:
+  id: example
+  name: Asha Example            # fake person
+  target_roles:
+    - Software Engineer
+    - DevOps/SRE
+    - Automation Engineer
+    - AI Engineer
+  experience_band:
+    min_years: 0
+    max_years: 3                # "under 3 years", junior to mid
+  locations:
+    - city: Hyderabad
+      work_modes: [remote, hybrid, onsite]
+    - city: Bangalore
+      work_modes: [remote, hybrid, onsite]
+    - city: India
+      work_modes: [remote]      # remote anywhere in India
+  hard_filters: []              # none: a mismatch lowers the score instead of hiding the job
+  visa_sponsorship_needed: false
+  # Scoring weights (sum to 100); starting values, tuned against the eval set in M3.
+  weights:
+    role_fit: 30
+    skills: 30
+    experience: 20
+    location: 15
+    freshness: 5
+  resume_path: null             # set to a local PDF path when ready; PDFs are git-ignored
+
+# The experience bank is the single source of truth for scoring and tailoring.
+# Every entry has a stable id; tailored resume lines must trace back to one.
+experience_bank:
+  roles:
+    - id: role-acme-intern
+      title: Software Engineering Intern
+      company: Acme Widgets (fictional)
+      start: 2025-01
+      end: 2025-06
+      bullets:
+        - id: b-acme-ci
+          text: Cut CI time from 14 to 6 minutes by caching dependencies and splitting test jobs.
+          skills: [GitLab CI, Docker, Python]
+          metric: "CI time -57%"
+        - id: b-acme-api
+          text: Built a FastAPI service for internal inventory lookups used by 3 teams.
+          skills: [Python, FastAPI, PostgreSQL]
+  projects:
+    - id: proj-homelab
+      name: Homelab Kubernetes cluster
+      bullets:
+        - id: b-homelab-k8s
+          text: Ran a 3-node k3s cluster with Terraform, Argo CD and Prometheus alerting.
+          skills: [Kubernetes, Terraform, Argo CD, Prometheus]
+  skills:
+    - id: s-python
+      name: Python
+      level: strong
+    - id: s-kubernetes
+      name: Kubernetes
+      level: working
+    - id: s-terraform
+      name: Terraform
+      level: working
