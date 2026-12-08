@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     postgres_host: str = "127.0.0.1"
     postgres_host_port: int = 5433
 
+    # Polite collection (R2.4). Requests per second per source; sources not listed use
+    # their adapter's default. Env example: JOBOPS_SOURCE_RATE_LIMITS={"greenhouse": 2}
+    jobops_user_agent: str = "jobops/0.1 (+https://example.com/contact)"
+    jobops_source_rate_limits: dict[str, float] = {}
+    jobops_http_max_attempts: int = 4
+    jobops_http_timeout_s: float = 20.0
+
     def sqlalchemy_url(self) -> str:
         """Database URL with the psycopg 3 driver, which SQLAlchemy needs spelled out."""
         if self.database_url:
