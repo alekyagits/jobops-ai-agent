@@ -1,0 +1,45 @@
+[
+  {
+    "id": "0f6b1c3e-1111-4a2b-9c3d-000000000001",
+    "text": " DevOps Engineer ",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/0f6b1c3e-1111-4a2b-9c3d-000000000001",
+    "applyUrl": "https://jobs.lever.co/examplecorp/0f6b1c3e-1111-4a2b-9c3d-000000000001/apply",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "team": "Platform",
+      "location": "Bengaluru",
+      "allLocations": ["Bengaluru", "Hyderabad"]
+    },
+    "country": "IN",
+    "workplaceType": "hybrid",
+    "createdAt": 1796800000000,
+    "description": "<div>Build and run our CI/CD platform.</div>",
+    "descriptionPlain": "Build and run our CI/CD platform.",
+    "lists": [
+      {"text": "What you'll do:", "content": "<li>Own Terraform modules</li><li>Run Kubernetes</li>"},
+      {"text": "You have:", "content": "<li>1-3 years with Linux and Python</li>"}
+    ],
+    "additional": "<div>Example Corp is an equal opportunity employer.</div>"
+  },
+  {
+    "id": "0f6b1c3e-1111-4a2b-9c3d-000000000002",
+    "text": "QA Automation Engineer",
+    "hostedUrl": "https://jobs.lever.co/examplecorp/0f6b1c3e-1111-4a2b-9c3d-000000000002",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "team": "Engineering",
+      "location": "Remote - India"
+    },
+    "workplaceType": "remote",
+    "createdAt": null,
+    "description": "",
+    "lists": [],
+    "additional": ""
+  },
+  {
+    "id": "0f6b1c3e-1111-4a2b-9c3d-000000000003",
+    "categories": {"location": "Pune"}
+  }
+]
