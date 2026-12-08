@@ -39,6 +39,14 @@ typecheck:
 
 test:
   stage: test
+  services:
+    - name: postgres:17-alpine
+      alias: db
+  variables:
+    POSTGRES_USER: jobops
+    POSTGRES_PASSWORD: ci-only-throwaway  # gitleaks:allow - disposable CI service
+    POSTGRES_DB: jobops
+    DATABASE_URL: postgresql://jobops:ci-only-throwaway@db:5432/jobops  # gitleaks:allow
   script:
     - uv run pytest --cov=jobops --cov-report=term --junitxml=report.xml
   coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%/'
