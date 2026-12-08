@@ -7,6 +7,7 @@ and a fixed parser can be replayed against past runs with ``raw_fetches_for``.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hashlib
 import logging
@@ -19,7 +20,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import RawFetch, Run
-from jobops.sources.base import RunReport, current_company
+from jobops.sources import ADAPTERS, PoliteClient, collect_all
+from jobops.sources.base import CompanyTarget, RunReport, SourceAdapter, current_company
 
 log = logging.getLogger(__name__)
 
@@ -33,11 +35,11 @@ def start_run(engine: Engine, trigger: str = "scheduled") -> int:
         return run.id
 
 
-def finish_run(engine: Engine, run_id: int, report: RunReport) -> None:
+def finish_run(engine: Engine, run_id: int, report: RunReport, status: str | None = None) -> None:
     """Store the run's final status, counts per source and end time."""
     with Session(engine) as s:
         run = s.get_one(Run, run_id)
-        run.status = report.status
+        run.status = status or report.status
         run.counts = report.counts
         run.finished_at = datetime.now(UTC)
         s.commit()
@@ -82,3 +84,58 @@ def raw_fetches_for(engine: Engine, run_id: int, source: str | None = None) -> S
         query = query.where(RawFetch.source == source)
     with Session(engine, expire_on_commit=False) as s:
         return s.scalars(query).all()
+
+
+async def run_pipeline(
+    engine: Engine,
+    sources: Sequence[str] | None = None,
+    trigger: str = "manual",
+    client: PoliteClient | None = None,
+) -> tuple[int, RunReport]:
+    """One ingestion run: start a run row, fetch every enabled watchlist company for
+    each source, store raw responses as they arrive, then record status and counts."""
+    from jobops.watchlist import targets  # local: watchlist imports sources
+
+    names = list(sources) if sources else list(ADAPTERS)
+    unknown = [n for n in names if n not in ADAPTERS]
+    if unknown:
+        raise ValueError(f"no adapter for {unknown}; known: {sorted(ADAPTERS)}")
+    work: list[tuple[SourceAdapter, Sequence[CompanyTarget]]] = [
+        (ADAPTERS[n](), targets(engine, n)) for n in names
+    ]
+
+    run_id = start_run(engine, trigger)
+    http = client or PoliteClient()
+    http.on_response = RawFetchRecorder(engine, run_id)
+    try:
+        async with http:
+            report = await collect_all(http, work)
+    except BaseException:
+        finish_run(engine, run_id, RunReport({}), status="failed")
+        raise
+    finish_run(engine, run_id, report)
+    return run_id, report
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="python -m jobops.ingest", description="Run ingestion once")
+    p.add_argument("sources", nargs="*", help=f"default: all ({', '.join(ADAPTERS)})")
+    a = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    from jobops.db import make_engine
+
+    engine = make_engine()
+    try:
+        run_id, report = asyncio.run(run_pipeline(engine, a.sources, trigger="manual"))
+    finally:
+        engine.dispose()
+    print(f"run {run_id}: {report.status}")
+    for source, result in report.results.items():
+        print(f"  {source}: {result.fetched} postings, {len(result.errors)} errors")
+        for err in result.errors:
+            print(f"    - {err}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,45 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/examplecorp/jobs/1001",
+      "internal_job_id": 501,
+      "location": {"name": "Bengaluru, India"},
+      "metadata": [],
+      "id": 1001,
+      "updated_at": "2026-12-01T10:15:00-05:00",
+      "requisition_id": "EX-1",
+      "title": "  Site Reliability Engineer  ",
+      "company_name": "Example Corp",
+      "first_published": "2026-11-28T09:00:00-05:00",
+      "language": "en",
+      "content": "&lt;p&gt;Run &lt;strong&gt;Kubernetes&lt;/strong&gt; &amp;amp; Terraform at scale.&lt;/p&gt;",
+      "departments": [{"id": 1, "name": "Infrastructure", "child_ids": [], "parent_id": null}],
+      "offices": [
+        {"id": 11, "name": "Bengaluru", "location": "Bengaluru, India", "child_ids": [], "parent_id": null},
+        {"id": 12, "name": "Hyderabad", "location": "Hyderabad, India", "child_ids": [], "parent_id": null}
+      ]
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/examplecorp/jobs/1002",
+      "internal_job_id": 502,
+      "location": {"name": "Remote - India"},
+      "metadata": [],
+      "id": 1002,
+      "updated_at": "2026-12-05T08:00:00Z",
+      "requisition_id": "EX-2",
+      "title": "Automation Engineer",
+      "company_name": "Example Corp",
+      "language": "en",
+      "content": null,
+      "departments": [],
+      "offices": []
+    },
+    {
+      "absolute_url": "https://job-boards.greenhouse.io/examplecorp/jobs/1003",
+      "id": 1003,
+      "title": "",
+      "location": {"name": "Pune, India"}
+    }
+  ],
+  "meta": {"total": 3}
+}
