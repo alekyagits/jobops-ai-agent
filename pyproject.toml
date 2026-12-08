@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.115",
+    "httpx2>=2.18.0",
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",
     "opentelemetry-instrumentation-fastapi>=0.67b1",
     "opentelemetry-instrumentation-logging>=0.67b1",
@@ -19,6 +20,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0",
     "sqlalchemy>=2.0",
+    "tenacity>=9.2.1",
     "uvicorn[standard]>=0.32",
 ]
 
@@ -31,7 +33,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.18.0",
     "pre-commit>=4.0",
     "pyright>=1.1.390",
     "pytest>=8.3",
