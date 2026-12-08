@@ -46,8 +46,7 @@ def test_every_adapter_output_converts(source: str) -> None:
         assert norm.company == "Example Corp" and norm.company_id == 7
         assert norm.title == sp.title
         assert norm.apply_url == sp.url
-        assert norm.locations == sp.locations
-        assert norm.work_mode == "unknown"  # filled by the location parser (JOB-31)
+        assert norm.locations, "every sample posting has a place"
         if norm.description_html:
             assert "<script" not in norm.description_html
             assert norm.description_text
@@ -73,6 +72,15 @@ def test_lever_sections_become_bullets() -> None:
         "Example Corp is an equal opportunity employer."
     )
     assert (devops.experience_min, devops.experience_max) == (1.0, 3.0)
+
+
+@pytest.mark.parametrize("source", sorted(SAMPLES))
+def test_locations_and_work_mode_are_parsed(source: str) -> None:
+    by_id = {p.external_id: from_source(p) for p in sample_postings(source)}
+    first, remote, *_ = by_id.values()
+    assert first.locations == ("Bengaluru, India", "Hyderabad, India")
+    assert remote.locations == ("Remote, India",)
+    assert remote.work_mode == "remote"
 
 
 def test_title_experience_counts_when_description_is_silent() -> None:
