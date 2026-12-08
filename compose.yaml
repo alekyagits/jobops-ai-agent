@@ -20,6 +20,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Scheduler + worker: ingestion at 08:00, 13:00 and 19:00 IST, catch-up on start.
+  worker:
+    image: jobops:dev
+    command: ["python", "-m", "jobops.worker"]
+    # The image's healthcheck probes the web app's /healthz; the worker serves no HTTP.
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-jobops}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-jobops}
+      JOBOPS_USER_AGENT: ${JOBOPS_USER_AGENT:-jobops/0.1 (+https://example.com/contact)}
+      OTEL_SERVICE_NAME: jobops-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      lgtm:
+        condition: service_healthy
+    restart: unless-stopped
+
   # One-shot: applies database migrations and syncs the watchlist, then exits.
   # The app waits for it.
   migrate:
