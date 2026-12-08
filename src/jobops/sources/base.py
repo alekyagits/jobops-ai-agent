@@ -15,6 +15,7 @@ import asyncio
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
@@ -62,6 +63,12 @@ class SourceAdapter(ABC):
         """Return the company's current postings. Raise on failure; never swallow."""
 
 
+#: The company an adapter is fetching right now, so the raw-storage hook can tag each
+#: response with it. Set by ``collect_source``; each asyncio task (one per source) sees
+#: only its own value.
+current_company: ContextVar[CompanyTarget | None] = ContextVar("current_company", default=None)
+
+
 @dataclass
 class SourceResult:
     """Outcome of one source in one run."""
@@ -106,6 +113,7 @@ async def collect_source(
     result = SourceResult(source=adapter.name)
     with tracer.start_as_current_span(f"source {adapter.name}") as span:
         for company in companies:
+            current_company.set(company)
             try:
                 postings = await adapter.fetch(client, company)
             except FetchError as exc:
@@ -120,6 +128,7 @@ async def collect_source(
                 continue
             result.postings.extend(postings)
             result.fetched += len(postings)
+        current_company.set(None)
         span.set_attribute("jobops.source", adapter.name)
         span.set_attribute("jobops.fetched", result.fetched)
         span.set_attribute("jobops.errors", len(result.errors))
