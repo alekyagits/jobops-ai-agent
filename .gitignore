@@ -29,3 +29,6 @@ profiles/*
 Thumbs.db
 .idea/
 .vscode/
+
+# CI cache
+.uv-cache/
