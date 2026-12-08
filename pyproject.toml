@@ -13,6 +13,7 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.67b1",
     "opentelemetry-instrumentation-logging>=0.67b1",
     "opentelemetry-sdk>=1.46.1",
+    "pyyaml>=6.0",
     "uvicorn[standard]>=0.32",
 ]
 
@@ -31,6 +32,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 # --- ruff -------------------------------------------------------------------
