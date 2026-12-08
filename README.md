@@ -75,6 +75,12 @@ in `raw_fetch`. The postings are then normalized and upserted into `posting`, on
 per job (company, normalized title and locations), with one `posting_source` row per
 listing. Running it again adds no duplicates; the `new` count says what was new.
 
+Each posting is labelled `new`, `updated` (its content changed), `reposted` (back after
+closing, or listed again under a new id) or `closed`. A posting closes when every
+source that lists it has answered **2 runs in a row** without it. A company whose fetch
+failed is skipped, so a timeout never closes anything. Postings of companies switched
+off in the watchlist close at once. Each run's counts include `closed`.
+
 ### Scheduler
 
 The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
