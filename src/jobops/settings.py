@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from urllib.parse import quote
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,8 @@ class Settings(BaseSettings):
     jobops_source_rate_limits: dict[str, float] = {}
     jobops_http_max_attempts: int = 4
     jobops_http_timeout_s: float = 20.0
+    #: Closed postings and raw responses older than this are deleted (R10).
+    jobops_retention_days: int = Field(default=14, ge=1)
 
     def sqlalchemy_url(self) -> str:
         """Database URL with the psycopg 3 driver, which SQLAlchemy needs spelled out."""

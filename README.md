@@ -92,6 +92,19 @@ span `ingest run`, one child span per source and one for `store postings`).
 docker compose logs -f worker      # watch runs
 ```
 
+### Retention
+
+Every day at **03:00 IST** the worker deletes postings closed more than 14 days ago
+(with their listings) and raw responses fetched more than 14 days ago
+(`JOBOPS_RETENTION_DAYS`). Open postings and run history are kept. A posting that any
+other table points at (saved, applied to or tracked, from M4/M5 on) is never deleted;
+those tables are found in the database catalog, so new ones are covered automatically.
+
+```sh
+uv run python -m jobops.retention --dry-run   # what would be deleted
+uv run python -m jobops.retention             # delete now
+```
+
 Database tests create and drop their own throwaway database, so they need the stack
 up (`make up`); without a reachable Postgres they are skipped.
 
