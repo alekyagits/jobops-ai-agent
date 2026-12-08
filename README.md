@@ -29,6 +29,7 @@ make down                # stop (data volumes are kept)
 
 | Service | URL |
 | --- | --- |
+| Worker | no port; runs the schedule (`docker compose logs worker`) |
 | App | http://127.0.0.1:8000 (health: `/healthz`, demo trace: `/hello`) |
 | Grafana | http://127.0.0.1:3000 |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
@@ -70,7 +71,18 @@ uv run python -m jobops.ingest greenhouse    # one source
 ```
 
 Each run gets a row in `run` (status and counts per source) and every response is kept
-in `raw_fetch`. The scheduler (JOB-26) runs this three times a day.
+in `raw_fetch`.
+
+### Scheduler
+
+The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
+periodic task). When it starts after a missed slot (the laptop was off), it queues
+exactly one catch-up run. Each run is one trace in Grafana (service `jobops-worker`,
+span `ingest run`, one child span per source).
+
+```sh
+docker compose logs -f worker      # watch runs
+```
 
 Database tests create and drop their own throwaway database, so they need the stack
 up (`make up`); without a reachable Postgres they are skipped.

@@ -1,0 +1,208 @@
+"""Scheduler: slots in IST, exactly one catch-up after a missed run, one trace per run."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import datetime, timedelta
+
+import croniter
+import httpx2 as httpx
+import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from procrastinate.testing import InMemoryConnector
+from sqlalchemy import Engine, delete, text
+from sqlalchemy.orm import Session
+
+import jobops.ingest
+import jobops.sources.base
+from jobops import worker
+from jobops.db.models import Company, Run
+from jobops.ingest import run_pipeline
+from jobops.sources import PoliteClient
+from jobops.watchlist import Entry, sync
+
+pytestmark = pytest.mark.anyio
+IST = worker.IST
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+def at(day: int, hour: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, day, hour, minute, tzinfo=IST)
+
+
+# --- schedule ---------------------------------------------------------------------
+
+
+def test_periodic_task_fires_at_the_three_ist_slots() -> None:
+    registry = worker.app.periodic_registry.periodic_tasks  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    [task] = list(registry.values())  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    name: str = task.task.name  # pyright: ignore[reportUnknownMemberType]
+    assert (task.cron, task.tzinfo, name) == (worker.CRON, IST, "ingest.scheduled")
+
+    it = croniter.croniter(task.cron, at(8, 6))
+    fires = [it.get_next(datetime) for _ in range(4)]
+    assert fires == [at(8, 8), at(8, 13), at(8, 19), at(9, 8)]
+    assert all(f.utcoffset() == timedelta(hours=5, minutes=30) for f in fires)
+
+
+@pytest.mark.parametrize(
+    ("now", "slot"),
+    [
+        (at(8, 7, 59), at(7, 19)),  # before 08:00: yesterday evening
+        (at(8, 8, 0), at(8, 8)),
+        (at(8, 12, 30), at(8, 8)),
+        (at(8, 13, 0), at(8, 13)),
+        (at(8, 23, 0), at(8, 19)),
+    ],
+)
+def test_last_slot(now: datetime, slot: datetime) -> None:
+    assert worker.last_slot(now) == slot
+
+
+def test_last_slot_accepts_utc() -> None:
+    utc_now = at(8, 13, 30).astimezone(datetime.now().astimezone().tzinfo)
+    assert worker.last_slot(utc_now) == at(8, 13)
+
+
+# --- catch-up ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def clean(engine: Engine) -> Iterator[Engine]:
+    def wipe() -> None:
+        with Session(engine) as s:
+            s.execute(delete(Run))
+            s.execute(text("DELETE FROM procrastinate_jobs"))
+            s.commit()
+
+    wipe()
+    yield engine
+    wipe()
+
+
+def add_run(engine: Engine, trigger: str, started: datetime) -> None:
+    with Session(engine) as s:
+        s.add(Run(trigger=trigger, started_at=started, status="succeeded"))
+        s.commit()
+
+
+def test_catch_up_when_never_run(clean: Engine) -> None:
+    assert worker.needs_catch_up(clean, at(8, 15)) is True
+
+
+def test_no_catch_up_inside_procrastinate_grace_window(clean: Engine) -> None:
+    assert worker.needs_catch_up(clean, at(8, 13, 5)) is False
+
+
+def test_no_catch_up_when_slot_already_ran(clean: Engine) -> None:
+    add_run(clean, "scheduled", at(8, 13, 0))
+    assert worker.needs_catch_up(clean, at(8, 18)) is False
+
+
+def test_earlier_run_does_not_cover_a_later_slot(clean: Engine) -> None:
+    add_run(clean, "scheduled", at(8, 8, 0))
+    assert worker.needs_catch_up(clean, at(8, 18)) is True
+
+
+def test_previous_catch_up_covers_the_slot(clean: Engine) -> None:
+    add_run(clean, "catch_up", at(8, 14, 0))
+    assert worker.needs_catch_up(clean, at(8, 18)) is False
+
+
+def test_manual_runs_do_not_count(clean: Engine) -> None:
+    add_run(clean, "manual", at(8, 14, 0))
+    assert worker.needs_catch_up(clean, at(8, 18)) is True
+
+
+def test_queued_ingest_job_blocks_catch_up(clean: Engine) -> None:
+    with Session(clean) as s:
+        s.execute(
+            text(
+                "INSERT INTO procrastinate_jobs (queue_name, task_name, lock, queueing_lock, "
+                "args, status) VALUES ('default', 'ingest.scheduled', NULL, NULL, '{}', 'todo')"
+            )
+        )
+        s.commit()
+    assert worker.needs_catch_up(clean, at(8, 18)) is False
+
+
+async def test_exactly_one_catch_up_is_queued(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "engine", lambda: clean)
+    connector = InMemoryConnector()
+    with worker.app.replace_connector(connector):
+        # Missed several slots; the worker restarts twice before the job runs.
+        results = [await worker.maybe_catch_up(at(9, 18)) for _ in range(3)]
+    assert results == [True, False, False]
+    queued = [j for j in connector.jobs.values() if j["task_name"] == "ingest.catch_up"]
+    assert len(queued) == 1
+    assert queued[0]["queueing_lock"] == worker.QUEUEING_LOCK
+
+
+async def test_tasks_run_the_pipeline_with_the_right_trigger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def fake_pipeline(_engine: object, trigger: str) -> tuple[int, object]:
+        calls.append(trigger)
+        return 42, None
+
+    monkeypatch.setattr(worker, "run_pipeline", fake_pipeline)
+    monkeypatch.setattr(worker, "engine", lambda: None)
+    assert await worker.scheduled_ingest(timestamp=int(at(8, 8).timestamp())) == 42
+    assert await worker.catch_up_ingest() == 42
+    assert calls == ["scheduled", "catch_up"]
+
+
+# --- tracing ----------------------------------------------------------------------
+
+
+async def test_one_trace_per_run(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(jobops.ingest, "tracer", provider.get_tracer("test"))
+    monkeypatch.setattr(jobops.sources.base, "tracer", provider.get_tracer("test"))
+
+    with Session(engine) as s:
+        s.execute(delete(Company))
+        s.commit()
+    sync(
+        engine,
+        [
+            Entry(name="Acme", board_slug="acme", ats="greenhouse"),
+            Entry(name="Beta", board_slug="beta", ats="lever"),
+        ],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if "greenhouse" in request.url.host:
+            return httpx.Response(200, json={"jobs": []})
+        return httpx.Response(200, json=[])
+
+    client = PoliteClient(
+        user_agent="jobops-test",
+        rate_overrides={"greenhouse": 1000, "lever": 1000},
+        transport=httpx.MockTransport(handler),
+    )
+    run_id, _ = await run_pipeline(engine, ["greenhouse", "lever"], "scheduled", client)
+
+    spans = exporter.get_finished_spans()
+    [root] = [s for s in spans if s.name == "ingest run"]
+    assert root.parent is None
+    assert root.attributes is not None
+    assert root.attributes["jobops.run_id"] == run_id
+    assert root.attributes["jobops.status"] == "succeeded"
+    assert root.context is not None
+    assert {s.context.trace_id for s in spans if s.context} == {root.context.trace_id}
+    assert sorted(s.name for s in spans if s.parent) == ["source greenhouse", "source lever"]

@@ -112,10 +112,11 @@ def instrument_app(
     )
 
 
-def setup_telemetry(app: FastAPI) -> bool:
+def setup_telemetry(app: FastAPI | None = None) -> bool:
     """Export traces, metrics and logs over OTLP if an endpoint is configured.
 
-    Returns True when exporting is on. The exporters read the standard
+    Pass the FastAPI app to also trace every HTTP request; the worker calls it with no
+    app. Returns True when exporting is on. The exporters read the standard
     ``OTEL_EXPORTER_OTLP_*`` environment variables themselves.
     """
     if not os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
@@ -137,7 +138,8 @@ def setup_telemetry(app: FastAPI) -> bool:
     set_logger_provider(logger_provider)
     logging.getLogger().addHandler(LoggingHandler(logger_provider=logger_provider))
 
-    instrument_app(app, tracer_provider, meter_provider)
+    if app is not None:
+        instrument_app(app, tracer_provider, meter_provider)
 
     # Flush anything still buffered when the process exits.
     atexit.register(logger_provider.shutdown)

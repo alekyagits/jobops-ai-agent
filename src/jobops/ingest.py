@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx2 as httpx
+from opentelemetry import trace
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ from jobops.sources import ADAPTERS, PoliteClient, collect_all
 from jobops.sources.base import CompanyTarget, RunReport, SourceAdapter, current_company
 
 log = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 
 def start_run(engine: Engine, trigger: str = "scheduled") -> int:
@@ -107,13 +109,29 @@ async def run_pipeline(
     run_id = start_run(engine, trigger)
     http = client or PoliteClient()
     http.on_response = RawFetchRecorder(engine, run_id)
-    try:
-        async with http:
-            report = await collect_all(http, work)
-    except BaseException:
-        finish_run(engine, run_id, RunReport({}), status="failed")
-        raise
-    finish_run(engine, run_id, report)
+    # One trace per run: the source spans from collect_all are children of this span.
+    with tracer.start_as_current_span("ingest run") as span:
+        span.set_attribute("jobops.run_id", run_id)
+        span.set_attribute("jobops.trigger", trigger)
+        span.set_attribute("jobops.sources", names)
+        try:
+            async with http:
+                report = await collect_all(http, work)
+        except BaseException:
+            finish_run(engine, run_id, RunReport({}), status="failed")
+            span.set_attribute("jobops.status", "failed")
+            raise
+        finish_run(engine, run_id, report)
+        span.set_attribute("jobops.status", report.status)
+        log.info(
+            "run %d %s: %s",
+            run_id,
+            report.status,
+            ", ".join(
+                f"{k} {v['fetched']} fetched/{v['errors']} errors" for k, v in report.counts.items()
+            ),
+            extra={"run_id": run_id},
+        )
     return run_id, report
 
 
