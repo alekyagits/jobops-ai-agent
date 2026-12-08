@@ -125,6 +125,14 @@ A profile holds one job seeker's target roles, experience band, locations, scori
 and experience bank. Real profiles go in `profiles/` and are git-ignored; only
 [`profiles/example.yaml`](profiles/example.yaml), with fake data, is committed.
 
+To add one, copy `example.yaml` to `profiles/<id>.yaml` (the file name must match
+`profile.id`), edit it, then run `make profiles`. That validates every file first and
+lists all problems at once (weights must add up to 100, bank ids must be unique, cities
+use the same spelling as postings), then syncs the profiles and their experience-bank
+entries to the database. The YAML file is the source of truth: entries removed from the
+file are removed from the database. Validate without writing with
+`uv run python -m jobops.profiles check`.
+
 ## Project docs
 
 - [Contributing](CONTRIBUTING.md): branches, commits, checks

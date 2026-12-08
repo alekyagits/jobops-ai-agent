@@ -207,3 +207,65 @@ class PostingSource(Base):
     missed_runs: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
 
     posting: Mapped[Posting] = relationship(back_populates="sources")
+
+
+ENTRY_KINDS = ("role", "project", "bullet", "skill")
+
+
+class Profile(Base):
+    """One job seeker's targets and weights (JOB-36). Loaded from ``profiles/<id>.yaml``.
+
+    ``slug`` is the file's ``profile.id``. Every per-profile table points here.
+    """
+
+    __tablename__ = "profile"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    target_roles: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    experience_min: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    experience_max: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    #: [{"city": "Hyderabad", "work_modes": ["remote", "hybrid", "onsite"]}, ...]
+    locations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    hard_filters: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    visa_sponsorship_needed: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: {"role_fit": 30, "skills": 30, "experience": 20, "location": 15, "freshness": 5}
+    weights: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict)
+    resume_path: Mapped[str | None] = mapped_column(Text)
+    source_file: Mapped[str] = mapped_column(Text)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    entries: Mapped[list[ExperienceEntry]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ExperienceEntry(Base):
+    """One experience-bank item with its stable id (JOB-36).
+
+    Roles, projects, bullets and skills are flattened into one table; a bullet's
+    ``parent_entry_id`` is its role or project. ``details`` keeps the remaining fields
+    (company, dates, skill level, url). Tailored lines must cite ``entry_id`` (R9).
+    """
+
+    __tablename__ = "experience_entry"
+    __table_args__ = (
+        CheckConstraint(_in("kind", ENTRY_KINDS), name="kind"),
+        UniqueConstraint("profile_id", "entry_id", name="uq_experience_entry_profile_id_entry_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    entry_id: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(16))
+    parent_entry_id: Mapped[str | None] = mapped_column(String(100))
+    text: Mapped[str] = mapped_column(Text)
+    skills: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    metric: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    profile: Mapped[Profile] = relationship(back_populates="entries")

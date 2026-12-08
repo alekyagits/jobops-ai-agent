@@ -64,6 +64,21 @@ _CITIES = [
     (city, re.compile(r"(?<![a-z])(?:" + "|".join(aliases) + r")(?![a-z])", re.I))
     for city, aliases in CITY_ALIASES.items()
 ]
+
+
+def canonical_city(name: str) -> str | None:
+    """The canonical spelling when ``name`` is just an Indian city alias, else None.
+
+    "Bangalore" and "bengaluru" give "Bengaluru"; "Secunderabad" gives "Hyderabad".
+    """
+    text = " ".join(name.split())
+    for city, pattern in _CITIES:
+        match = pattern.search(text)
+        if match and match.group(0) == text:
+            return city
+    return None
+
+
 #: "India", "IND" or an "IN-" prefix (upper case only), or an Indian state. "Indiana"
 #: never matches: ``\bindia\b`` needs a word boundary after the "a".
 INDIA = re.compile(r"\bindia\b|(?-i:\bIND\b|^IN(?=[\s,-]))|\b(?:" + "|".join(STATES) + r")\b", re.I)
