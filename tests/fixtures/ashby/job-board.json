@@ -1,0 +1,50 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "7d1e2f30-aaaa-4bbb-8ccc-000000000001",
+      "title": " Software Engineer, Backend ",
+      "department": "Engineering",
+      "team": "Payments",
+      "employmentType": "FullTime",
+      "location": "Bengaluru",
+      "secondaryLocations": [
+        {"location": "Hyderabad", "address": {"postalAddress": {"addressLocality": "Hyderabad", "addressCountry": "India"}}},
+        {"location": "Bengaluru", "address": {"postalAddress": {"addressLocality": "Bengaluru", "addressCountry": "India"}}}
+      ],
+      "publishedAt": "2026-12-02T06:30:00.000+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "Hybrid",
+      "address": {"postalAddress": {"addressRegion": "Karnataka", "addressCountry": "India", "addressLocality": "Bengaluru"}},
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/7d1e2f30-aaaa-4bbb-8ccc-000000000001",
+      "applyUrl": "https://jobs.ashbyhq.com/examplecorp/7d1e2f30-aaaa-4bbb-8ccc-000000000001/application",
+      "descriptionHtml": "<p>Build payment APIs in <strong>Go</strong> and Python.</p>",
+      "descriptionPlain": "Build payment APIs in Go and Python."
+    },
+    {
+      "id": "7d1e2f30-aaaa-4bbb-8ccc-000000000002",
+      "title": "AI Engineer",
+      "department": "Research",
+      "team": "Research",
+      "location": "Remote - India",
+      "secondaryLocations": [],
+      "publishedAt": null,
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/examplecorp/7d1e2f30-aaaa-4bbb-8ccc-000000000002",
+      "descriptionHtml": ""
+    },
+    {
+      "id": "7d1e2f30-aaaa-4bbb-8ccc-000000000003",
+      "title": "Internal Transfer Only",
+      "location": "Bengaluru",
+      "isListed": false
+    },
+    {
+      "title": "No id at all",
+      "location": "Pune"
+    }
+  ]
+}

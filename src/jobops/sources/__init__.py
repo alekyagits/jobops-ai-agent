@@ -1,5 +1,6 @@
 """Job source adapters and the polite HTTP client they share."""
 
+from jobops.sources.ashby import AshbyAdapter
 from jobops.sources.base import (
     CompanyTarget,
     RunReport,
@@ -17,10 +18,12 @@ from jobops.sources.lever import LeverAdapter
 ADAPTERS: dict[str, type[SourceAdapter]] = {
     GreenhouseAdapter.name: GreenhouseAdapter,
     LeverAdapter.name: LeverAdapter,
+    AshbyAdapter.name: AshbyAdapter,
 }
 
 __all__ = [
     "ADAPTERS",
+    "AshbyAdapter",
     "CompanyTarget",
     "FetchError",
     "GreenhouseAdapter",
