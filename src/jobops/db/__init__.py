@@ -8,10 +8,20 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine
 
-from jobops.db.models import Base, Company, RawFetch, Run
+from jobops.db.models import Base, Company, Posting, PostingSource, RawFetch, Run
 from jobops.settings import get_settings
 
-__all__ = ["Base", "Company", "RawFetch", "Run", "alembic_config", "make_engine", "upgrade"]
+__all__ = [
+    "Base",
+    "Company",
+    "Posting",
+    "PostingSource",
+    "RawFetch",
+    "Run",
+    "alembic_config",
+    "make_engine",
+    "upgrade",
+]
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
