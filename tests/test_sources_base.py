@@ -112,11 +112,16 @@ async def test_failing_sources_do_not_stop_the_run() -> None:
         and "gave up after 2 attempts" in (report.results["down"].errors[0])
     )
     assert "unexpected KeyError" in report.results["buggy"].errors[0]
+    assert {n: r.checked for n, r in report.results.items()} == {
+        "good": {"Acme"},
+        "down": set(),
+        "buggy": set(),
+    }
     assert report.status == "partial"
     assert report.counts == {
-        "good": {"fetched": 2, "new": 0, "errors": 0},
-        "down": {"fetched": 0, "new": 0, "errors": 1},
-        "buggy": {"fetched": 0, "new": 0, "errors": 1},
+        "good": {"fetched": 2, "new": 0, "closed": 0, "errors": 0},
+        "down": {"fetched": 0, "new": 0, "closed": 0, "errors": 1},
+        "buggy": {"fetched": 0, "new": 0, "closed": 0, "errors": 1},
     }
 
 
@@ -130,6 +135,7 @@ async def test_one_failing_company_does_not_stop_its_source() -> None:
     result = report.results["good"]
     assert result.fetched == 2
     assert result.errors == ["Missing: good: HTTP 404 from https://good.example.com/missing/jobs"]
+    assert result.checked == {"Acme"}  # Missing's jobs must not count as gone (JOB-33)
     assert report.status == "partial"
 
 

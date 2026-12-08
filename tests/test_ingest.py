@@ -135,8 +135,8 @@ async def test_every_fetch_is_stored_with_its_details(engine: Engine) -> None:
         run = s.get_one(Run, run_id)
         assert run.status == "partial"
         assert run.finished_at is not None
-        assert run.counts["ok"] == {"fetched": 1, "new": 0, "errors": 1}
-        assert run.counts["down"] == {"fetched": 0, "new": 0, "errors": 1}
+        assert run.counts["ok"] == {"fetched": 1, "new": 0, "closed": 0, "errors": 1}
+        assert run.counts["down"] == {"fetched": 0, "new": 0, "closed": 0, "errors": 1}
 
 
 async def test_parser_crash_keeps_raw_payload(engine: Engine) -> None:

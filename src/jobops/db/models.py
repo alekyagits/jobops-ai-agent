@@ -19,6 +19,7 @@ from sqlalchemy import (
     Integer,
     MetaData,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -133,8 +134,8 @@ class Posting(Base):
     """One job after normalizing and dedupe, shared across profiles (R3).
 
     ``fingerprint`` identifies the job across sources (company, normalized title and
-    location, computed in JOB-32). ``status`` and the seen times drive the lifecycle
-    (JOB-33).
+    location, computed in JOB-32). ``status`` is new, updated, reposted or closed
+    (JOB-33); ``closed_at`` is when it was closed, for retention (JOB-34).
     """
 
     __tablename__ = "posting"
@@ -170,6 +171,7 @@ class Posting(Base):
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     sources: Mapped[list[PostingSource]] = relationship(
         back_populates="posting", cascade="all, delete-orphan", passive_deletes=True
@@ -201,5 +203,7 @@ class PostingSource(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    #: Runs in a row whose source answered for this company without this listing.
+    missed_runs: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
 
     posting: Mapped[Posting] = relationship(back_populates="sources")

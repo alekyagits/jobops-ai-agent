@@ -89,13 +89,23 @@ class SourceResult:
     postings: list[SourcePosting] = field(default_factory=list[SourcePosting])
     fetched: int = 0
     errors: list[str] = field(default_factory=list[str])
+    #: Companies whose board answered in full this run. Only their postings can count
+    #: as missing; a company whose fetch failed tells us nothing (JOB-33).
+    checked: set[str] = field(default_factory=set[str])
     #: Postings this source added to ``posting`` for the first time (set by dedupe).
     new: int = 0
+    #: Postings closed this run that were listed on this source (set by the lifecycle).
+    closed: int = 0
 
     @property
     def counts(self) -> dict[str, int]:
         """Shape stored in ``run.counts[source]``."""
-        return {"fetched": self.fetched, "new": self.new, "errors": len(self.errors)}
+        return {
+            "fetched": self.fetched,
+            "new": self.new,
+            "closed": self.closed,
+            "errors": len(self.errors),
+        }
 
 
 @dataclass
@@ -142,6 +152,7 @@ async def collect_source(
                 continue
             result.postings.extend(postings)
             result.fetched += len(postings)
+            result.checked.add(company.name)
         current_company.set(None)
         span.set_attribute("jobops.source", adapter.name)
         span.set_attribute("jobops.fetched", result.fetched)

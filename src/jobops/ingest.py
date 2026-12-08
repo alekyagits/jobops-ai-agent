@@ -141,17 +141,22 @@ async def run_pipeline(
 
 
 def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
-    """Normalize the run's postings and upsert them; record new postings per source."""
+    """Upsert the run's postings, then close what is gone; record new and closed counts."""
     from jobops.postings import from_source  # local: postings imports sources
     from jobops.postings.dedupe import store_postings
+    from jobops.postings.lifecycle import close_missing
 
     postings = [from_source(p) for r in report.results.values() for p in r.postings]
     with tracer.start_as_current_span("store postings") as span:
         stored = store_postings(engine, postings, run_id)
+        checked = {name: r.checked for name, r in report.results.items()}
+        closed = close_missing(engine, run_id, checked)
         span.set_attribute("jobops.postings", stored.postings)
         span.set_attribute("jobops.new", stored.new)
+        span.set_attribute("jobops.closed", sum(closed.values()))
     for name, result in report.results.items():
         result.new = stored.new_by_source.get(name, 0)
+        result.closed = closed.get(name, 0)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -170,7 +175,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"run {run_id}: {report.status}")
     for source, result in report.results.items():
         print(
-            f"  {source}: {result.fetched} postings, {result.new} new, {len(result.errors)} errors"
+            f"  {source}: {result.fetched} postings, {result.new} new, "
+            f"{result.closed} closed, {len(result.errors)} errors"
         )
         for err in result.errors:
             print(f"    - {err}")

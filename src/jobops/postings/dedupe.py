@@ -9,6 +9,11 @@ per listing.
 ``posting_source (source, external_id)``, so running it again on the same input adds
 no rows. When listings disagree, the merge keeps the longest description, any known
 work mode or experience range, the earliest posted date and the first apply URL.
+
+It also sets the lifecycle label (JOB-33): ``new`` when the posting is created,
+``updated`` when its merged content changed, ``reposted`` when a closed posting comes
+back or a source lists it again under a new id. ``closed`` is set by
+``jobops.postings.lifecycle`` after the run.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
-from sqlalchemy import Boolean, Engine, case, func, literal_column, select
+from sqlalchemy import Boolean, Engine, case, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import ReturningInsert
@@ -89,6 +94,7 @@ class StoreReport:
     postings: int = 0  # distinct fingerprints written
     new: int = 0  # of those, created now
     listings: int = 0  # posting_source rows written
+    reposted: int = 0  # existing postings listed again under a new id
     new_by_source: Counter[str] = field(default_factory=Counter[str])
 
 
@@ -107,13 +113,16 @@ def store_postings(
         company_ids = dict(s.execute(select(Company.name, Company.id)).all())
         rows = [_posting_row(fp, ps, company_ids) for fp, ps in groups.items()]
         ids: dict[str, int] = {}
+        created: set[int] = set()
         for chunk in _chunks(rows):
             result = s.execute(_upsert_posting().values(chunk))
             for fp, posting_id, inserted in result:
                 ids[fp] = posting_id
                 if inserted:
+                    created.add(posting_id)
                     report.new += 1
                     report.new_by_source[_best(groups[fp]).source] += 1
+        reposted = _relisted(s, groups, ids, created)
 
         listings = {
             (p.source, p.external_id): {
@@ -129,6 +138,13 @@ def store_postings(
         for chunk in _chunks(list(listings.values())):
             s.execute(_upsert_listing().values(chunk))
         report.listings = len(listings)
+        if reposted:
+            s.execute(
+                update(Posting)
+                .where(Posting.id.in_(reposted))
+                .values(status="reposted", closed_at=None)
+            )
+        report.reposted = len(reposted)
         s.commit()
     log.info(
         "stored %d postings (%d new) from %d listings",
@@ -138,6 +154,35 @@ def store_postings(
         extra={"run_id": run_id},
     )
     return report
+
+
+def _relisted(
+    s: Session, groups: dict[str, list[NormalizedPosting]], ids: dict[str, int], created: set[int]
+) -> list[int]:
+    """Existing postings that a source now lists under an id it has not used for them.
+
+    That is a repost: the company took the job down and put it up again, or opened a
+    new requisition for the same role. A new *source* for the job is not a repost.
+    """
+    existing = [pid for pid in ids.values() if pid not in created]
+    known: dict[int, set[tuple[str, str]]] = defaultdict(set)
+    for chunk in _chunks(existing):
+        rows = s.execute(
+            select(PostingSource.posting_id, PostingSource.source, PostingSource.external_id).where(
+                PostingSource.posting_id.in_(chunk)
+            )
+        )
+        for posting_id, source, external_id in rows:
+            known[posting_id].add((source, external_id))
+    reposted: list[int] = []
+    for fp, group in groups.items():
+        pid = ids[fp]
+        if pid in created:
+            continue
+        sources = {src for src, _ in known[pid]}
+        if any((p.source, p.external_id) not in known[pid] and p.source in sources for p in group):
+            reposted.append(pid)
+    return reposted
 
 
 def _best(group: list[NormalizedPosting]) -> NormalizedPosting:
@@ -178,18 +223,31 @@ def _upsert_posting() -> ReturningInsert[str, int, bool]:
         func.coalesce(old.description_text, "")
     )
     has_exp = new.experience_min.is_not(None) | new.experience_max.is_not(None)
+    merged = {
+        "work_mode": case((new.work_mode != "unknown", new.work_mode), else_=old.work_mode),
+        "experience_min": case((has_exp, new.experience_min), else_=old.experience_min),
+        "experience_max": case((has_exp, new.experience_max), else_=old.experience_max),
+        "skills": case((func.cardinality(new.skills) > 0, new.skills), else_=old.skills),
+        "description_html": case((longer, new.description_html), else_=old.description_html),
+        "description_text": case((longer, new.description_text), else_=old.description_text),
+    }
+    # SET expressions see the row as it was, so this compares old values with merged ones.
+    changed = or_(
+        *(old[name].is_distinct_from(value) for name, value in merged.items() if name != "skills")
+    )
     return stmt.on_conflict_do_update(
         index_elements=[Posting.fingerprint],
         set_={
+            **merged,
             "company_id": func.coalesce(old.company_id, new.company_id),
-            "work_mode": case((new.work_mode != "unknown", new.work_mode), else_=old.work_mode),
-            "experience_min": case((has_exp, new.experience_min), else_=old.experience_min),
-            "experience_max": case((has_exp, new.experience_max), else_=old.experience_max),
-            "skills": case((func.cardinality(new.skills) > 0, new.skills), else_=old.skills),
-            "description_html": case((longer, new.description_html), else_=old.description_html),
-            "description_text": case((longer, new.description_text), else_=old.description_text),
             "posted_at": func.least(old.posted_at, new.posted_at),
             "last_seen_at": func.now(),
+            "status": case(
+                (old.status == "closed", "reposted"),
+                (changed, "updated"),
+                else_=old.status,
+            ),
+            "closed_at": None,
         },
     ).returning(
         Posting.fingerprint,
@@ -208,6 +266,7 @@ def _upsert_listing() -> Insert:
             "url": new.url,
             "last_run_id": new.last_run_id,
             "last_seen_at": func.now(),
+            "missed_runs": 0,
         },
     )
 
@@ -218,7 +277,11 @@ def _chunks[T](rows: list[T]) -> Iterator[list[T]]:
 
 
 def normalize_run(engine: Engine, run_id: int) -> StoreReport:
-    """Rebuild postings from a run's stored raw responses. Safe to repeat."""
+    """Rebuild postings from a run's stored raw responses. Safe to repeat.
+
+    Only stores; it does not count misses or close anything, because an old run says
+    nothing about which jobs are gone now.
+    """
     from jobops.ingest import raw_fetches_for  # local: ingest imports this module
     from jobops.sources import ADAPTERS, CompanyTarget
 
