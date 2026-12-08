@@ -27,6 +27,7 @@ docker compose logs --tail=50 <service>
 | `make` is not recognized | Terminal opened before make was installed | Open a new terminal |
 | app unhealthy | App crashed on start | `docker compose logs app`; fix and `make up` |
 | No new runs in the `run` table | Worker stopped or crashing | `docker compose logs worker`; fix and `make up` (a missed slot is caught up on start) |
+| Database keeps growing past ~4 GB | Retention not running (worker down at 03:00 for days) | `uv run python -m jobops.retention --dry-run`, then without `--dry-run` |
 | `service "migrate" didn't complete successfully` | A migration failed | `docker compose logs migrate`; fix the migration and `make up` |
 
 ## Verify

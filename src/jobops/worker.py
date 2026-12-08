@@ -1,4 +1,5 @@
-"""Scheduler and worker: ingestion at 08:00, 13:00 and 19:00 IST, plus catch-up (R1).
+"""Scheduler and worker: ingestion at 08:00, 13:00 and 19:00 IST, plus catch-up (R1),
+and the daily retention cleanup at 03:00 IST (R10).
 
 Procrastinate (a Postgres-backed task queue) defers ``ingest.scheduled`` at each slot,
 and this worker runs it. One task is one run over every source: sources already run
@@ -41,6 +42,9 @@ CRON = "0 8,13,19 * * *"
 #: is still waiting, so runs never pile up.
 QUEUEING_LOCK = "ingest"
 TASK_NAMES = ("ingest.scheduled", "ingest.catch_up")
+#: Daily, well away from the ingest slots. A missed day needs no catch-up: the next
+#: cleanup deletes everything past retention anyway.
+RETENTION_CRON = "0 3 * * *"
 
 
 def _conninfo() -> str:
@@ -69,6 +73,16 @@ async def scheduled_ingest(timestamp: int) -> int:
 async def catch_up_ingest() -> int:
     run_id, _report = await run_pipeline(engine(), trigger="catch_up")
     return run_id
+
+
+@app.periodic(cron=RETENTION_CRON, periodic_id="retention", tzinfo=IST)
+@app.task(name="retention.purge", queueing_lock="retention")
+async def scheduled_retention(timestamp: int) -> int:
+    """Delete closed postings and raw responses past retention. Returns rows deleted."""
+    from jobops.retention import purge
+
+    report = await asyncio.to_thread(purge, engine())
+    return report.postings + report.raw_fetches
 
 
 def last_slot(now: datetime) -> datetime:
