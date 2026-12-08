@@ -92,6 +92,17 @@ span `ingest run`, one child span per source and one for `store postings`).
 docker compose logs -f worker      # watch runs
 ```
 
+### Replay
+
+After a parser fix, re-parse the stored raw responses instead of fetching again.
+It only rewrites content; it never closes anything or marks jobs as seen, and running
+it twice changes nothing. See [docs/runbooks/replay.md](docs/runbooks/replay.md).
+
+```sh
+make replay DRY=1                  # latest run, parse only
+make replay RUN=9 SOURCE=lever     # one run, one source
+```
+
 ### Retention
 
 Every day at **03:00 IST** the worker deletes postings closed more than 14 days ago

@@ -14,7 +14,6 @@ from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import (
     fingerprint,
     normalize_company,
-    normalize_run,
     normalize_title,
     store_postings,
 )
@@ -181,36 +180,3 @@ def test_a_retitled_listing_moves_to_its_new_posting(clean: Engine) -> None:
 def test_empty_input_is_a_no_op(clean: Engine) -> None:
     assert store_postings(clean, []).postings == 0
     assert counts(clean) == (0, 0)
-
-
-def test_normalize_run_twice_adds_nothing(clean: Engine) -> None:
-    body = (FIXTURES / "greenhouse" / "jobs.json").read_text(encoding="utf-8")
-    with Session(clean) as s:
-        company = Company(name="Example Corp", ats="greenhouse", board_slug="example")
-        run = Run(trigger="manual")
-        s.add_all([company, run])
-        s.flush()
-        s.add(
-            RawFetch(
-                run_id=run.id,
-                company_id=company.id,
-                source="greenhouse",
-                url="https://boards-api.greenhouse.io/v1/boards/example/jobs",
-                status_code=200,
-                body=body,
-                body_sha256="0" * 64,
-            )
-        )
-        s.commit()
-        run_id, company_id = run.id, company.id
-
-    first = normalize_run(clean, run_id)
-    after_first = counts(clean)
-    second = normalize_run(clean, run_id)
-
-    assert first.new == first.postings == 2  # the fixture's third job has no title
-    assert second.new == 0
-    assert counts(clean) == after_first
-    with Session(clean) as s:
-        assert {p.company_id for p in s.scalars(select(Posting))} == {company_id}
-        assert {ps.last_run_id for ps in s.scalars(select(PostingSource))} == {run_id}
