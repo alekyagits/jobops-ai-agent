@@ -1,0 +1,10 @@
+#!/bin/sh
+# Never push straight to the long-lived branches; use a feature branch and an MR.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/develop)
+      echo "pre-push: direct pushes to ${remote_ref#refs/heads/} are blocked. Open an MR instead."
+      exit 1 ;;
+  esac
+done
+exit 0
