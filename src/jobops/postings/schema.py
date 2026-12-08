@@ -3,9 +3,8 @@
 Adapters return ``SourcePosting`` objects in each source's own terms. ``from_source``
 turns one into a ``NormalizedPosting`` with the fields the rest of the pipeline uses:
 title, company, locations, work mode, experience range, skills, description, apply URL
-and posted date. Fields that need real parsing (work mode, experience range, skills)
-start empty here and are filled by the parsers in later tickets (JOB-30, JOB-31,
-JOB-37).
+and posted date. The experience range comes from ``parse_experience`` (JOB-30); work
+mode and skills start empty and are filled by later tickets (JOB-31, JOB-37).
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from selectolax.lexbor import LexborHTMLParser
 
+from jobops.postings.experience import parse_experience
 from jobops.sources.base import SourcePosting
 
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
@@ -58,6 +58,8 @@ class NormalizedPosting(BaseModel):
 def from_source(posting: SourcePosting, company_id: int | None = None) -> NormalizedPosting:
     """Map an adapter's posting into the common schema, cleaning the description."""
     cleaned = clean_html(posting.description_html)
+    text = html_to_text(cleaned)
+    experience = parse_experience(posting.title, text)
     return NormalizedPosting(
         source=posting.source,
         external_id=posting.external_id,
@@ -66,7 +68,9 @@ def from_source(posting: SourcePosting, company_id: int | None = None) -> Normal
         title=posting.title,
         locations=posting.locations,
         description_html=cleaned,
-        description_text=html_to_text(cleaned),
+        experience_min=experience.min,
+        experience_max=experience.max,
+        description_text=text,
         apply_url=posting.url,
         posted_at=posting.posted_at,
     )

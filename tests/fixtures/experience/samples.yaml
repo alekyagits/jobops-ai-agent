@@ -1,0 +1,56 @@
+# Experience lines in the shapes real postings use (JOB-30).
+# Short requirement lines, reworded where needed; no company content.
+# expect: [min, max] in years, null for "not stated".
+- text: "Graduate / Post Graduate with 2-4 years of post qualification experience"
+  expect: [2, 4]
+- text: "3–5 years of hands-on software engineering experience"
+  expect: [3, 5]
+- text: "4+ years of in-house technical recruiting experience"
+  expect: [4, null]
+- text: "2 to 4 years of experience in a similar role"
+  expect: [2, 4]
+- text: "Minimum 2-3 years experience in payroll"
+  expect: [2, 3]
+- text: "12–15+ years in engineering leadership"
+  expect: [12, 15]
+- text: "5-7+ years of full-cycle recruiting"
+  expect: [5, 7]
+- text: "More than 6 years underwriting experience"
+  expect: [6, null]
+- text: "Qualified CA Fresher from 2025/2026 batch"
+  expect: [0, 0]
+- text: "At least 3 years of experience with Python"
+  expect: [3, null]
+- text: "Up to 2 years of experience"
+  expect: [0, 2]
+- text: "6 months of internship experience in data analysis"
+  expect: [0.5, null]
+- text: "Five years of experience building APIs"
+  expect: [5, null]
+- text: "Experience: 3-6 yrs"
+  expect: [3, 6]
+- text: "15+ years of experience, including 4+ years managing managers"
+  expect: [15, null]
+- text: |-
+    The user base has grown 4x in the last 1 year.
+    5-8 years of professional experience. At least 2 years in a lead role.
+  expect: [5, 8]
+- text: |-
+    Achieving revenue targets for more than 3 years in a row per year.
+    10+ years selling enterprise software
+  expect: [10, null]
+- text: "8+ years of experience (or 6+ years with a Master's degree), including 5–7+ years on web apps"
+  expect: [8, null]
+# Not about the candidate's experience
+- text: "The company was founded 20 years ago"
+  expect: [null, null]
+- text: "This is a 2-year contract role"
+  expect: [null, null]
+- text: "Grew revenue 3x in the past 2 years"
+  expect: [null, null]
+- text: "Strong experience with Go and Kubernetes"
+  expect: [null, null]
+- text: "A 6 months project with flexible hours"
+  expect: [null, null]
+- text: "Founded 120 years ago"
+  expect: [null, null]
