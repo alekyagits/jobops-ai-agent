@@ -36,6 +36,21 @@ make down                # stop (data volumes are kept)
 
 Secrets live only in `.env`, which is git-ignored.
 
+### Database migrations
+
+`make up` applies migrations automatically: a one-shot `migrate` service runs
+`python -m jobops.db upgrade head` before the app starts. Migrations live in
+`src/jobops/db/migrations/` so they ship inside the image.
+
+```sh
+make migrate                                       # apply from the host (uses .env)
+uv run python -m jobops.db current                 # show the applied revision
+uv run python -m jobops.db revision -m "add x"     # new migration from model changes
+```
+
+Database tests create and drop their own throwaway database, so they need the stack
+up (`make up`); without a reachable Postgres they are skipped.
+
 ## Profiles
 
 A profile holds one job seeker's target roles, experience band, locations, scoring weights

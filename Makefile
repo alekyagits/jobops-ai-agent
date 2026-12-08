@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint
+.PHONY: help up down logs ps build test lint migrate
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -9,7 +9,8 @@ help:
 	@echo logs  - follow logs from all services
 	@echo ps    - show service status
 	@echo build - rebuild the app image
-	@echo test  - run the test suite
+	@echo migrate - apply database migrations from the host (port from .env)
+	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - ruff, format check and pyright
 
 up:
@@ -26,6 +27,9 @@ ps:
 
 build:
 	$(COMPOSE) build app
+
+migrate:
+	uv run python -m jobops.db upgrade head
 
 test:
 	uv run pytest

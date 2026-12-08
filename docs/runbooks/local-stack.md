@@ -26,8 +26,9 @@ docker compose logs --tail=50 <service>
 | `set POSTGRES_PASSWORD in .env` | `.env` missing or incomplete | `cp .env.example .env` and set a real password |
 | `make` is not recognized | Terminal opened before make was installed | Open a new terminal |
 | app unhealthy | App crashed on start | `docker compose logs app`; fix and `make up` |
+| `service "migrate" didn't complete successfully` | A migration failed | `docker compose logs migrate`; fix the migration and `make up` |
 
 ## Verify
 
-`make ps` shows all three services as `(healthy)`, http://127.0.0.1:8000/healthz returns
+`make ps` shows app, db and lgtm as `(healthy)` (`migrate` has exited with code 0), http://127.0.0.1:8000/healthz returns
 `{"status": "ok", ...}`, and Grafana opens at http://127.0.0.1:3000.

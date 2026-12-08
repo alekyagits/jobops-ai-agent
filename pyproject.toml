@@ -8,12 +8,17 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.115",
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",
     "opentelemetry-instrumentation-fastapi>=0.67b1",
     "opentelemetry-instrumentation-logging>=0.67b1",
     "opentelemetry-sdk>=1.46.1",
+    "procrastinate>=3.12.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.4",
     "pyyaml>=6.0",
+    "sqlalchemy>=2.0",
     "uvicorn[standard]>=0.32",
 ]
 
