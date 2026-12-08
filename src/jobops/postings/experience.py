@@ -45,6 +45,7 @@ CANDIDATE = re.compile(
     """,
     re.IGNORECASE | re.VERBOSE,
 )
+UNIT = re.compile(r"\b(?:years?|yrs?|months?)\b", re.IGNORECASE)
 FRESHER = re.compile(
     r"\b(?:freshers?|new\s+grad(?:uate)?s?|entry[\s-]+level"
     r"|no\s+(?:prior\s+)?experience\s+(?:is\s+)?(?:required|needed|necessary))\b",
@@ -91,6 +92,11 @@ def parse_experience(*texts: str | None) -> ExperienceRange:
 def _candidates(text: str) -> list[ExperienceRange]:
     found: list[ExperienceRange] = []
     for line in text.splitlines():
+        # CANDIDATE is costly to try at every position; a line without a unit has none.
+        if not UNIT.search(line):
+            if FRESHER.search(line):
+                found.append(ExperienceRange(0.0, 0.0))
+            continue
         for match in CANDIDATE.finditer(line):
             rng = _from_match(match, line)
             if rng is not None:

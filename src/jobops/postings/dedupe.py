@@ -1,0 +1,240 @@
+"""Fingerprints and idempotent upserts into ``posting`` / ``posting_source`` (R3.2, JOB-32).
+
+A job is identified by **company, normalized title and locations**. The same role listed
+twice by one company (a repost under a new requisition id) or found on two sources
+gets one fingerprint, so it becomes one ``posting`` row with one ``posting_source`` row
+per listing.
+
+``store_postings`` is idempotent: it upserts on ``posting.fingerprint`` and on
+``posting_source (source, external_id)``, so running it again on the same input adds
+no rows. When listings disagree, the merge keeps the longest description, any known
+work mode or experience range, the earliest posted date and the first apply URL.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+
+from sqlalchemy import Boolean, Engine, case, func, literal_column, select
+from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.dml import ReturningInsert
+
+from jobops.db.models import Company, Posting, PostingSource
+from jobops.postings.schema import NormalizedPosting, from_source
+
+log = logging.getLogger(__name__)
+
+#: Rows per INSERT statement; keeps parameter counts well under Postgres's limit.
+BATCH = 500
+#: Company name endings that differ between sources but name the same employer.
+LEGAL_SUFFIX = re.compile(
+    r"\b(?:inc|incorporated|llc|ltd|limited|pvt|private|plc|gmbh|corp|corporation|co|"
+    r"company|technologies|technology|labs|india)\b\.?",
+    re.I,
+)
+#: Title spellings that mean the same thing.
+TITLE_WORDS: dict[str, str] = {
+    "sr": "senior",
+    "snr": "senior",
+    "jr": "junior",
+    "mgr": "manager",
+    "engg": "engineer",
+    "eng": "engineer",
+    "dev": "developer",
+    "&": "and",
+}
+
+
+def normalize_company(name: str) -> str:
+    """Lower case, no legal suffixes or punctuation: "Example Corp Pvt. Ltd." -> "example"."""
+    text = LEGAL_SUFFIX.sub(" ", name.lower())
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split()) or name.strip().lower()
+
+
+def normalize_title(title: str) -> str:
+    """Lower case, punctuation as spaces, common abbreviations spelled out.
+
+    "Sr. Software Engineer - Backend" -> "senior software engineer backend". "C++",
+    "C#" and ".NET" keep their symbols, so they do not collapse into "c" or "net".
+    """
+    text = title.lower().replace("&", " & ")
+    words: list[str] = re.findall(r"\.net\b|[a-z0-9]+[+#]*|&", text)
+    return " ".join(TITLE_WORDS.get(w, w) for w in words)
+
+
+def fingerprint(posting: NormalizedPosting) -> str:
+    """SHA-256 of company, normalized title and the sorted canonical locations."""
+    key = json.dumps(
+        [
+            normalize_company(posting.company),
+            normalize_title(posting.title),
+            sorted(set(posting.locations)),
+        ],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+@dataclass
+class StoreReport:
+    """What one ``store_postings`` call changed."""
+
+    postings: int = 0  # distinct fingerprints written
+    new: int = 0  # of those, created now
+    listings: int = 0  # posting_source rows written
+    new_by_source: Counter[str] = field(default_factory=Counter[str])
+
+
+def store_postings(
+    engine: Engine, postings: Iterable[NormalizedPosting], run_id: int | None = None
+) -> StoreReport:
+    """Upsert postings and their listings in one transaction. Safe to repeat."""
+    groups: dict[str, list[NormalizedPosting]] = defaultdict(list)
+    for p in postings:
+        groups[fingerprint(p)].append(p)
+    report = StoreReport(postings=len(groups))
+    if not groups:
+        return report
+
+    with Session(engine) as s:
+        company_ids = dict(s.execute(select(Company.name, Company.id)).all())
+        rows = [_posting_row(fp, ps, company_ids) for fp, ps in groups.items()]
+        ids: dict[str, int] = {}
+        for chunk in _chunks(rows):
+            result = s.execute(_upsert_posting().values(chunk))
+            for fp, posting_id, inserted in result:
+                ids[fp] = posting_id
+                if inserted:
+                    report.new += 1
+                    report.new_by_source[_best(groups[fp]).source] += 1
+
+        listings = {
+            (p.source, p.external_id): {
+                "posting_id": ids[fp],
+                "source": p.source,
+                "external_id": p.external_id,
+                "url": p.apply_url,
+                "last_run_id": run_id,
+            }
+            for fp, ps in groups.items()
+            for p in ps
+        }
+        for chunk in _chunks(list(listings.values())):
+            s.execute(_upsert_listing().values(chunk))
+        report.listings = len(listings)
+        s.commit()
+    log.info(
+        "stored %d postings (%d new) from %d listings",
+        report.postings,
+        report.new,
+        report.listings,
+        extra={"run_id": run_id},
+    )
+    return report
+
+
+def _best(group: list[NormalizedPosting]) -> NormalizedPosting:
+    """The listing that speaks for the group: the longest description wins."""
+    return max(group, key=lambda p: len(p.description_text or ""))
+
+
+def _posting_row(
+    fp: str, group: list[NormalizedPosting], company_ids: dict[str, int]
+) -> dict[str, object]:
+    best = _best(group)
+    known_mode = next((p.work_mode for p in group if p.work_mode != "unknown"), "unknown")
+    with_exp = next(
+        (p for p in group if p.experience_min is not None or p.experience_max is not None), best
+    )
+    dates = [p.posted_at for p in group if p.posted_at]
+    return {
+        "fingerprint": fp,
+        "company_id": best.company_id or company_ids.get(best.company),
+        "company_name": best.company,
+        "title": best.title,
+        "locations": list(best.locations),
+        "work_mode": known_mode,
+        "experience_min": with_exp.experience_min,
+        "experience_max": with_exp.experience_max,
+        "skills": sorted({s for p in group for s in p.skills}),
+        "description_html": best.description_html,
+        "description_text": best.description_text,
+        "apply_url": best.apply_url,
+        "posted_at": min(dates) if dates else None,
+    }
+
+
+def _upsert_posting() -> ReturningInsert[str, int, bool]:
+    stmt = insert(Posting)
+    new, old = stmt.excluded, Posting.__table__.c
+    longer = func.length(func.coalesce(new.description_text, "")) >= func.length(
+        func.coalesce(old.description_text, "")
+    )
+    has_exp = new.experience_min.is_not(None) | new.experience_max.is_not(None)
+    return stmt.on_conflict_do_update(
+        index_elements=[Posting.fingerprint],
+        set_={
+            "company_id": func.coalesce(old.company_id, new.company_id),
+            "work_mode": case((new.work_mode != "unknown", new.work_mode), else_=old.work_mode),
+            "experience_min": case((has_exp, new.experience_min), else_=old.experience_min),
+            "experience_max": case((has_exp, new.experience_max), else_=old.experience_max),
+            "skills": case((func.cardinality(new.skills) > 0, new.skills), else_=old.skills),
+            "description_html": case((longer, new.description_html), else_=old.description_html),
+            "description_text": case((longer, new.description_text), else_=old.description_text),
+            "posted_at": func.least(old.posted_at, new.posted_at),
+            "last_seen_at": func.now(),
+        },
+    ).returning(
+        Posting.fingerprint,
+        Posting.id,
+        literal_column("xmax = 0", Boolean).label("inserted"),  # true when the row was inserted
+    )
+
+
+def _upsert_listing() -> Insert:
+    stmt = insert(PostingSource)
+    new = stmt.excluded
+    return stmt.on_conflict_do_update(
+        constraint="uq_posting_source_source_external_id",
+        set_={
+            "posting_id": new.posting_id,
+            "url": new.url,
+            "last_run_id": new.last_run_id,
+            "last_seen_at": func.now(),
+        },
+    )
+
+
+def _chunks[T](rows: list[T]) -> Iterator[list[T]]:
+    for start in range(0, len(rows), BATCH):
+        yield rows[start : start + BATCH]
+
+
+def normalize_run(engine: Engine, run_id: int) -> StoreReport:
+    """Rebuild postings from a run's stored raw responses. Safe to repeat."""
+    from jobops.ingest import raw_fetches_for  # local: ingest imports this module
+    from jobops.sources import ADAPTERS, CompanyTarget
+
+    with Session(engine) as s:
+        names = dict(s.execute(select(Company.id, Company.name)).all())
+    postings: list[NormalizedPosting] = []
+    for fetch in raw_fetches_for(engine, run_id):
+        if fetch.status_code != 200 or fetch.source not in ADAPTERS:
+            continue
+        company = CompanyTarget(
+            name=names.get(fetch.company_id or -1, ""), board_slug="", company_id=fetch.company_id
+        )
+        try:
+            parsed = ADAPTERS[fetch.source]().parse(company, json.loads(fetch.body))
+        except ValueError:
+            log.warning("run %d: cannot parse raw fetch %d", run_id, fetch.id)
+            continue
+        postings += [from_source(p, fetch.company_id) for p in parsed]
+    return store_postings(engine, postings, run_id)

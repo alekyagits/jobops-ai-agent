@@ -1,8 +1,12 @@
-"""Run bookkeeping and raw response storage (R2.2).
+"""Run bookkeeping, raw response storage (R2.2) and the hand-off to postings (R3).
 
 Every response the PoliteClient gets, success or error, is written to ``raw_fetch``
 *before* the adapter parses it. A parser that crashes later cannot lose the payload,
 and a fixed parser can be replayed against past runs with ``raw_fetches_for``.
+
+After fetching, each run normalizes what it found and upserts it into ``posting`` and
+``posting_source`` (``jobops.postings.dedupe``), so ``run.counts`` shows how many
+postings were new.
 """
 
 from __future__ import annotations
@@ -117,6 +121,7 @@ async def run_pipeline(
         try:
             async with http:
                 report = await collect_all(http, work)
+            store_run_postings(engine, run_id, report)
         except BaseException:
             finish_run(engine, run_id, RunReport({}), status="failed")
             span.set_attribute("jobops.status", "failed")
@@ -135,6 +140,20 @@ async def run_pipeline(
     return run_id, report
 
 
+def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
+    """Normalize the run's postings and upsert them; record new postings per source."""
+    from jobops.postings import from_source  # local: postings imports sources
+    from jobops.postings.dedupe import store_postings
+
+    postings = [from_source(p) for r in report.results.values() for p in r.postings]
+    with tracer.start_as_current_span("store postings") as span:
+        stored = store_postings(engine, postings, run_id)
+        span.set_attribute("jobops.postings", stored.postings)
+        span.set_attribute("jobops.new", stored.new)
+    for name, result in report.results.items():
+        result.new = stored.new_by_source.get(name, 0)
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="python -m jobops.ingest", description="Run ingestion once")
     p.add_argument("sources", nargs="*", help=f"default: all ({', '.join(ADAPTERS)})")
@@ -150,7 +169,9 @@ def main(argv: list[str] | None = None) -> None:
         engine.dispose()
     print(f"run {run_id}: {report.status}")
     for source, result in report.results.items():
-        print(f"  {source}: {result.fetched} postings, {len(result.errors)} errors")
+        print(
+            f"  {source}: {result.fetched} postings, {result.new} new, {len(result.errors)} errors"
+        )
         for err in result.errors:
             print(f"    - {err}")
 

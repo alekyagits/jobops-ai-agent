@@ -71,14 +71,16 @@ uv run python -m jobops.ingest greenhouse    # one source
 ```
 
 Each run gets a row in `run` (status and counts per source) and every response is kept
-in `raw_fetch`.
+in `raw_fetch`. The postings are then normalized and upserted into `posting`, one row
+per job (company, normalized title and locations), with one `posting_source` row per
+listing. Running it again adds no duplicates; the `new` count says what was new.
 
 ### Scheduler
 
 The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
 periodic task). When it starts after a missed slot (the laptop was off), it queues
 exactly one catch-up run. Each run is one trace in Grafana (service `jobops-worker`,
-span `ingest run`, one child span per source).
+span `ingest run`, one child span per source and one for `store postings`).
 
 ```sh
 docker compose logs -f worker      # watch runs

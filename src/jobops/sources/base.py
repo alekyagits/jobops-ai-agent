@@ -67,6 +67,13 @@ class SourceAdapter(ABC):
     async def fetch(self, client: PoliteClient, company: CompanyTarget) -> list[SourcePosting]:
         """Return the company's current postings. Raise on failure; never swallow."""
 
+    def parse(self, company: CompanyTarget, data: Any) -> list[SourcePosting]:
+        """Turn one stored response body into postings, for replaying a run.
+
+        Raise ``ValueError`` when the body is not in the source's shape.
+        """
+        raise NotImplementedError(f"{self.name} cannot replay stored responses")
+
 
 #: The company an adapter is fetching right now, so the raw-storage hook can tag each
 #: response with it. Set by ``collect_source``; each asyncio task (one per source) sees
@@ -82,11 +89,13 @@ class SourceResult:
     postings: list[SourcePosting] = field(default_factory=list[SourcePosting])
     fetched: int = 0
     errors: list[str] = field(default_factory=list[str])
+    #: Postings this source added to ``posting`` for the first time (set by dedupe).
+    new: int = 0
 
     @property
     def counts(self) -> dict[str, int]:
-        """Shape stored in ``run.counts[source]``. "new" is filled in by M2 dedupe."""
-        return {"fetched": self.fetched, "new": 0, "errors": len(self.errors)}
+        """Shape stored in ``run.counts[source]``."""
+        return {"fetched": self.fetched, "new": self.new, "errors": len(self.errors)}
 
 
 @dataclass

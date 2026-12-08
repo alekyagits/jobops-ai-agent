@@ -205,4 +205,8 @@ async def test_one_trace_per_run(engine: Engine, monkeypatch: pytest.MonkeyPatch
     assert root.attributes["jobops.status"] == "succeeded"
     assert root.context is not None
     assert {s.context.trace_id for s in spans if s.context} == {root.context.trace_id}
-    assert sorted(s.name for s in spans if s.parent) == ["source greenhouse", "source lever"]
+    assert sorted(s.name for s in spans if s.parent) == [
+        "source greenhouse",
+        "source lever",
+        "store postings",
+    ]
