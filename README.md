@@ -48,6 +48,20 @@ uv run python -m jobops.db current                 # show the applied revision
 uv run python -m jobops.db revision -m "add x"     # new migration from model changes
 ```
 
+### Watchlist
+
+[`src/jobops/data/watchlist.yaml`](src/jobops/data/watchlist.yaml) lists the companies
+to collect from, grouped by ATS (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
+Keka). Each entry has a `name` and `board_slug`, and can be switched off with
+`enabled: false`. `make up` syncs it into the `company` table; after editing, run:
+
+```sh
+make watchlist                               # sync now
+uv run python -m jobops.watchlist check      # validate the file only
+```
+
+Companies removed from the file are switched off, not deleted.
+
 Database tests create and drop their own throwaway database, so they need the stack
 up (`make up`); without a reachable Postgres they are skipped.
 
