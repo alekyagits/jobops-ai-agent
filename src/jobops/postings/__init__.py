@@ -1,4 +1,7 @@
-"""Normalized postings: the common schema and, later, parsing and dedupe (M2)."""
+"""Normalized postings: the common schema, parsers and dedupe (M2).
+
+Dedupe (``jobops.postings.dedupe``) touches the database, so it is imported from there.
+"""
 
 from jobops.postings.experience import UNKNOWN, ExperienceRange, parse_experience
 from jobops.postings.location import (
