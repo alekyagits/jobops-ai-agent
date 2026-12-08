@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import ReturningInsert
 
 from jobops.db.models import Company, Posting, PostingSource
-from jobops.postings.schema import NormalizedPosting, from_source
+from jobops.postings.schema import NormalizedPosting
 
 log = logging.getLogger(__name__)
 
@@ -95,13 +95,22 @@ class StoreReport:
     new: int = 0  # of those, created now
     listings: int = 0  # posting_source rows written
     reposted: int = 0  # existing postings listed again under a new id
+    changed: int = 0  # existing postings whose stored content changed
     new_by_source: Counter[str] = field(default_factory=Counter[str])
 
 
 def store_postings(
-    engine: Engine, postings: Iterable[NormalizedPosting], run_id: int | None = None
+    engine: Engine,
+    postings: Iterable[NormalizedPosting],
+    run_id: int | None = None,
+    replay: bool = False,
 ) -> StoreReport:
-    """Upsert postings and their listings in one transaction. Safe to repeat."""
+    """Upsert postings and their listings in one transaction. Safe to repeat.
+
+    ``replay`` is for re-parsing stored responses (JOB-35): content is updated, but
+    nothing counts as seen now. Seen times, a listing's last run and its misses stay as
+    they are, and a closed posting stays closed.
+    """
     groups: dict[str, list[NormalizedPosting]] = defaultdict(list)
     for p in postings:
         groups[fingerprint(p)].append(p)
@@ -112,17 +121,18 @@ def store_postings(
     with Session(engine) as s:
         company_ids = dict(s.execute(select(Company.name, Company.id)).all())
         rows = [_posting_row(fp, ps, company_ids) for fp, ps in groups.items()]
+        before = _content_digests(s, list(groups))
         ids: dict[str, int] = {}
         created: set[int] = set()
         for chunk in _chunks(rows):
-            result = s.execute(_upsert_posting().values(chunk))
+            result = s.execute(_upsert_posting(replay).values(chunk))
             for fp, posting_id, inserted in result:
                 ids[fp] = posting_id
                 if inserted:
                     created.add(posting_id)
                     report.new += 1
                     report.new_by_source[_best(groups[fp]).source] += 1
-        reposted = _relisted(s, groups, ids, created)
+        reposted = [] if replay else _relisted(s, groups, ids, created)
 
         listings = {
             (p.source, p.external_id): {
@@ -136,7 +146,7 @@ def store_postings(
             for p in ps
         }
         for chunk in _chunks(list(listings.values())):
-            s.execute(_upsert_listing().values(chunk))
+            s.execute(_upsert_listing(replay).values(chunk))
         report.listings = len(listings)
         if reposted:
             s.execute(
@@ -145,6 +155,8 @@ def store_postings(
                 .values(status="reposted", closed_at=None)
             )
         report.reposted = len(reposted)
+        after = _content_digests(s, list(before))
+        report.changed = sum(1 for fp, digest in before.items() if after.get(fp) != digest)
         s.commit()
     log.info(
         "stored %d postings (%d new) from %d listings",
@@ -154,6 +166,25 @@ def store_postings(
         extra={"run_id": run_id},
     )
     return report
+
+
+def _content_digests(s: Session, fingerprints: list[str]) -> dict[str, str]:
+    """md5 of the merged content of existing postings, to count real changes."""
+    content = func.md5(
+        func.concat_ws(
+            "|",
+            Posting.description_text,
+            Posting.work_mode,
+            Posting.experience_min,
+            Posting.experience_max,
+            func.array_to_string(Posting.locations, ";"),
+        )
+    )
+    digests: dict[str, str] = {}
+    for chunk in _chunks(fingerprints):
+        rows = s.execute(select(Posting.fingerprint, content).where(Posting.fingerprint.in_(chunk)))
+        digests.update({fp: digest for fp, digest in rows})
+    return digests
 
 
 def _relisted(
@@ -216,7 +247,7 @@ def _posting_row(
     }
 
 
-def _upsert_posting() -> ReturningInsert[str, int, bool]:
+def _upsert_posting(replay: bool = False) -> ReturningInsert[str, int, bool]:
     stmt = insert(Posting)
     new, old = stmt.excluded, Posting.__table__.c
     longer = func.length(func.coalesce(new.description_text, "")) >= func.length(
@@ -235,19 +266,30 @@ def _upsert_posting() -> ReturningInsert[str, int, bool]:
     changed = or_(
         *(old[name].is_distinct_from(value) for name, value in merged.items() if name != "skills")
     )
+    seen: dict[str, object] = {
+        "last_seen_at": func.now(),
+        "status": case(
+            (old.status == "closed", "reposted"),
+            (changed, "updated"),
+            else_=old.status,
+        ),
+        "closed_at": None,
+    }
+    if replay:  # nothing was seen now; a closed posting stays closed
+        seen = {
+            "status": case(
+                (old.status == "closed", old.status),
+                (changed, "updated"),
+                else_=old.status,
+            )
+        }
     return stmt.on_conflict_do_update(
         index_elements=[Posting.fingerprint],
         set_={
             **merged,
             "company_id": func.coalesce(old.company_id, new.company_id),
             "posted_at": func.least(old.posted_at, new.posted_at),
-            "last_seen_at": func.now(),
-            "status": case(
-                (old.status == "closed", "reposted"),
-                (changed, "updated"),
-                else_=old.status,
-            ),
-            "closed_at": None,
+            **seen,
         },
     ).returning(
         Posting.fingerprint,
@@ -256,48 +298,20 @@ def _upsert_posting() -> ReturningInsert[str, int, bool]:
     )
 
 
-def _upsert_listing() -> Insert:
+def _upsert_listing(replay: bool = False) -> Insert:
     stmt = insert(PostingSource)
     new = stmt.excluded
+    seen: dict[str, object] = {
+        "last_run_id": new.last_run_id,
+        "last_seen_at": func.now(),
+        "missed_runs": 0,
+    }
     return stmt.on_conflict_do_update(
         constraint="uq_posting_source_source_external_id",
-        set_={
-            "posting_id": new.posting_id,
-            "url": new.url,
-            "last_run_id": new.last_run_id,
-            "last_seen_at": func.now(),
-            "missed_runs": 0,
-        },
+        set_={"posting_id": new.posting_id, "url": new.url, **({} if replay else seen)},
     )
 
 
 def _chunks[T](rows: list[T]) -> Iterator[list[T]]:
     for start in range(0, len(rows), BATCH):
         yield rows[start : start + BATCH]
-
-
-def normalize_run(engine: Engine, run_id: int) -> StoreReport:
-    """Rebuild postings from a run's stored raw responses. Safe to repeat.
-
-    Only stores; it does not count misses or close anything, because an old run says
-    nothing about which jobs are gone now.
-    """
-    from jobops.ingest import raw_fetches_for  # local: ingest imports this module
-    from jobops.sources import ADAPTERS, CompanyTarget
-
-    with Session(engine) as s:
-        names = dict(s.execute(select(Company.id, Company.name)).all())
-    postings: list[NormalizedPosting] = []
-    for fetch in raw_fetches_for(engine, run_id):
-        if fetch.status_code != 200 or fetch.source not in ADAPTERS:
-            continue
-        company = CompanyTarget(
-            name=names.get(fetch.company_id or -1, ""), board_slug="", company_id=fetch.company_id
-        )
-        try:
-            parsed = ADAPTERS[fetch.source]().parse(company, json.loads(fetch.body))
-        except ValueError:
-            log.warning("run %d: cannot parse raw fetch %d", run_id, fetch.id)
-            continue
-        postings += [from_source(p, fetch.company_id) for p in parsed]
-    return store_postings(engine, postings, run_id)

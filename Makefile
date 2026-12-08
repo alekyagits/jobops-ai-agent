@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate watchlist
+.PHONY: help up down logs ps build test lint migrate watchlist replay
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -11,6 +11,7 @@ help:
 	@echo build - rebuild the app image
 	@echo migrate - apply database migrations from the host (port from .env)
 	@echo watchlist - sync src/jobops/data/watchlist.yaml into the company table
+	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [DRY=1]
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - ruff, format check and pyright
 
@@ -34,6 +35,9 @@ migrate:
 
 watchlist:
 	uv run python -m jobops.watchlist sync
+
+replay:
+	uv run python -m jobops.replay $(if $(RUN),--run $(RUN)) $(if $(SOURCE),--source $(SOURCE)) $(if $(DRY),--dry-run)
 
 test:
 	uv run pytest
