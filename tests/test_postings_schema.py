@@ -72,6 +72,16 @@ def test_lever_sections_become_bullets() -> None:
         "- 1-3 years with Linux and Python\n"
         "Example Corp is an equal opportunity employer."
     )
+    assert (devops.experience_min, devops.experience_max) == (1.0, 3.0)
+
+
+def test_title_experience_counts_when_description_is_silent() -> None:
+    sp = SourcePosting(
+        source="lever", external_id="x", title="Data Analyst (0-2 yrs)",
+        company="Example Corp", url="https://example.com/x",
+    )  # fmt: skip
+    norm = from_source(sp)
+    assert (norm.experience_min, norm.experience_max) == (0.0, 2.0)
 
 
 def test_clean_html_drops_risky_parts_and_attributes() -> None:
