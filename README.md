@@ -62,6 +62,16 @@ uv run python -m jobops.watchlist check      # validate the file only
 
 Companies removed from the file are switched off, not deleted.
 
+### Run ingestion once
+
+```sh
+uv run python -m jobops.ingest               # every source with an adapter
+uv run python -m jobops.ingest greenhouse    # one source
+```
+
+Each run gets a row in `run` (status and counts per source) and every response is kept
+in `raw_fetch`. The scheduler (JOB-26) runs this three times a day.
+
 Database tests create and drop their own throwaway database, so they need the stack
 up (`make up`); without a reachable Postgres they are skipped.
 

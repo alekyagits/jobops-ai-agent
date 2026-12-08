@@ -9,11 +9,19 @@ from jobops.sources.base import (
     collect_all,
     collect_source,
 )
+from jobops.sources.greenhouse import GreenhouseAdapter
 from jobops.sources.http import FetchError, PoliteClient, RobotsDisallowed
 
+#: Every adapter the pipeline runs, keyed by source name (= the ATS in the watchlist).
+ADAPTERS: dict[str, type[SourceAdapter]] = {
+    GreenhouseAdapter.name: GreenhouseAdapter,
+}
+
 __all__ = [
+    "ADAPTERS",
     "CompanyTarget",
     "FetchError",
+    "GreenhouseAdapter",
     "PoliteClient",
     "RobotsDisallowed",
     "RunReport",

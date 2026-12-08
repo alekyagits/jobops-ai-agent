@@ -48,6 +48,9 @@ class SourcePosting:
     url: str
     locations: tuple[str, ...] = ()
     posted_at: datetime | None = None
+    updated_at: datetime | None = None
+    departments: tuple[str, ...] = ()
+    description_html: str | None = field(default=None, compare=False, repr=False)
     raw: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
 
