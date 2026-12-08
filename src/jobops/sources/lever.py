@@ -34,7 +34,7 @@ class LeverAdapter(SourceAdapter):
     Fields used per posting: ``id``, ``text`` (title), ``hostedUrl``,
     ``categories.location``, ``categories.allLocations``, ``categories.department``,
     ``categories.team``, ``createdAt`` (epoch milliseconds), ``description``,
-    ``lists[].text``, ``lists[].content``, ``additional``.
+    ``lists[].text``, ``lists[].content``, ``additional``, ``workplaceType``.
     """
 
     name = "lever"
@@ -90,9 +90,15 @@ class LeverAdapter(SourceAdapter):
             locations=tuple(locations),
             posted_at=_from_millis(job.createdAt),
             departments=tuple(dict.fromkeys(departments)),
+            workplace_type=_workplace(job.workplaceType),
             description_html=_description(job),
             raw=raw,
         )
+
+
+def _workplace(value: str | None) -> str | None:
+    value = (value or "").strip().lower()
+    return None if value in ("", "unspecified") else value
 
 
 def _description(job: _Posting) -> str | None:
@@ -137,6 +143,7 @@ class _Posting(BaseModel):
     description: str | None = None
     lists: list[_Section] | None = None
     additional: str | None = None
+    workplaceType: str | None = None  # onsite, hybrid, remote or unspecified
 
 
 _PAGE: TypeAdapter[list[dict[str, Any]]] = TypeAdapter(list[dict[str, Any]])

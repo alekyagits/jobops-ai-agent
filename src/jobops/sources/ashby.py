@@ -29,8 +29,8 @@ class AshbyAdapter(SourceAdapter):
 
     Fields used per job: ``id``, ``title``, ``jobUrl``, ``location``,
     ``secondaryLocations[].location``, ``department``, ``team``, ``publishedAt``,
-    ``descriptionHtml``, ``isListed`` (unlisted jobs are skipped). ``workplaceType``,
-    ``isRemote``, ``employmentType`` and ``address`` stay in ``raw`` for M2.
+    ``descriptionHtml``, ``isListed`` (unlisted jobs are skipped), ``workplaceType`` and
+    ``isRemote``. ``employmentType`` and ``address`` stay in ``raw``.
     """
 
     name = "ashby"
@@ -72,9 +72,17 @@ class AshbyAdapter(SourceAdapter):
             locations=tuple(locations),
             posted_at=_parse_time(job.publishedAt),
             departments=departments,
+            workplace_type=_workplace(job),
             description_html=job.descriptionHtml or None,
             raw=raw,
         )
+
+
+def _workplace(job: _Job) -> str | None:
+    """``workplaceType`` (OnSite, Hybrid, Remote) wins; ``isRemote`` alone means remote."""
+    if job.workplaceType:
+        return job.workplaceType.lower()
+    return "remote" if job.isRemote else None
 
 
 class _Secondary(BaseModel):
@@ -94,6 +102,8 @@ class _Job(BaseModel):
     publishedAt: str | None = None
     descriptionHtml: str | None = None
     isListed: bool | None = None
+    workplaceType: str | None = None
+    isRemote: bool | None = None
 
 
 class _Board(BaseModel):

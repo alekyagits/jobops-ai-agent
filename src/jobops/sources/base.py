@@ -50,6 +50,8 @@ class SourcePosting:
     posted_at: datetime | None = None
     updated_at: datetime | None = None
     departments: tuple[str, ...] = ()
+    #: The source's own onsite/hybrid/remote flag, lower-cased, when it has one.
+    workplace_type: str | None = None
     description_html: str | None = field(default=None, compare=False, repr=False)
     raw: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 

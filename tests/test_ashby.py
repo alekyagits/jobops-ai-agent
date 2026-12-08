@@ -57,6 +57,7 @@ def test_parse_sample(sample: dict[str, Any]) -> None:
         backend.url == "https://jobs.ashbyhq.com/examplecorp/7d1e2f30-aaaa-4bbb-8ccc-000000000001"
     )
     assert backend.locations == ("Bengaluru", "Hyderabad")  # deduped
+    assert backend.workplace_type == "hybrid"
     assert backend.departments == ("Engineering", "Payments")
     assert backend.posted_at == datetime(2026, 12, 2, 6, 30, tzinfo=UTC)
     assert (
@@ -65,6 +66,7 @@ def test_parse_sample(sample: dict[str, Any]) -> None:
     assert backend.raw["workplaceType"] == "Hybrid"
 
     assert ai.locations == ("Remote - India",)
+    assert ai.workplace_type == "remote"
     assert ai.departments == ("Research",)
     assert ai.posted_at is None
     assert ai.description_html is None

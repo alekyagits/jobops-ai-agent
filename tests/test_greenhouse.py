@@ -69,6 +69,7 @@ def test_parse_sample(sample: dict[str, object]) -> None:
     assert sre.raw["requisition_id"] == "EX-1"
 
     assert auto.locations == ("Remote - India",)
+    assert auto.workplace_type is None  # Greenhouse has no flag; the text says it
     assert auto.posted_at == auto.updated_at  # no first_published: falls back
     assert auto.description_html is None
 

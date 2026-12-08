@@ -38,6 +38,7 @@ def test_parse_sample(sample: list[dict[str, Any]]) -> None:
     assert devops.external_id == "0f6b1c3e-1111-4a2b-9c3d-000000000001"
     assert devops.url.startswith("https://jobs.lever.co/examplecorp/")
     assert devops.locations == ("Bengaluru", "Hyderabad")
+    assert devops.workplace_type == "hybrid"
     assert devops.departments == ("Engineering", "Platform")
     assert devops.posted_at == datetime.fromtimestamp(1796800000, tz=UTC)
     assert devops.description_html == (
@@ -51,6 +52,7 @@ def test_parse_sample(sample: list[dict[str, Any]]) -> None:
     assert devops.raw["workplaceType"] == "hybrid"
 
     assert qa.locations == ("Remote - India",)
+    assert qa.workplace_type == "remote"
     assert qa.departments == ("Engineering",)  # department == team, kept once
     assert qa.posted_at is None
     assert qa.description_html is None

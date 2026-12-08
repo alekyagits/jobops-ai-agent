@@ -1,0 +1,72 @@
+# Location strings in the shapes real boards use (JOB-31).
+# locations: what the source sent; workplace: the source's own flag, if any.
+# expect: canonical labels, work mode and remote scope.
+- locations: ["Bangalore, IND"]
+  expect: {labels: ["Bengaluru, India"], mode: unknown, scope: null}
+- locations: ["Bengaluru, Karnataka, India, APAC"]
+  expect: {labels: ["Bengaluru, India"], mode: unknown, scope: null}
+- locations: ["Bangalore East, Bengaluru, Karnataka, India"]
+  expect: {labels: ["Bengaluru, India"], mode: unknown, scope: null}
+- locations: ["Bengalru"]
+  expect: {labels: ["Bengaluru, India"], mode: unknown, scope: null}
+- locations: ["IN-Bangalore-MSO"]
+  expect: {labels: ["Bengaluru, India"], mode: unknown, scope: null}
+- locations: ["Bangalore - DD"]
+  expect: {labels: ["Bengaluru, India"], mode: unknown, scope: null}
+- locations: ["Hyderabad, Telangana, India"]
+  expect: {labels: ["Hyderabad, India"], mode: unknown, scope: null}
+- locations: ["Secunderabad, Telangana"]
+  expect: {labels: ["Hyderabad, India"], mode: unknown, scope: null}
+- locations: ["Gurgaon, Haryana"]
+  expect: {labels: ["Gurugram, India"], mode: unknown, scope: null}
+- locations: ["Bangalore, IND; Hyderabad, IND; Pune, IND"]
+  expect: {labels: ["Bengaluru, India", "Hyderabad, India", "Pune, India"], mode: unknown, scope: null}
+- locations: ["Hyderabad/Bangalore"]
+  expect: {labels: ["Bengaluru, India", "Hyderabad, India"], mode: unknown, scope: null}
+- locations: ["Karnataka, India"]
+  expect: {labels: ["India"], mode: unknown, scope: null}
+- locations: ["Hybrid in Bangalore, India"]
+  expect: {labels: ["Bengaluru, India"], mode: hybrid, scope: null}
+- locations: ["Onsite in Bangalore"]
+  expect: {labels: ["Bengaluru, India"], mode: onsite, scope: null}
+- locations: ["In-office in Bangalore, India"]
+  expect: {labels: ["Bengaluru, India"], mode: onsite, scope: null}
+- locations: ["Bengaluru"]
+  workplace: hybrid
+  expect: {labels: ["Bengaluru, India"], mode: hybrid, scope: null}
+- locations: ["Bangalore, Karnataka"]
+  workplace: onsite
+  expect: {labels: ["Bengaluru, India"], mode: onsite, scope: null}
+# Remote India vs remote anywhere vs remote elsewhere
+- locations: ["Remote - India"]
+  expect: {labels: ["Remote, India"], mode: remote, scope: india}
+- locations: ["India - Remote"]
+  expect: {labels: ["Remote, India"], mode: remote, scope: india}
+- locations: ["Bangalore - Remote"]
+  expect: {labels: ["Remote, India"], mode: remote, scope: india}
+- locations: ["Bengaluru"]
+  workplace: remote
+  expect: {labels: ["Remote, India"], mode: remote, scope: india}
+- locations: ["Remote"]
+  expect: {labels: ["Remote, Anywhere"], mode: remote, scope: anywhere}
+- locations: ["Remote - Worldwide"]
+  expect: {labels: ["Remote, Anywhere"], mode: remote, scope: anywhere}
+- locations: ["Remote, APAC"]
+  expect: {labels: ["Remote, APAC"], mode: remote, scope: apac}
+- locations: ["US-Remote"]
+  expect: {labels: ["Remote, United States"], mode: remote, scope: elsewhere}
+- locations: ["Remote - United Kingdom"]
+  expect: {labels: ["Remote, United Kingdom"], mode: remote, scope: elsewhere}
+- locations: ["Remote, Canada; Remote, United States"]
+  expect: {labels: ["Remote, Canada", "Remote, United States"], mode: remote, scope: elsewhere}
+- locations: ["San Francisco, Remote in US, Remote in Canada"]
+  expect: {labels: ["San Francisco", "Remote, United States", "Remote, Canada"], mode: unknown, scope: elsewhere}
+- locations: ["Bangalore, India; Remote, Poland"]
+  expect: {labels: ["Bengaluru, India", "Remote, Poland"], mode: unknown, scope: elsewhere}
+# Not India, kept as written
+- locations: ["Indiana; Florida"]
+  expect: {labels: ["Indiana", "Florida"], mode: unknown, scope: null}
+- locations: ["Dublin,  Ireland"]
+  expect: {labels: ["Dublin, Ireland"], mode: unknown, scope: null}
+- locations: ["Redwood City, CA (Hybrid)"]
+  expect: {labels: ["Redwood City, CA"], mode: hybrid, scope: null}
