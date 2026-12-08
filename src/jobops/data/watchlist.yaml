@@ -1,0 +1,70 @@
+# Starter watchlist: Hyderabad and Bangalore employers, grouped by ATS (JOB-27).
+#
+# Only public company data lives here. `make up` syncs it into the `company` table;
+# run `make watchlist` after editing to sync without restarting.
+#
+# Fields
+#   name        company name, unique
+#   board_slug  the company's id on its ATS (the part of the public board URL)
+#   enabled     false keeps the entry but skips it in runs (default true)
+#   note        optional: why an entry is disabled, or anything worth remembering
+#
+# Each enabled entry was checked on 2026-12-08: its public board answered and listed
+# jobs in Hyderabad, Bangalore or remote India. Disabled entries are kept for later tickets.
+
+greenhouse:
+  - {name: Databricks, board_slug: databricks}
+  - {name: Elastic, board_slug: elastic}
+  - {name: Fivetran, board_slug: fivetran}
+  - {name: GitLab, board_slug: gitlab}
+  - {name: Groww, board_slug: groww}
+  - {name: HackerRank, board_slug: hackerrank}
+  - {name: HighRadius, board_slug: highradius}
+  - {name: InMobi, board_slug: inmobi}
+  - {name: MongoDB, board_slug: mongodb}
+  - {name: Netskope, board_slug: netskope}
+  - {name: Observe.AI, board_slug: observeai}
+  - {name: Okta, board_slug: okta}
+  - {name: Razorpay, board_slug: razorpaysoftwareprivatelimited}
+  - {name: Rubrik, board_slug: rubrik}
+  - {name: Stripe, board_slug: stripe}
+  - {name: Sumo Logic, board_slug: sumologic}
+  - {name: Commvault, board_slug: commvault}
+  - {name: Zenoti, board_slug: zenoti}
+  - {name: Zscaler, board_slug: zscaler}
+
+lever:
+  - {name: CRED, board_slug: cred}
+  - {name: FamPay, board_slug: fampay}
+  - {name: Hevo Data, board_slug: hevodata}
+  - {name: Meesho, board_slug: meesho}
+  - {name: Mindtickle, board_slug: mindtickle}
+  - {name: Paytm, board_slug: paytm}
+  - {name: Pocket FM, board_slug: pocketfm}
+  - {name: Zeta, board_slug: zeta}
+
+ashby:
+  - {name: Atlan, board_slug: atlan}
+  - {name: Notion, board_slug: notion}
+  - {name: OpenAI, board_slug: openai}
+  - {name: Sarvam AI, board_slug: sarvam}
+  - {name: Snowflake, board_slug: snowflake}
+
+smartrecruiters:
+  # api.smartrecruiters.com/robots.txt disallows generic crawlers, so these stay off
+  # until JOB-22 confirms an allowed way to read them.
+  - {name: Visa, board_slug: Visa, enabled: false, note: "API blocked by robots.txt"}
+  - {name: Bosch, board_slug: BoschGroup, enabled: false, note: "API blocked by robots.txt"}
+  - {name: ServiceNow, board_slug: ServiceNow, enabled: false, note: "API blocked by robots.txt"}
+
+workable:
+  # Accounts exist but listed no open jobs on 2026-12-08 (several moved to another ATS).
+  - {name: Quantiphi, board_slug: quantiphi, enabled: false, note: "0 open jobs on Workable"}
+  - {name: Sigmoid, board_slug: sigmoid, enabled: false, note: "0 open jobs on Workable"}
+  - {name: Facilio, board_slug: facilio, enabled: false, note: "0 open jobs on Workable"}
+  - {name: Wingify, board_slug: wingify, enabled: false, note: "0 open jobs on Workable"}
+
+keka:
+  # Careers portals answered 403 on 2026-12-08; JOB-24 finds the working endpoint.
+  - {name: Zessta, board_slug: zessta, enabled: false, note: "careers page 403, see JOB-24"}
+  - {name: Agilisium, board_slug: agilisium, enabled: false, note: "careers page 403, see JOB-24"}

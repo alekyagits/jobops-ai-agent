@@ -20,10 +20,11 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # One-shot: applies database migrations, then exits. The app waits for it.
+  # One-shot: applies database migrations and syncs the watchlist, then exits.
+  # The app waits for it.
   migrate:
     image: jobops:dev
-    command: ["python", "-m", "jobops.db", "upgrade", "head"]
+    command: ["sh", "-c", "python -m jobops.db upgrade head && python -m jobops.watchlist sync"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobops}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-jobops}
     depends_on:
