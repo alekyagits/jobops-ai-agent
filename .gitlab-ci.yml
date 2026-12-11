@@ -34,6 +34,10 @@ lint:
 
 typecheck:
   stage: check
+  # pyright downloads its own Node.js, which needs libatomic; the slim image lacks it.
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends libatomic1 >/dev/null
+    - uv sync --frozen
   script:
     - uv run pyright
 
