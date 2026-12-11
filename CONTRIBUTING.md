@@ -21,7 +21,10 @@ make up                                  # start app, Postgres and otel-lgtm
 
 - **GitLab is the primary repo.** GitHub is a read-only mirror of `develop`.
 - Branch from `develop` as `feature/JOB-<n>-<short-slug>`, where `JOB-<n>` is the Jira key.
-- Open a merge request into `develop`. It needs a green pipeline to merge.
+- Open a merge request into `develop`. It needs a green pipeline to merge. The pipeline runs
+  ruff, pyright, a gitleaks scan of the full history and the commit-message check, then the
+  tests, then builds the Docker image and scans it with Trivy (it fails on HIGH or CRITICAL
+  vulnerabilities that already have a fix).
 - Never push directly to `develop` or `main`; the pre-push hook blocks it.
 
 ## Commits
