@@ -15,7 +15,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # --- runtime: slim image, non-root user, venv only --------------------------
 FROM python:3.12-slim-bookworm
-RUN useradd --create-home --uid 10001 app
+# Pick up Debian security fixes released after the base image was built (CI Trivy gate).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
