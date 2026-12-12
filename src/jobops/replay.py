@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from jobops.db.models import Company, RawFetch, Run
 from jobops.ingest import raw_fetches_for
 from jobops.postings import NormalizedPosting, from_source
+from jobops.postings.area import split_by_area, target_area
 from jobops.postings.dedupe import StoreReport, store_postings
 from jobops.sources import ADAPTERS, CompanyTarget
 
@@ -52,6 +53,7 @@ class ReplayReport:
     parsed: Counter[str] = field(default_factory=Counter[str])  # postings, per source
     unreadable: list[str] = field(default_factory=list[str])  # "source raw_fetch #id: why"
     skipped: int = 0  # error responses (not 200) or sources without an adapter
+    outside: Counter[str] = field(default_factory=Counter[str])  # not stored (JOB-60)
     stored: StoreReport | None = None
 
 
@@ -112,6 +114,8 @@ def replay_run(
                 continue
             report.parsed[fetch.source] += len(normalized)
             postings += normalized
+        postings, report.outside = split_by_area(postings, target_area())
+        span.set_attribute("jobops.outside", sum(report.outside.values()))
         if not dry_run:
             report.stored = store_postings(engine, postings, run_id, replay=True)
             span.set_attribute("jobops.new", report.stored.new)
@@ -145,7 +149,10 @@ def main(argv: list[str] | None = None) -> None:
     note = "" if r.latest else " (not the latest run)"
     print(f"{what} run {r.run_id}{note}")
     for name in sorted(r.responses):
-        print(f"  {name}: {r.responses[name]} responses, {r.parsed[name]} postings")
+        print(
+            f"  {name}: {r.responses[name]} responses, {r.parsed[name]} postings, "
+            f"{r.outside[name]} outside the area"
+        )
     if r.skipped:
         print(f"  skipped {r.skipped} error responses")
     if r.stored:

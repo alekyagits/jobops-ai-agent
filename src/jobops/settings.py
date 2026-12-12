@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     jobops_http_timeout_s: float = 20.0
     #: Closed postings and raw responses older than this are deleted (R10).
     jobops_retention_days: int = Field(default=14, ge=1)
+    #: Only postings with a location in this list are stored (JOB-60). Labels as the
+    #: location parser writes them. Env example:
+    #: JOBOPS_TARGET_LOCATIONS=["Bengaluru, India", "Hyderabad, India", "Remote, India"]
+    jobops_target_locations: list[str] = Field(
+        default_factory=lambda: ["Bengaluru, India", "Hyderabad, India", "Remote, India"]
+    )
 
     def sqlalchemy_url(self) -> str:
         """Database URL with the psycopg 3 driver, which SQLAlchemy needs spelled out."""

@@ -119,9 +119,9 @@ async def test_failing_sources_do_not_stop_the_run() -> None:
     }
     assert report.status == "partial"
     assert report.counts == {
-        "good": {"fetched": 2, "new": 0, "closed": 0, "errors": 0},
-        "down": {"fetched": 0, "new": 0, "closed": 0, "errors": 1},
-        "buggy": {"fetched": 0, "new": 0, "closed": 0, "errors": 1},
+        "good": {"fetched": 2, "outside": 0, "new": 0, "closed": 0, "errors": 0},
+        "down": {"fetched": 0, "outside": 0, "new": 0, "closed": 0, "errors": 1},
+        "buggy": {"fetched": 0, "outside": 0, "new": 0, "closed": 0, "errors": 1},
     }
 
 

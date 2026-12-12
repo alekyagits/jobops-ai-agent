@@ -107,7 +107,9 @@ async def test_pipeline_run_stores_raw_and_counts(engine: Engine) -> None:
     run_id, report = await run_pipeline(engine, ["greenhouse"], client=client())
 
     assert report.status == "partial"
-    assert report.counts == {"greenhouse": {"fetched": 2, "new": 2, "closed": 0, "errors": 1}}
+    assert report.counts == {
+        "greenhouse": {"fetched": 2, "outside": 0, "new": 2, "closed": 0, "errors": 1}
+    }
     rows = raw_fetches_for(engine, run_id, "greenhouse")
     assert sorted(r.status_code for r in rows) == [200, 404]  # paused company not fetched
     with Session(engine) as s:
