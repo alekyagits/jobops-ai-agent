@@ -307,3 +307,63 @@ class Prescore(Base):
     rules_version: Mapped[int] = mapped_column(SmallInteger)
     inputs_sha256: Mapped[str] = mapped_column(String(64))
     scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+EVAL_LABELS = ("good", "maybe", "bad")
+
+
+class EvalLabel(Base):
+    """A person's verdict on one posting for one profile (R11, JOB-39).
+
+    ``snapshot`` keeps the posting fields the pre-score reads, as they were when it was
+    labelled, so the eval set survives the posting being closed or deleted and always
+    scores the same input. ``fingerprint`` identifies the posting across that, and
+    relabelling a posting replaces the label. A label also protects its posting from
+    retention, like any table that points at ``posting``.
+    """
+
+    __tablename__ = "eval_label"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "fingerprint", name="uq_eval_label_profile_id_fingerprint"),
+        CheckConstraint(_in("label", EVAL_LABELS), name="label"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int | None] = mapped_column(ForeignKey("posting.id", ondelete="SET NULL"))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(8))
+    note: Mapped[str | None] = mapped_column(Text)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    labelled_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class EvalResult(Base):
+    """How well the pre-score ranks one profile's labelled postings, at one point in time
+    (JOB-39). One row per evaluation, so the history shows whether changes helped."""
+
+    __tablename__ = "eval_result"
+    __table_args__ = (
+        Index("ix_eval_result_profile_id_evaluated_at", "profile_id", "evaluated_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    labelled: Mapped[int] = mapped_column(Integer)
+    good: Mapped[int] = mapped_column(Integer)
+    maybe: Mapped[int] = mapped_column(Integer)
+    bad: Mapped[int] = mapped_column(Integer)
+    #: Gain of the top 10 (good 1, maybe 0.5) over min(10, labelled).
+    precision_at_10: Mapped[float] = mapped_column(Numeric(4, 3, asdecimal=False))
+    #: Good postings ranked in the bottom half: fits the rules miss.
+    good_in_bottom_half: Mapped[int] = mapped_column(Integer)
+    rules_version: Mapped[int] = mapped_column(SmallInteger)
+    weights: Mapped[dict[str, int]] = mapped_column(JSONB)
+    #: The top 10 and the worst misses, for the report.
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    evaluated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

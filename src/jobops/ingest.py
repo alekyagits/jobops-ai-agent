@@ -168,12 +168,15 @@ def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
 
 
 def score_after_run(engine: Engine, run_id: int) -> None:
-    """Pre-score what the run added or changed (JOB-38). The postings are already stored,
+    """Pre-score what the run added or changed (JOB-38), then measure the ranking against
+    the labelled eval set (JOB-39). The postings are already stored,
     so a scoring error is logged rather than failing the run; the next run retries it."""
-    from jobops.scoring.prescore import score_stale  # local: scoring imports postings
+    from jobops.evals import record_all  # local: both import postings
+    from jobops.scoring.prescore import score_stale
 
     try:
         score_stale(engine)
+        record_all(engine, run_id)  # precision@10 per profile with labels (JOB-39)
     except Exception:  # scoring must not lose a stored run
         log.exception("run %d: pre-scoring failed", run_id, extra={"run_id": run_id})
 
