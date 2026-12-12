@@ -182,6 +182,27 @@ make prescore                     # score what is new or changed (ALL=1: everyth
 make top PROFILE=you              # your 20 best postings with their breakdown
 ```
 
+## Eval set
+
+To know whether the ranking is any good, label postings for your profile as **good**
+(would apply), **maybe** or **bad**. After every ingest run the labelled postings are
+ranked with the current rules and weights, and **precision@10** is stored in
+`eval_result`: the share of the top 10 you marked good (a maybe counts half). The
+history shows whether a rule or weight change helped. Each label keeps a snapshot of the
+posting, so the eval set survives postings closing, and labelled postings are never
+deleted by retention.
+
+Exports go to `profiles/labels/`, which is git-ignored: labels are personal. The sample
+is spread over the ranking (30% top, 40% middle, 30% bottom), so good postings the rules
+rank low show up too.
+
+```sh
+make eval-export PROFILE=you              # 200 postings to label in a spreadsheet
+make eval-import PROFILE=you FILE=profiles/labels/you-2026-12-12.csv
+make eval-label PROFILE=you               # or 20 at a time in the terminal (g/m/b/s/q)
+make eval PROFILE=you                     # precision@10 now, history, worst misses
+```
+
 ## Project docs
 
 - [Contributing](CONTRIBUTING.md): branches, commits, checks

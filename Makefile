@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -15,6 +15,10 @@ help:
 	@echo profiles - validate profiles/*.yaml and sync them to the database
 	@echo prescore - score new or changed postings for every profile [ALL=1 re-scores all]
 	@echo top - best postings for a profile: make top PROFILE=you [N=20]
+	@echo eval-export - CSV of postings to label: make eval-export PROFILE=you [N=200]
+	@echo eval-import - load a labelled CSV: make eval-import PROFILE=you FILE=path.csv
+	@echo eval-label - label postings one at a time: make eval-label PROFILE=you [N=20]
+	@echo eval - precision@10 now, history and worst misses: make eval PROFILE=you
 	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [DRY=1]
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - ruff, format check and pyright
@@ -51,6 +55,18 @@ prescore:
 
 top:
 	uv run python -m jobops.scoring top --profile $(PROFILE) -n $(if $(N),$(N),20) --why
+
+eval-export:
+	uv run python -m jobops.evals export --profile $(PROFILE) -n $(if $(N),$(N),200)
+
+eval-import:
+	uv run python -m jobops.evals import $(FILE) --profile $(PROFILE)
+
+eval-label:
+	uv run python -m jobops.evals label --profile $(PROFILE) -n $(if $(N),$(N),20)
+
+eval:
+	uv run python -m jobops.evals run --profile $(PROFILE) && uv run python -m jobops.evals report --profile $(PROFILE)
 
 replay:
 	uv run python -m jobops.replay $(if $(RUN),--run $(RUN)) $(if $(SOURCE),--source $(SOURCE)) $(if $(DRY),--dry-run)

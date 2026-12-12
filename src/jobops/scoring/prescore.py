@@ -54,7 +54,7 @@ class ScoreReport:
 
 
 @dataclass(frozen=True)
-class _ProfileRow:
+class ProfileRow:
     id: int
     slug: str
     digest: str
@@ -70,11 +70,11 @@ def bank_skills(entries: Sequence[tuple[str, str, Sequence[str]]]) -> list[str]:
     return sorted(found.values(), key=str.casefold)
 
 
-def _profiles(s: Session, slugs: Sequence[str] | None) -> list[_ProfileRow]:
+def load_profile_facts(s: Session, slugs: Sequence[str] | None) -> list[ProfileRow]:
     query = select(Profile).order_by(Profile.slug)
     if slugs:
         query = query.where(Profile.slug.in_(slugs))
-    rows: list[_ProfileRow] = []
+    rows: list[ProfileRow] = []
     for p in s.scalars(query):
         entries = s.execute(
             select(ExperienceEntry.kind, ExperienceEntry.text, ExperienceEntry.skills).where(
@@ -89,7 +89,7 @@ def _profiles(s: Session, slugs: Sequence[str] | None) -> list[_ProfileRow]:
             p.weights,
             bank_skills([(k, t, sk) for k, t, sk in entries]),
         )
-        rows.append(_ProfileRow(p.id, p.slug, p.content_sha256, facts))
+        rows.append(ProfileRow(p.id, p.slug, p.content_sha256, facts))
     if slugs and len(rows) < len(set(slugs)):
         missing = sorted(set(slugs) - {r.slug for r in rows})
         raise LookupError(f"no such profile: {', '.join(missing)} (run `make profiles`)")
@@ -151,7 +151,7 @@ def score_stale(
     now = now or datetime.now(UTC)
     report = ScoreReport()
     with tracer.start_as_current_span("prescore") as span, Session(engine) as s:
-        targets = _profiles(s, profiles)
+        targets = load_profile_facts(s, profiles)
         report.profiles = [p.slug for p in targets]
         if not targets:
             log.info("prescore: no profiles yet (run `make profiles`)")
