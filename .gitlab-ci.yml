@@ -50,7 +50,8 @@ typecheck:
   script:
     - uv run pyright
 
-test:
+# A throwaway Postgres for jobs that need a database.
+.postgres:
   stage: test
   services:
     - name: postgres:17-alpine
@@ -60,6 +61,9 @@ test:
     POSTGRES_PASSWORD: ci-only-throwaway  # gitleaks:allow - disposable CI service
     POSTGRES_DB: jobops
     DATABASE_URL: postgresql://jobops:ci-only-throwaway@db:5432/jobops  # gitleaks:allow
+
+test:
+  extends: .postgres
   script:
     - uv run pytest --cov=jobops --cov-report=term --junitxml=report.xml
   coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%/'
@@ -67,6 +71,15 @@ test:
     when: always
     reports:
       junit: report.xml
+
+# Fails when the models drift from the migrations, or a migration cannot be undone.
+migrations:
+  extends: .postgres
+  script:
+    - uv run python -m jobops.db upgrade head
+    - uv run python -m jobops.db check
+    - uv run python -m jobops.db downgrade base
+    - uv run python -m jobops.db upgrade head
 
 authorship:
   stage: check
