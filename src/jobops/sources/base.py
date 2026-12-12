@@ -96,12 +96,15 @@ class SourceResult:
     new: int = 0
     #: Postings closed this run that were listed on this source (set by the lifecycle).
     closed: int = 0
+    #: Postings dropped because none of their locations is in the target area (JOB-60).
+    outside: int = 0
 
     @property
     def counts(self) -> dict[str, int]:
         """Shape stored in ``run.counts[source]``."""
         return {
             "fetched": self.fetched,
+            "outside": self.outside,
             "new": self.new,
             "closed": self.closed,
             "errors": len(self.errors),

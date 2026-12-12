@@ -4,9 +4,10 @@ Every response the PoliteClient gets, success or error, is written to ``raw_fetc
 *before* the adapter parses it. A parser that crashes later cannot lose the payload,
 and a fixed parser can be replayed against past runs with ``raw_fetches_for``.
 
-After fetching, each run normalizes what it found and upserts it into ``posting`` and
-``posting_source`` (``jobops.postings.dedupe``), so ``run.counts`` shows how many
-postings were new.
+After fetching, each run normalizes what it found, keeps the postings in the target area
+(``jobops.postings.area``) and upserts them into ``posting`` and ``posting_source``
+(``jobops.postings.dedupe``), so ``run.counts`` shows how many postings were outside the
+area and how many were new.
 """
 
 from __future__ import annotations
@@ -141,20 +142,25 @@ async def run_pipeline(
 
 
 def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
-    """Upsert the run's postings, then close what is gone; record new and closed counts."""
+    """Keep the run's postings in the target area, upsert them, then close what is gone;
+    record outside, new and closed counts."""
     from jobops.postings import from_source  # local: postings imports sources
+    from jobops.postings.area import split_by_area, target_area
     from jobops.postings.dedupe import store_postings
     from jobops.postings.lifecycle import close_missing
 
-    postings = [from_source(p) for r in report.results.values() for p in r.postings]
+    normalized = [from_source(p) for r in report.results.values() for p in r.postings]
     with tracer.start_as_current_span("store postings") as span:
+        postings, outside = split_by_area(normalized, target_area())
         stored = store_postings(engine, postings, run_id)
         checked = {name: r.checked for name, r in report.results.items()}
         closed = close_missing(engine, run_id, checked)
+        span.set_attribute("jobops.outside", sum(outside.values()))
         span.set_attribute("jobops.postings", stored.postings)
         span.set_attribute("jobops.new", stored.new)
         span.set_attribute("jobops.closed", sum(closed.values()))
     for name, result in report.results.items():
+        result.outside = outside.get(name, 0)
         result.new = stored.new_by_source.get(name, 0)
         result.closed = closed.get(name, 0)
 
@@ -175,7 +181,8 @@ def main(argv: list[str] | None = None) -> None:
     print(f"run {run_id}: {report.status}")
     for source, result in report.results.items():
         print(
-            f"  {source}: {result.fetched} postings, {result.new} new, "
+            f"  {source}: {result.fetched} postings, {result.outside} outside the area, "
+            f"{result.new} new, "
             f"{result.closed} closed, {len(result.errors)} errors"
         )
         for err in result.errors:

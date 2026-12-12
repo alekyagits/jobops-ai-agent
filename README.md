@@ -103,6 +103,24 @@ make replay DRY=1                  # latest run, parse only
 make replay RUN=9 SOURCE=lever     # one run, one source
 ```
 
+### Target area
+
+Only postings with a location in the target area are stored: by default
+**Bengaluru, Hyderabad and remote within India** (`JOBOPS_TARGET_LOCATIONS`, a JSON list
+of location labels such as `["Bengaluru, India", "Remote, India"]`). A posting listed in
+several places is kept if any one of them is in the area. Everything else is dropped
+before it reaches `posting`; raw responses are still kept, so after widening the area
+you can replay recent runs. `run.counts` shows how many postings were outside the area.
+
+After narrowing the area, remove what is already stored outside it (tracked postings
+are never deleted):
+
+```sh
+uv run python -m jobops.postings.area show              # the area in use
+uv run python -m jobops.postings.area purge --dry-run   # what would be deleted
+uv run python -m jobops.postings.area purge             # delete now
+```
+
 ### Skills
 
 Each posting's skills are read from its title and description using the taxonomy in
