@@ -1,0 +1,146 @@
+# Skills taxonomy (JOB-37): one canonical name per skill, with the other ways postings and
+# resumes write it. Used to pull skills out of job descriptions and to match them to the
+# experience bank (jobops.postings.skills).
+#
+#   name:     the canonical spelling; matched like an alias unless it is listed in exact
+#   area:     software | devops | automation | ai | data | shared
+#   aliases:  other spellings, matched case-insensitively as whole words
+#   exact:    spellings that are also ordinary English words ("Go", "React", "Helm").
+#             Matched only with this exact case and only when punctuation or the end of
+#             the text follows ("Python, Go, Java", "Go (preferred)", "Go."), never
+#             before another word ("Go-To-Market", "Go Far", "good networking skills").
+#             Recall is traded for precision here.
+#
+# Aliases must be unique across the file. Keep entries sorted by area, then name.
+
+skills:
+  # --- languages -------------------------------------------------------------------
+  - {name: Bash, area: shared, aliases: [shell scripting, shell script, bash scripting]}
+  - {name: C#, area: software, aliases: [csharp, c sharp]}
+  - {name: C++, area: software, aliases: [cpp]}
+  - {name: Go, area: software, aliases: [golang], exact: [Go]}
+  - {name: Groovy, area: automation}
+  - {name: Java, area: software, aliases: [core java, java 8, java 11, java 17, java 21]}
+  - {name: JavaScript, area: software, aliases: [javascript es6, es6, ecmascript]}
+  - {name: Kotlin, area: software}
+  - {name: PowerShell, area: shared, aliases: [powershell scripting]}
+  - {name: Python, area: shared, aliases: [python3, python 3]}
+  - {name: Ruby, area: software}
+  - {name: Rust, area: software}
+  - {name: Scala, area: data}
+  - {name: SQL, area: shared, aliases: [t-sql, pl/sql, plsql]}
+  - {name: TypeScript, area: software}
+
+  # --- software: backend and web ---------------------------------------------------
+  - {name: .NET, area: software, aliases: [dotnet, .net core, asp.net, asp.net core]}
+  - {name: Angular, area: software, aliases: [angularjs, angular.js]}
+  - {name: Django, area: software}
+  - {name: Express, area: software, aliases: [express.js, expressjs], exact: [Express]}
+  - {name: FastAPI, area: software, aliases: [fast api]}
+  - {name: Flask, area: software}
+  - {name: GraphQL, area: software}
+  - {name: gRPC, area: software}
+  - {name: Microservices, area: software, aliases: [microservice, micro-services, microservice architecture]}
+  - {name: Next.js, area: software, aliases: [nextjs]}
+  - {name: Node.js, area: software, aliases: [nodejs, node js]}
+  - {name: React, area: software, aliases: [react.js, reactjs], exact: [React]}
+  - {name: REST APIs, area: software, aliases: [rest api, restful, restful api, restful apis, rest services]}
+  - {name: Spring Boot, area: software, aliases: [springboot, spring framework]}
+  - {name: Vue.js, area: software, aliases: [vue, vuejs]}
+
+  # --- data stores and messaging ---------------------------------------------------
+  - {name: Cassandra, area: data}
+  - {name: DynamoDB, area: data, aliases: [dynamo db]}
+  - {name: Elasticsearch, area: data, aliases: [elastic search, opensearch]}
+  - {name: Kafka, area: data, aliases: [apache kafka]}
+  - {name: MongoDB, area: data, aliases: [mongo, mongo db]}
+  - {name: MySQL, area: data}
+  - {name: PostgreSQL, area: data, aliases: [postgres, postgre, psql]}
+  - {name: RabbitMQ, area: data, aliases: [rabbit mq]}
+  - {name: Redis, area: data}
+
+  # --- data engineering ------------------------------------------------------------
+  - {name: Airflow, area: data, aliases: [apache airflow]}
+  - {name: BigQuery, area: data, aliases: [big query]}
+  - {name: Databricks, area: data}
+  - {name: dbt, area: data, exact: [dbt]}
+  - {name: ETL, area: data, aliases: [elt, data pipelines, data pipeline]}
+  - {name: Snowflake, area: data}
+  - {name: Spark, area: data, aliases: [apache spark, pyspark], exact: [Spark]}
+
+  # --- cloud -----------------------------------------------------------------------
+  - {name: AWS, area: devops, aliases: [amazon web services]}
+  - {name: Azure, area: devops, aliases: [microsoft azure]}
+  - {name: GCP, area: devops, aliases: [google cloud, google cloud platform]}
+  - {name: AWS Lambda, area: devops, aliases: [lambda functions]}
+  - {name: Serverless, area: devops, aliases: [serverless architecture]}
+
+  # --- devops / sre: containers, iac, ci/cd -----------------------------------------
+  - {name: Ansible, area: devops}
+  - {name: Argo CD, area: devops, aliases: [argocd, argo-cd]}
+  - {name: AWS CloudFormation, area: devops, aliases: [cloudformation]}
+  - {name: Azure DevOps, area: devops, aliases: [azure pipelines, vsts]}
+  - {name: CI/CD, area: devops, aliases: [ci cd, ci-cd, continuous integration, continuous delivery, continuous deployment]}
+  - {name: Docker, area: devops, aliases: [docker compose, docker-compose, dockerfile]}
+  - {name: GitHub Actions, area: devops, aliases: [github action, gh actions]}
+  - {name: GitLab CI, area: devops, aliases: [gitlab ci/cd, gitlab-ci, gitlab pipelines]}
+  - {name: GitOps, area: devops}
+  - {name: Helm, area: devops, aliases: [helm charts, helm chart], exact: [Helm]}
+  - {name: Jenkins, area: devops}
+  - {name: Kubernetes, area: devops, aliases: [k8s, k3s, eks, aks, gke, openshift]}
+  - {name: Pulumi, area: devops}
+  - {name: Terraform, area: devops, aliases: [terraform cloud, opentofu]}
+
+  # --- devops / sre: operations and observability -----------------------------------
+  - {name: Datadog, area: devops, aliases: [data dog]}
+  - {name: ELK Stack, area: devops, aliases: [elk, kibana, logstash]}
+  - {name: Grafana, area: devops}
+  - {name: Incident Management, area: devops, aliases: [incident response, on-call, on call, oncall]}
+  - {name: Linux, area: shared, aliases: [unix, ubuntu, rhel, red hat enterprise linux, centos]}
+  - {name: Networking, area: devops, aliases: [cloud networking, computer networking, network protocols, tcp/ip, dns, load balancing, load balancers], exact: [Networking]}
+  - {name: Nginx, area: devops}
+  - {name: Observability, area: devops, aliases: [monitoring and alerting]}
+  - {name: OpenTelemetry, area: devops, aliases: [otel, open telemetry]}
+  - {name: Prometheus, area: devops}
+  - {name: SRE, area: devops, aliases: [site reliability engineering, site reliability, slos, slis, error budgets]}
+
+  # --- shared engineering practice -------------------------------------------------
+  - {name: Agile, area: shared, aliases: [scrum, kanban]}
+  - {name: Git, area: shared, aliases: [github, gitlab, bitbucket]}
+  - {name: System Design, area: software, aliases: [distributed systems, scalable systems]}
+
+  # --- automation and testing ------------------------------------------------------
+  - {name: API Testing, area: automation, aliases: [api automation, rest assured, rest-assured]}
+  - {name: Appium, area: automation}
+  - {name: BDD, area: automation, aliases: [behavior driven development, behaviour driven development, gherkin]}
+  - {name: Cucumber, area: automation}
+  - {name: Cypress, area: automation}
+  - {name: JMeter, area: automation, aliases: [apache jmeter]}
+  - {name: JUnit, area: automation}
+  - {name: Performance Testing, area: automation, aliases: [load testing, performance test, stress testing]}
+  - {name: Playwright, area: automation}
+  - {name: Postman, area: automation}
+  - {name: pytest, area: automation, aliases: [py.test]}
+  - {name: RPA, area: automation, aliases: [robotic process automation, uipath, automation anywhere, blue prism]}
+  - {name: Selenium, area: automation, aliases: [selenium webdriver, webdriver]}
+  - {name: Test Automation, area: automation, aliases: [automation testing, automated testing, test automation framework]}
+  - {name: TestNG, area: automation}
+
+  # --- ai and machine learning -----------------------------------------------------
+  - {name: Computer Vision, area: ai, aliases: [opencv, image recognition]}
+  - {name: Deep Learning, area: ai, aliases: [neural networks, neural network]}
+  - {name: Generative AI, area: ai, aliases: [genai, gen ai]}
+  - {name: Hugging Face, area: ai, aliases: [huggingface, transformers library]}
+  - {name: LangChain, area: ai, aliases: [lang chain, langgraph]}
+  - {name: LLMs, area: ai, aliases: [llm, large language models, large language model]}
+  - {name: Machine Learning, area: ai, aliases: [ml]}
+  - {name: MLOps, area: ai, aliases: [ml ops, mlflow, kubeflow]}
+  - {name: NLP, area: ai, aliases: [natural language processing]}
+  - {name: NumPy, area: ai}
+  - {name: Pandas, area: ai}
+  - {name: Prompt Engineering, area: ai}
+  - {name: PyTorch, area: ai, aliases: [torch]}
+  - {name: RAG, area: ai, aliases: [retrieval augmented generation, retrieval-augmented generation]}
+  - {name: scikit-learn, area: ai, aliases: [sklearn, scikit learn]}
+  - {name: TensorFlow, area: ai, aliases: [keras]}
+  - {name: Vector Databases, area: ai, aliases: [vector database, vector db, pinecone, pgvector, faiss, chroma, weaviate]}

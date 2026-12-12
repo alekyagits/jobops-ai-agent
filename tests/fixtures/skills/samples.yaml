@@ -1,0 +1,35 @@
+# Description snippets in the shapes real postings use (JOB-37); the companies are made up.
+# expect: every canonical skill the text names, sorted case-insensitively.
+- text: "Strong Python and Go; experience with k8s (EKS or GKE) and Terraform."
+  expect: [Go, Kubernetes, Python, Terraform]
+- text: "Hands-on with Google Cloud Platform, AWS and Microsoft Azure."
+  expect: [AWS, Azure, GCP]
+- text: "You know JavaScript and TypeScript; Java is a plus."
+  expect: [Java, JavaScript, TypeScript]
+- text: "We write C++, C# and .NET Core services behind Node.js gateways."
+  expect: [.NET, C#, C++, Node.js]
+- text: "Build CI/CD pipelines in GitLab CI and GitHub Actions; deploy with Argo CD and Helm charts."
+  expect: [Argo CD, CI/CD, GitHub Actions, GitLab CI, Helm]
+- text: "Monitoring with Prometheus, Grafana and OpenTelemetry; on-call rotation for incident response."
+  expect: [Grafana, Incident Management, OpenTelemetry, Prometheus]
+- text: "Automation testing with Selenium WebDriver, Playwright and pytest; API automation with Postman."
+  expect: [API Testing, Playwright, Postman, pytest, Selenium, Test Automation]
+- text: "Build RAG applications on large language models with LangChain and a vector database."
+  expect: [LangChain, LLMs, RAG, Vector Databases]
+- text: "Fine-tune models in PyTorch; scikit-learn and pandas for feature work; MLOps with MLflow."
+  expect: [MLOps, Pandas, PyTorch, scikit-learn]
+- text: "Data pipelines on Apache Spark and Airflow, landing in Snowflake via dbt."
+  expect: [Airflow, dbt, ETL, Snowflake, Spark]
+- text: "Python,Go,Rust"
+  expect: [Go, Python, Rust]
+- text: "Experience with   Google\n  Cloud and micro-services."
+  expect: [GCP, Microservices]
+# Ordinary English that looks like a skill name is not one.
+- text: "Partner with our Go-To-Market team to Go Far; React quickly to change."
+  expect: []
+- text: "Good networking skills and a willingness to travel; spark joy."
+  expect: []
+- text: "Java's ecosystem, not JavaScripting; a Pythonic mindset."
+  expect: [Java]
+- text: ""
+  expect: []

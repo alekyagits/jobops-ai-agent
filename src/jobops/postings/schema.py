@@ -4,8 +4,8 @@ Adapters return ``SourcePosting`` objects in each source's own terms. ``from_sou
 turns one into a ``NormalizedPosting`` with the fields the rest of the pipeline uses:
 title, company, locations, work mode, experience range, skills, description, apply URL
 and posted date. The experience range comes from ``parse_experience`` (JOB-30), the
-canonical locations and work mode from ``parse_location`` (JOB-31); skills start empty
-and are filled by JOB-37.
+canonical locations and work mode from ``parse_location`` (JOB-31), and skills from the
+title and description by ``extract_skills`` (JOB-37).
 """
 
 from __future__ import annotations
@@ -55,6 +55,10 @@ class NormalizedPosting(BaseModel):
 
 def from_source(posting: SourcePosting, company_id: int | None = None) -> NormalizedPosting:
     """Map an adapter's posting into the common schema, cleaning the description."""
+    # Local: importing it here keeps `python -m jobops.postings.skills` free of a
+    # double-import warning (the package imports this module).
+    from jobops.postings.skills import extract_skills
+
     cleaned = clean_html(posting.description_html)
     text = html_to_text(cleaned)
     experience = parse_experience(posting.title, text)
@@ -67,6 +71,7 @@ def from_source(posting: SourcePosting, company_id: int | None = None) -> Normal
         title=posting.title,
         locations=place.labels,
         work_mode=place.work_mode,
+        skills=extract_skills(posting.title, text),
         description_html=cleaned,
         experience_min=experience.min,
         experience_max=experience.max,

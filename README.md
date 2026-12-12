@@ -103,6 +103,20 @@ make replay DRY=1                  # latest run, parse only
 make replay RUN=9 SOURCE=lever     # one run, one source
 ```
 
+### Skills
+
+Each posting's skills are read from its title and description using the taxonomy in
+`src/jobops/data/skills.yaml`: one canonical name per skill (Kubernetes) with the other
+ways it is written (k8s, EKS), covering Software, DevOps/SRE, Automation and AI roles.
+Experience-bank skills are matched through the same names, so `k8s` in a profile matches
+`Kubernetes` in a posting. Add a missing skill or spelling to the YAML, then:
+
+```sh
+uv run python -m jobops.postings.skills check       # validate the taxonomy
+uv run python -m jobops.postings.skills extract jd.txt
+uv run python -m jobops.postings.skills backfill    # re-read skills for stored postings
+```
+
 ### Retention
 
 Every day at **03:00 IST** the worker deletes postings closed more than 14 days ago
