@@ -7,7 +7,8 @@ and a fixed parser can be replayed against past runs with ``raw_fetches_for``.
 After fetching, each run normalizes what it found, keeps the postings in the target area
 (``jobops.postings.area``) and upserts them into ``posting`` and ``posting_source``
 (``jobops.postings.dedupe``), so ``run.counts`` shows how many postings were outside the
-area and how many were new.
+area and how many were new. New and changed postings are then pre-scored for every
+profile (``jobops.scoring``).
 """
 
 from __future__ import annotations
@@ -163,6 +164,18 @@ def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
         result.outside = outside.get(name, 0)
         result.new = stored.new_by_source.get(name, 0)
         result.closed = closed.get(name, 0)
+    score_after_run(engine, run_id)
+
+
+def score_after_run(engine: Engine, run_id: int) -> None:
+    """Pre-score what the run added or changed (JOB-38). The postings are already stored,
+    so a scoring error is logged rather than failing the run; the next run retries it."""
+    from jobops.scoring.prescore import score_stale  # local: scoring imports postings
+
+    try:
+        score_stale(engine)
+    except Exception:  # scoring must not lose a stored run
+        log.exception("run %d: pre-scoring failed", run_id, extra={"run_id": run_id})
 
 
 def main(argv: list[str] | None = None) -> None:

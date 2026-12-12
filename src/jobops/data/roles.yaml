@@ -1,0 +1,144 @@
+# Role families for the pre-score's role fit (JOB-38).
+#
+# A profile's target_roles are matched to a family by `names` (case and punctuation
+# ignored). A job title then scores against that family:
+#
+#   strong:   phrases that make the title this role             -> full role fit
+#   related:  neighbouring roles worth a look                    -> partial role fit
+#
+# Any other engineer/developer title gets a little credit; titles with an `excluded`
+# phrase (sales, recruiting, ...) get none. A target role that matches no family is
+# looked for in titles as written.
+#
+# Phrases are whole words; "-", "/", "," and brackets count as spaces, so "back-end"
+# and "AI/ML" are written "back end" and "ai ml".
+
+families:
+  - name: Software Engineer
+    names: [software engineer, software developer, sde, backend engineer, full stack engineer]
+    strong:
+      - software engineer
+      - software developer
+      - software development engineer
+      - sde
+      - backend
+      - back end
+      - frontend
+      - front end
+      - full stack
+      - fullstack
+      - web developer
+      - application developer
+      - member of technical staff
+      - mts
+      - java developer
+      - python developer
+      - golang developer
+      - node js developer
+    related:
+      - platform engineer
+      - data engineer
+      - mobile engineer
+      - android
+      - ios
+      - embedded
+      - firmware
+
+  - name: DevOps/SRE
+    names: [devops sre, devops, sre, devops engineer, site reliability engineer, cloud engineer]
+    strong:
+      - devops
+      - sre
+      - site reliability
+      - platform engineer
+      - cloud engineer
+      - infrastructure engineer
+      - cloud infrastructure
+      - build and release
+      - release engineer
+      - production engineer
+      - kubernetes engineer
+      - devsecops
+    related:
+      - systems engineer
+      - system engineer
+      - system administrator
+      - sysadmin
+      - network engineer
+      - security engineer
+      - cloud architect
+      - observability
+
+  - name: Automation Engineer
+    names: [automation engineer, qa automation engineer, test automation engineer, sdet]
+    strong:
+      - automation engineer
+      - test automation
+      - qa automation
+      - automation test
+      - automation tester
+      - sdet
+      - software development engineer in test
+      - software engineer in test
+      - quality engineer
+      - qa engineer
+      - test engineer
+      - rpa developer
+      - rpa engineer
+    related:
+      - qa
+      - quality assurance
+      - tester
+      - testing
+
+  - name: AI Engineer
+    names: [ai engineer, ml engineer, machine learning engineer, genai engineer, llm engineer]
+    strong:
+      - ai engineer
+      - ml engineer
+      - machine learning engineer
+      - machine learning
+      - genai
+      - gen ai
+      - generative ai
+      - llm
+      - ai ml
+      - ml ai
+      - applied scientist
+      - mlops
+      - nlp engineer
+      - computer vision engineer
+      - deep learning
+    related:
+      - data scientist
+      - research engineer
+      - research scientist
+      - ai
+      - ml
+      - data engineer
+
+# Titles with one of these are not engineering roles, whatever else they say.
+excluded:
+  - sales
+  - account executive
+  - account manager
+  - business development
+  - recruiter
+  - recruiting
+  - talent acquisition
+  - marketing
+  - legal
+  - counsel
+  - finance
+  - accountant
+  - human resources
+  - customer success
+  - partner manager
+  - product manager
+  - program manager
+  - project manager
+  - technical writer
+  - business analyst
+
+# Any title with one of these words gets a little role fit, even outside the families.
+generic: [engineer, engineering, developer, programmer]

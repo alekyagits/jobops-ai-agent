@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
 
 #: Child tables that belong to a posting and go with it, so they do not protect it.
-OWNED_BY_POSTING = frozenset({"posting_source"})
+OWNED_BY_POSTING = frozenset({"posting_source", "prescore"})
 
 
 @dataclass(frozen=True)
