@@ -269,3 +269,41 @@ class ExperienceEntry(Base):
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     profile: Mapped[Profile] = relationship(back_populates="entries")
+
+
+class Prescore(Base):
+    """Rule-based score of one posting for one profile (R4, JOB-38).
+
+    ``total`` is 0-100, the sum of the five dimension points. ``inputs_sha256`` covers
+    everything the score was computed from (posting fields, the profile file, the rules
+    version), so a posting is re-scored only when one of them changes, or when the score
+    is a day old (freshness moves with time).
+    """
+
+    __tablename__ = "prescore"
+    __table_args__ = (
+        UniqueConstraint("posting_id", "profile_id", name="uq_prescore_posting_id_profile_id"),
+        Index("ix_prescore_profile_id_total", "profile_id", "total"),
+        CheckConstraint("total BETWEEN 0 AND 100", name="total"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="CASCADE"))
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    total: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    role_fit: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    skills: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    experience: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    location: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    freshness: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    matched_skills: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default="{}"
+    )
+    missing_skills: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default="{}"
+    )
+    #: Per dimension: fraction (0-1) and a short reason, plus the weights used.
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    rules_version: Mapped[int] = mapped_column(SmallInteger)
+    inputs_sha256: Mapped[str] = mapped_column(String(64))
+    scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

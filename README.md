@@ -165,6 +165,23 @@ entries to the database. The YAML file is the source of truth: entries removed f
 file are removed from the database. Validate without writing with
 `uv run python -m jobops.profiles check`.
 
+## Pre-score
+
+Every open posting gets a 0-100 score per profile, computed by rules (no AI): role fit,
+skills, experience, location and freshness, weighted by the profile's `weights`
+(30/30/20/15/5 to start). A mismatch lowers the score; it never hides a posting. Each
+dimension's points and the reason for them are stored in `prescore`, with the skills the
+posting asks for that the experience bank has and lacks. Titles map to target roles
+through `src/jobops/data/roles.yaml`.
+
+Scores are computed after every ingest run and every `make profiles`, only for postings
+that are new or changed, or whose score is a day old (freshness moves with time).
+
+```sh
+make prescore                     # score what is new or changed (ALL=1: everything)
+make top PROFILE=you              # your 20 best postings with their breakdown
+```
+
 ## Project docs
 
 - [Contributing](CONTRIBUTING.md): branches, commits, checks

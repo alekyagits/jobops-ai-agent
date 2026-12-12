@@ -371,16 +371,20 @@ def main(argv: list[str] | None = None) -> None:
     engine = make_engine()
     try:
         report = sync_profiles(engine, paths)
+        print(
+            f"synced {', '.join(report.profiles)}: {report.added} entries added, "
+            f"{report.updated} updated, {report.removed} removed"
+        )
+        from jobops.scoring.prescore import score_stale  # local: scoring imports this
+
+        scored = score_stale(engine, report.profiles)
+        print(f"pre-scored {scored.scored} postings ({scored.unchanged} unchanged)")
     except ProfileError as exc:
         raise SystemExit(
             "\n  - ".join([f"{exc.path}: INVALID, nothing written", *exc.problems])
         ) from exc
     finally:
         engine.dispose()
-    print(
-        f"synced {', '.join(report.profiles)}: {report.added} entries added, "
-        f"{report.updated} updated, {report.removed} removed"
-    )
 
 
 if __name__ == "__main__":
