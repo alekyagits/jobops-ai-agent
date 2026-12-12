@@ -29,6 +29,14 @@ docker compose logs --tail=50 <service>
 | No new runs in the `run` table | Worker stopped or crashing | `docker compose logs worker`; fix and `make up` (a missed slot is caught up on start) |
 | Database keeps growing past ~4 GB | Retention not running (worker down at 03:00 for days) | `uv run python -m jobops.retention --dry-run`, then without `--dry-run` |
 | `service "migrate" didn't complete successfully` | A migration failed | `docker compose logs migrate`; fix the migration and `make up` |
+| `models and migrations differ` from `make migrations-check` or the CI `migrations` job | A model changed without a migration | `uv run python -m jobops.db revision -m "<what changed>"`, review the file, then `make migrations-check` |
+
+## Before changing a migration
+
+`make migrations-check` upgrades to head, checks that the models match the migrations,
+downgrades to base and upgrades again. CI runs the same steps in the `migrations` job.
+It works on the database in `.env`, so on the local stack it empties and rebuilds every
+table: dump anything you want to keep first.
 
 ## Verify
 
