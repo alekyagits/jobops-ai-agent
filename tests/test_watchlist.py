@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
@@ -28,6 +30,22 @@ def test_shipped_watchlist_is_valid_and_covers_every_ats() -> None:
 
 def test_check_command_runs_without_a_database() -> None:
     main(["check"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "greenhouse:\n  - {name: X, board_slug: x\n",  # broken YAML
+        "lever:\n  - {name: Y}\n",  # no board_slug
+        "workday:\n  - {name: Z, board_slug: z}\n",  # unknown ATS
+    ],
+)
+def test_check_command_fails_readably_on_a_bad_file(text: str, tmp_path: Path) -> None:
+    bad = tmp_path / "watchlist.yaml"
+    bad.write_text(text, encoding="utf-8")
+    with pytest.raises(SystemExit) as info:
+        main(["check", "--file", str(bad)])
+    assert str(info.value).startswith(f"{bad}: INVALID\n  - ")
 
 
 def test_parse_sets_ats_from_group_and_defaults() -> None:

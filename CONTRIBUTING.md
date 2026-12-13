@@ -41,9 +41,23 @@ make up                                  # start app, Postgres and otel-lgtm
 The pre-commit hook and CI run the same checks. Run them yourself with:
 
 ```sh
-make lint     # ruff, format check, pyright (strict)
-make test     # pytest
+make lint         # uv.lock matches pyproject.toml, ruff, format check, pyright (strict)
+make data-check   # profiles/*.yaml (with the example) and the watchlist validate
+make test         # pytest
 ```
+
+CI adds three gates on top:
+
+- **Lockfile:** `uv lock --check` in the `lint` job. After changing dependencies in
+  `pyproject.toml`, run `uv lock` and commit `uv.lock` with it.
+- **Data:** the `data` job runs both validators on merge requests that touch
+  `profiles/`, `src/jobops/data/`, `profiles.py` or `watchlist.py`, and on every push
+  to `develop` and `main`. Neither needs a database.
+- **Coverage:** the `test` job fails below `COVERAGE_FLOOR` (line and branch coverage
+  combined, set in `.gitlab-ci.yml`), and publishes a Cobertura report, so merge
+  request diffs mark covered and uncovered lines. Raise the floor as coverage grows;
+  never lower it. Local `make test` has no floor, since tests that need Postgres skip
+  without it.
 
 New code needs type hints and tests. Keep secrets and personal data out of commits;
 gitleaks will stop most mistakes, but not all.

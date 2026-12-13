@@ -40,6 +40,9 @@ workflow:
 lint:
   stage: check
   script:
+    # `uv sync --frozen` trusts uv.lock blindly; this fails when pyproject.toml changed
+    # without `uv lock`.
+    - uv lock --check
     - uv run ruff check .
     - uv run ruff format --check .
 
@@ -51,6 +54,21 @@ typecheck:
     - uv sync --frozen
   script:
     - uv run pyright
+
+# Profiles (the fake example in CI) and the watchlist parse and validate. No database.
+data:
+  stage: check
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - profiles/**/*
+        - src/jobops/data/**/*
+        - src/jobops/profiles.py
+        - src/jobops/watchlist.py
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"
+  script:
+    - uv run python -m jobops.profiles check
+    - uv run python -m jobops.watchlist check
 
 # A throwaway Postgres for jobs that need a database.
 .postgres:
@@ -66,13 +84,22 @@ typecheck:
 
 test:
   extends: .postgres
+  variables:
+    # Line + branch coverage floor (%). Raise it when coverage grows; never lower it.
+    # The floor lives here, not in pyproject: local runs without Postgres skip DB tests.
+    COVERAGE_FLOOR: "91"
   script:
-    - uv run pytest --cov=jobops --cov-report=term --junitxml=report.xml
+    - >-
+      uv run pytest --cov=jobops --cov-report=term --cov-report=xml:coverage.xml
+      --cov-fail-under=$COVERAGE_FLOOR --junitxml=report.xml
   coverage: '/^TOTAL.*\s+(\d+(?:\.\d+)?)%/'
   artifacts:
     when: always
     reports:
       junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
 
 # Fails when the models drift from the migrations, or a migration cannot be undone.
 migrations:

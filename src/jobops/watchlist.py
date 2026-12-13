@@ -172,7 +172,11 @@ def main(argv: list[str] | None = None) -> None:
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    entries = load(a.file)
+    path = a.file or default_path()
+    try:
+        entries = load(path)
+    except (WatchlistError, yaml.YAMLError, OSError) as exc:
+        raise SystemExit(f"{path}: INVALID\n  - {exc}") from exc
     enabled = sum(e.enabled for e in entries)
     log.info("watchlist: %d companies, %d enabled", len(entries), enabled)
     if a.cmd == "sync":
