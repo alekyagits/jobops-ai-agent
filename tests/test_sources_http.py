@@ -208,3 +208,14 @@ def test_rate_limit_override_from_settings() -> None:
 def test_rate_limit_must_be_positive() -> None:
     with pytest.raises(ValueError, match="> 0"):
         RateLimiter(0)
+
+
+def test_redact_url_hides_credentials_only() -> None:
+    from jobops.sources.http import redact_url
+
+    url = "https://api.example.com/search/1?app_id=abc&what=SRE&app_key=s3cret&where=Pune"
+    assert redact_url(url) == (
+        "https://api.example.com/search/1?app_id=REDACTED&what=SRE&app_key=REDACTED&where=Pune"
+    )
+    plain = "https://boards.example.com/v1/jobs?content=true"
+    assert redact_url(plain) == plain

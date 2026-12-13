@@ -108,7 +108,14 @@ async def test_pipeline_run_stores_raw_and_counts(engine: Engine) -> None:
 
     assert report.status == "partial"
     assert report.counts == {
-        "greenhouse": {"fetched": 2, "outside": 0, "new": 2, "closed": 0, "errors": 1}
+        "greenhouse": {
+            "fetched": 2,
+            "outside": 0,
+            "new": 2,
+            "closed": 0,
+            "errors": 1,
+            "calls": 2,
+        }
     }
     rows = raw_fetches_for(engine, run_id, "greenhouse")
     assert sorted(r.status_code for r in rows) == [200, 404]  # paused company not fetched

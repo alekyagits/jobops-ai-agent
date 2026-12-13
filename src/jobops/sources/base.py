@@ -18,11 +18,14 @@ from collections.abc import Iterable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from opentelemetry import trace
 
 from jobops.sources.http import FetchError, PoliteClient
+
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -30,11 +33,14 @@ tracer = trace.get_tracer(__name__)
 
 @dataclass(frozen=True)
 class CompanyTarget:
-    """What an adapter needs to know about one watchlisted company."""
+    """One unit of work for an adapter: a watchlisted company's board, or for a search
+    source (Adzuna) one keyword search, with ``what`` and ``where`` set."""
 
     name: str
     board_slug: str
     company_id: int | None = None
+    what: str | None = None
+    where: str | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,24 @@ class SourceAdapter(ABC):
     name: ClassVar[str]
     #: Default requests per second; override with JOBOPS_SOURCE_RATE_LIMITS.
     default_rate_per_second: ClassVar[float] = 1.0
+    #: False only for an official API that issued us a key for this use (see http.py).
+    obeys_robots: ClassVar[bool] = True
+    #: Lower the client's attempts per request, for sources that bill every call.
+    max_attempts: ClassVar[int | None] = None
+    #: True when one successful fetch lists everything the company has open, so a
+    #: posting missing from it may be gone (JOB-33). False for search results.
+    full_listing: ClassVar[bool] = True
+
+    @classmethod
+    def enabled(cls) -> bool:
+        """Whether a run with no sources named includes this one."""
+        return True
+
+    def targets(self, engine: Engine) -> list[CompanyTarget]:
+        """This run's work: by default the enabled watchlist companies on this ATS."""
+        from jobops.watchlist import targets  # local: watchlist imports sources
+
+        return targets(engine, self.name)
 
     @abstractmethod
     async def fetch(self, client: PoliteClient, company: CompanyTarget) -> list[SourcePosting]:
@@ -98,6 +122,8 @@ class SourceResult:
     closed: int = 0
     #: Postings dropped because none of their locations is in the target area (JOB-60).
     outside: int = 0
+    #: Requests sent this run, retries included (the Adzuna call budget counts these).
+    calls: int = 0
 
     @property
     def counts(self) -> dict[str, int]:
@@ -108,6 +134,7 @@ class SourceResult:
             "new": self.new,
             "closed": self.closed,
             "errors": len(self.errors),
+            "calls": self.calls,
         }
 
 
@@ -136,8 +163,14 @@ async def collect_source(
     adapter: SourceAdapter, client: PoliteClient, companies: Iterable[CompanyTarget]
 ) -> SourceResult:
     """Fetch every company for one source. A failing company is recorded and skipped."""
-    client.configure_source(adapter.name, adapter.default_rate_per_second)
+    client.configure_source(
+        adapter.name,
+        adapter.default_rate_per_second,
+        robots=adapter.obeys_robots,
+        max_attempts=adapter.max_attempts,
+    )
     result = SourceResult(source=adapter.name)
+    calls_before = client.calls[adapter.name]
     with tracer.start_as_current_span(f"source {adapter.name}") as span:
         for company in companies:
             current_company.set(company)
@@ -155,8 +188,10 @@ async def collect_source(
                 continue
             result.postings.extend(postings)
             result.fetched += len(postings)
-            result.checked.add(company.name)
+            if adapter.full_listing:
+                result.checked.add(company.name)
         current_company.set(None)
+        result.calls = client.calls[adapter.name] - calls_before
         span.set_attribute("jobops.source", adapter.name)
         span.set_attribute("jobops.fetched", result.fetched)
         span.set_attribute("jobops.errors", len(result.errors))

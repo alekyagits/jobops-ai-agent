@@ -1,5 +1,6 @@
 """Job source adapters and the polite HTTP client they share."""
 
+from jobops.sources.adzuna import AdzunaAdapter
 from jobops.sources.ashby import AshbyAdapter
 from jobops.sources.base import (
     CompanyTarget,
@@ -14,15 +15,18 @@ from jobops.sources.greenhouse import GreenhouseAdapter
 from jobops.sources.http import FetchError, PoliteClient, RobotsDisallowed
 from jobops.sources.lever import LeverAdapter
 
-#: Every adapter the pipeline runs, keyed by source name (= the ATS in the watchlist).
+#: Every adapter, keyed by source name (= the ATS in the watchlist for board sources).
+#: A run with no sources named takes those whose ``enabled()`` is true.
 ADAPTERS: dict[str, type[SourceAdapter]] = {
     GreenhouseAdapter.name: GreenhouseAdapter,
     LeverAdapter.name: LeverAdapter,
     AshbyAdapter.name: AshbyAdapter,
+    AdzunaAdapter.name: AdzunaAdapter,
 }
 
 __all__ = [
     "ADAPTERS",
+    "AdzunaAdapter",
     "AshbyAdapter",
     "CompanyTarget",
     "FetchError",

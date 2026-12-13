@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from urllib.parse import quote
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     jobops_source_rate_limits: dict[str, float] = {}
     jobops_http_max_attempts: int = 4
     jobops_http_timeout_s: float = 20.0
+    # Adzuna keyword search (JOB-25). Off unless switched on AND both keys are set: the
+    # free key is 25 test calls in total, so nothing may spend them by accident.
+    adzuna_app_id: str = ""
+    adzuna_app_key: SecretStr = SecretStr("")
+    jobops_adzuna_enabled: bool = False
+    #: Call budget, counted from stored responses (defaults: Adzuna's API Access plan).
+    jobops_adzuna_daily_calls: int = Field(default=500, ge=0)
+    jobops_adzuna_monthly_calls: int = Field(default=5000, ge=0)
+    #: Only ask for postings this many days old or newer.
+    jobops_adzuna_max_days_old: int = Field(default=7, ge=1)
     #: Queue one catch-up run on worker start when a slot was missed (R1.2). Off only
     #: where the worker must not fetch, such as the CI image smoke test.
     jobops_catch_up: bool = True

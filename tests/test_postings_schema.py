@@ -13,7 +13,14 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import Company, Posting, PostingSource, Run
 from jobops.postings import NormalizedPosting, clean_html, from_source, html_to_text
-from jobops.sources import ADAPTERS, AshbyAdapter, CompanyTarget, GreenhouseAdapter, LeverAdapter
+from jobops.sources import (
+    ADAPTERS,
+    AdzunaAdapter,
+    AshbyAdapter,
+    CompanyTarget,
+    GreenhouseAdapter,
+    LeverAdapter,
+)
 from jobops.sources.base import SourceAdapter, SourcePosting
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -22,6 +29,7 @@ SAMPLES: dict[str, tuple[type[SourceAdapter], str]] = {
     "greenhouse": (GreenhouseAdapter, "greenhouse/jobs.json"),
     "lever": (LeverAdapter, "lever/postings.json"),
     "ashby": (AshbyAdapter, "ashby/job-board.json"),
+    "adzuna": (AdzunaAdapter, "adzuna/search.json"),
 }
 
 
@@ -74,7 +82,7 @@ def test_lever_sections_become_bullets() -> None:
     assert (devops.experience_min, devops.experience_max) == (1.0, 3.0)
 
 
-@pytest.mark.parametrize("source", sorted(SAMPLES))
+@pytest.mark.parametrize("source", sorted(set(SAMPLES) - {"adzuna"}))  # one place per result
 def test_locations_and_work_mode_are_parsed(source: str) -> None:
     by_id = {p.external_id: from_source(p) for p in sample_postings(source)}
     first, remote, *_ = by_id.values()

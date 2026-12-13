@@ -66,9 +66,20 @@ Companies removed from the file are switched off, not deleted.
 ### Run ingestion once
 
 ```sh
-uv run python -m jobops.ingest               # every source with an adapter
+uv run python -m jobops.ingest               # every source that is switched on
 uv run python -m jobops.ingest greenhouse    # one source
 ```
+
+Greenhouse, Lever and Ashby need no key. **Adzuna** (keyword search, one search per
+profile role and city) is off by default, because every call is metered: the free key
+has only 25 test calls in total, and the API Access plan allows 500 a day and 5,000 a
+month. To switch it on, set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and
+`JOBOPS_ADZUNA_ENABLED=true` in `.env`. `JOBOPS_ADZUNA_DAILY_CALLS` and
+`JOBOPS_ADZUNA_MONTHLY_CALLS` cap the calls; a run makes only as many searches as the
+budget has left, and each run's counts include `calls`. Adzuna's `robots.txt` blocks
+crawlers from its API host; we skip that check only for this keyed API, and the key is
+masked in stored URLs, logs and errors. Search results are not a full listing, so an
+Adzuna listing never counts as missed.
 
 Each run gets a row in `run` (status and counts per source) and every response is kept
 in `raw_fetch`. The postings are then normalized and upserted into `posting`, one row
