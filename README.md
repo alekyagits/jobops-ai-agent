@@ -63,6 +63,24 @@ uv run python -m jobops.watchlist check      # validate the file only
 
 Companies removed from the file are switched off, not deleted.
 
+### Discovering new employers through Adzuna
+
+Adzuna finds jobs from employers the watchlist does not know yet. `make discover`
+records them and looks for their public Greenhouse, Lever or Ashby board by trying
+board slugs guessed from the name. A board that lists one of the employer's Adzuna job
+titles becomes a **proposal**; a board that answers but lists none of them is marked
+**unconfirmed**, because the slug may belong to another company. Nothing is added to
+the watchlist automatically:
+
+```sh
+make discover                                         # up to 20 employers per scan
+make discover-list                                    # proposals, with the line to paste
+uv run python -m jobops.discovery reject "Example Corp"   # hide one for good
+```
+
+Paste the lines you accept into `watchlist.yaml` and run `make watchlist`; the next scan
+marks them `added`. Employers with no board are tried again after 30 days.
+
 ### Run ingestion once
 
 ```sh
