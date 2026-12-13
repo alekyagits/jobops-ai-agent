@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     jobops_source_rate_limits: dict[str, float] = {}
     jobops_http_max_attempts: int = 4
     jobops_http_timeout_s: float = 20.0
+    #: Queue one catch-up run on worker start when a slot was missed (R1.2). Off only
+    #: where the worker must not fetch, such as the CI image smoke test.
+    jobops_catch_up: bool = True
     #: Closed postings and raw responses older than this are deleted (R10).
     jobops_retention_days: int = Field(default=14, ge=1)
     #: Only postings with a location in this list are stored (JOB-60). Labels as the

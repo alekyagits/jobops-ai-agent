@@ -21,6 +21,7 @@ import jobops.sources.base
 from jobops import worker
 from jobops.db.models import Company, Run
 from jobops.ingest import run_pipeline
+from jobops.settings import get_settings
 from jobops.sources import PoliteClient
 from jobops.watchlist import Entry, sync
 
@@ -171,6 +172,19 @@ async def test_exactly_one_catch_up_is_queued(
     queued = [j for j in connector.jobs.values() if j["task_name"] == "ingest.catch_up"]
     assert len(queued) == 1
     assert queued[0]["queueing_lock"] == worker.QUEUEING_LOCK
+
+
+async def test_catch_up_can_be_turned_off(clean: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker, "engine", lambda: clean)
+    monkeypatch.setenv("JOBOPS_CATCH_UP", "false")
+    get_settings.cache_clear()
+    connector = InMemoryConnector()
+    try:
+        with worker.app.replace_connector(connector):
+            assert await worker.maybe_catch_up(at(9, 18)) is False
+    finally:
+        get_settings.cache_clear()
+    assert not connector.jobs
 
 
 async def test_tasks_run_the_pipeline_with_the_right_trigger(

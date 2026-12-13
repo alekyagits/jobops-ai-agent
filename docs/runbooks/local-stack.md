@@ -29,7 +29,21 @@ docker compose logs --tail=50 <service>
 | No new runs in the `run` table | Worker stopped or crashing | `docker compose logs worker`; fix and `make up` (a missed slot is caught up on start) |
 | Database keeps growing past ~4 GB | Retention not running (worker down at 03:00 for days) | `uv run python -m jobops.retention --dry-run`, then without `--dry-run` |
 | `service "migrate" didn't complete successfully` | A migration failed | `docker compose logs migrate`; fix the migration and `make up` |
+| `make smoke` or CI `image-smoke` fails at `migrate` with a missing file | A data file or migration is not packaged into the wheel | Check `pyproject.toml` includes it, then `make smoke` |
 | `models and migrations differ` from `make migrations-check` or the CI `migrations` job | A model changed without a migration | `uv run python -m jobops.db revision -m "<what changed>"`, review the file, then `make migrations-check` |
+
+## Before changing the Dockerfile or packaging
+
+`make smoke` builds the image and runs it the way `make up` does, in its own network and
+containers (it does not touch the stack or its data): migrate and watchlist sync must
+succeed, the app must report healthy and answer `/healthz` with 200, and the worker must
+still be running after 20 s with no Traceback in its logs. CI runs the same script,
+`scripts/ci/smoke.sh`, in the `image-smoke` job. It needs `sh` (Git Bash on Windows).
+
+The smoke network has no route to the internet, catch-up is off
+(`JOBOPS_CATCH_UP=false`) and every watchlist company is disabled before the worker
+starts, so no job board is contacted. On failure it names the step and prints the logs
+of every container; `SMOKE_KEEP=1` leaves the containers for a closer look.
 
 ## Before changing a migration
 

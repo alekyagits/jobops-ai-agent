@@ -3,6 +3,7 @@ stages:
   - check
   - test
   - build
+  - smoke
   - scan
 
 default:
@@ -26,6 +27,7 @@ variables:
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
   DOCKER_IMAGE: docker:29.10.2@sha256:ea4198646b458d9ba65d6d44df09d10552b16f0daf72d19444efbaa0f1c5728e
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  POSTGRES_IMAGE: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
   IMAGE_TAR: jobops-image.tar
 
 workflow:
@@ -107,9 +109,8 @@ secrets:
   script:
     - gitleaks git --redact --verbose --no-banner .
 
-# Build the production image from the Dockerfile and hand it to the scan job.
-build-image:
-  stage: build
+# Docker-in-docker with TLS, for jobs that build or run the image.
+.dind:
   image: $DOCKER_IMAGE
   services:
     - name: $DOCKER_IMAGE
@@ -122,6 +123,11 @@ build-image:
   cache: []
   before_script:
     - for i in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
+
+# Build the production image from the Dockerfile and hand it to the smoke and scan jobs.
+build-image:
+  extends: .dind
+  stage: build
   script:
     - docker build --pull --tag "jobops:$CI_COMMIT_SHORT_SHA" .
     - docker save --output "$IMAGE_TAR" "jobops:$CI_COMMIT_SHORT_SHA"
@@ -129,6 +135,18 @@ build-image:
     paths:
       - $IMAGE_TAR
     expire_in: 1 day
+
+# Run the built image the way `make up` does: migrate, app healthy, worker stays up.
+# Runs beside trivy; neither needs the other.
+image-smoke:
+  extends: .dind
+  stage: smoke
+  needs:
+    - build-image
+  variables:
+    IMAGE: "jobops:$CI_COMMIT_SHORT_SHA"
+  script:
+    - sh scripts/ci/smoke.sh
 
 # Fail on HIGH or CRITICAL vulnerabilities in the image that already have a fix.
 trivy:
