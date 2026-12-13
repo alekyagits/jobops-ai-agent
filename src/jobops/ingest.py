@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from jobops.db.models import RawFetch, Run
 from jobops.sources import ADAPTERS, PoliteClient, collect_all
 from jobops.sources.base import CompanyTarget, RunReport, SourceAdapter, current_company
+from jobops.sources.http import redact_url
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -71,7 +72,7 @@ class RawFetchRecorder:
             run_id=self.run_id,
             company_id=company.company_id if company else None,
             source=source,
-            url=str(response.url),
+            url=redact_url(response.url),
             status_code=response.status_code,
             content_type=response.headers.get("Content-Type"),
             body=response.text,
@@ -102,14 +103,16 @@ async def run_pipeline(
 ) -> tuple[int, RunReport]:
     """One ingestion run: start a run row, fetch every enabled watchlist company for
     each source, store raw responses as they arrive, then record status and counts."""
-    from jobops.watchlist import targets  # local: watchlist imports sources
-
-    names = list(sources) if sources else list(ADAPTERS)
+    names = list(sources) if sources else [n for n, a in ADAPTERS.items() if a.enabled()]
     unknown = [n for n in names if n not in ADAPTERS]
     if unknown:
         raise ValueError(f"no adapter for {unknown}; known: {sorted(ADAPTERS)}")
+    off = [n for n in names if not ADAPTERS[n].enabled()]
+    if off:
+        raise ValueError(f"{off} switched off; see the README to turn a source on")
+    adapters = [ADAPTERS[n]() for n in names]
     work: list[tuple[SourceAdapter, Sequence[CompanyTarget]]] = [
-        (ADAPTERS[n](), targets(engine, n)) for n in names
+        (a, a.targets(engine)) for a in adapters
     ]
 
     run_id = start_run(engine, trigger)
@@ -183,7 +186,7 @@ def score_after_run(engine: Engine, run_id: int) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="python -m jobops.ingest", description="Run ingestion once")
-    p.add_argument("sources", nargs="*", help=f"default: all ({', '.join(ADAPTERS)})")
+    p.add_argument("sources", nargs="*", help=f"default: all switched on ({', '.join(ADAPTERS)})")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 

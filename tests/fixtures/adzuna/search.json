@@ -1,0 +1,47 @@
+{
+  "__CLASS__": "Adzuna::API::Response::JobSearchResults",
+  "count": 4,
+  "mean": 1200000,
+  "results": [
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "5000000001",
+      "title": "DevOps Engineer",
+      "company": {"__CLASS__": "Adzuna::API::Response::Company", "display_name": "Example Corp"},
+      "location": {
+        "__CLASS__": "Adzuna::API::Response::Location",
+        "display_name": "Hyderabad, Telangana",
+        "area": ["India", "Telangana", "Hyderabad"]
+      },
+      "category": {"__CLASS__": "Adzuna::API::Response::Category", "tag": "it-jobs", "label": "IT Jobs"},
+      "created": "2026-12-13T09:48:55Z",
+      "redirect_url": "https://www.adzuna.in/details/5000000001?utm_medium=api&utm_source=example",
+      "description": "Build CI/CD & run Kubernetes. 1-3 years with Linux and Python…",
+      "contract_type": "permanent",
+      "contract_time": "full_time",
+      "salary_is_predicted": "0",
+      "latitude": 17.4,
+      "longitude": 78.5,
+      "adref": "example-adref-1"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": 5000000002,
+      "title": "  QA Automation Engineer ",
+      "company": {"__CLASS__": "Adzuna::API::Response::Company", "display_name": "Example Corp"},
+      "location": {"__CLASS__": "Adzuna::API::Response::Location", "display_name": "India", "area": ["India"]},
+      "redirect_url": "https://www.adzuna.in/details/5000000002?utm_medium=api&utm_source=example"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "id": "5000000003",
+      "title": "Platform Engineer",
+      "location": {"__CLASS__": "Adzuna::API::Response::Location", "display_name": "Bengaluru, Karnataka"},
+      "redirect_url": "https://www.adzuna.in/details/5000000003"
+    },
+    {
+      "__CLASS__": "Adzuna::API::Response::Job",
+      "title": "No id, skipped"
+    }
+  ]
+}
