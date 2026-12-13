@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -20,6 +20,8 @@ help:
 	@echo eval-import - load a labelled CSV: make eval-import PROFILE=you FILE=path.csv
 	@echo eval-label - label postings one at a time: make eval-label PROFILE=you [N=20]
 	@echo eval - precision@10 now, history and worst misses: make eval PROFILE=you
+	@echo discover - find boards of new Adzuna employers [LIMIT=20]; adds nothing itself
+	@echo discover-list - proposals to review, with the watchlist line to paste [ALL=1]
 	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [DRY=1]
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - ruff, format check and pyright
@@ -72,6 +74,12 @@ eval-label:
 
 eval:
 	uv run python -m jobops.evals run --profile $(PROFILE) && uv run python -m jobops.evals report --profile $(PROFILE)
+
+discover:
+	uv run python -m jobops.discovery scan --limit $(if $(LIMIT),$(LIMIT),20)
+
+discover-list:
+	uv run python -m jobops.discovery list $(if $(ALL),--all)
 
 replay:
 	uv run python -m jobops.replay $(if $(RUN),--run $(RUN)) $(if $(SOURCE),--source $(SOURCE)) $(if $(DRY),--dry-run)

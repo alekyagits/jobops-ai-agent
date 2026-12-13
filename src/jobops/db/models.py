@@ -367,3 +367,43 @@ class EvalResult(Base):
     evaluated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+#: pending: not probed yet. proposed: a board lists one of its Adzuna titles.
+#: unconfirmed: a board answered under a guessed slug but lists none of its titles.
+#: not_found: no supported board answered. rejected: you said no. added: now in the
+#: watchlist.
+DISCOVERY_STATUSES = ("pending", "proposed", "unconfirmed", "not_found", "rejected", "added")
+
+
+class DiscoveredCompany(Base):
+    """An employer seen on Adzuna that is not in the watchlist (JOB-28).
+
+    Only a proposal: nothing here is ever copied into ``company`` automatically.
+    """
+
+    __tablename__ = "discovered_company"
+    __table_args__ = (CheckConstraint(_in("status", DISCOVERY_STATUSES), name="status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: ``normalize_company(name)``, so "Example Corp Pvt Ltd" and "Example" are one row.
+    name_key: Mapped[str] = mapped_column(String(200), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    ats: Mapped[str | None] = mapped_column(String(32))
+    board_slug: Mapped[str | None] = mapped_column(String(200))
+    #: Open jobs on the detected board, and how many of its Adzuna titles are among them.
+    board_jobs: Mapped[int | None] = mapped_column(Integer)
+    matched_titles: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    #: Open Adzuna postings for this employer, and up to 20 of their titles.
+    adzuna_postings: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    titles: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    #: Boards tried in the last check, as "ats:slug".
+    tried: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
