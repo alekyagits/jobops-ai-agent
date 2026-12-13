@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -9,6 +9,7 @@ help:
 	@echo logs  - follow logs from all services
 	@echo ps    - show service status
 	@echo build - rebuild the app image
+	@echo smoke - build the image, then run it like make up: migrate, app healthy, worker up
 	@echo migrate - apply database migrations from the host (port from .env)
 	@echo migrations-check - upgrade, check models match, downgrade to base, upgrade again
 	@echo watchlist - sync src/jobops/data/watchlist.yaml into the company table
@@ -37,6 +38,10 @@ ps:
 
 build:
 	$(COMPOSE) build app
+
+# Needs sh (Git Bash on Windows). Uses its own network and containers, not the stack.
+smoke:
+	$(COMPOSE) build app && sh scripts/ci/smoke.sh
 
 migrate:
 	uv run python -m jobops.db upgrade head

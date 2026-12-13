@@ -116,7 +116,11 @@ def needs_catch_up(db: Engine, now: datetime) -> bool:
 
 
 async def maybe_catch_up(now: datetime | None = None) -> bool:
-    """Queue one catch-up run if the last slot was missed. Returns True if queued."""
+    """Queue one catch-up run if the last slot was missed. Returns True if queued.
+    ``JOBOPS_CATCH_UP=false`` turns this off."""
+    if not get_settings().jobops_catch_up:
+        log.info("catch-up is off (JOBOPS_CATCH_UP=false)")
+        return False
     now = now or datetime.now(IST)
     if not await asyncio.to_thread(needs_catch_up, engine(), now):
         return False
