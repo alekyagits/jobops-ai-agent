@@ -214,6 +214,19 @@ make prescore                     # score what is new or changed (ALL=1: everyth
 make top PROFILE=you              # your 20 best postings with their breakdown
 ```
 
+## Agent score
+
+The best postings also get a score from a language model that reads the whole description.
+It rates role fit, skills, experience and location from 0 to 100 and says why; JobOps
+turns the ratings into points with the same `weights`, adds freshness from the rules and
+stores the result in `agent_score` with the agent and model that gave it. A malformed
+result is rejected and nothing is saved. A posting is scored again only when it or your
+profile changes. The model is not sent your name, resume path, employers' names or links,
+unless you wrote them in a bullet.
+
+Work runs through one interface ([ADR 0005](docs/adr/0005-one-interface-for-llm-work.md)).
+The MCP server that hands it to an agent session is still to come.
+
 ## Eval set
 
 To know whether the ranking is any good, label postings for your profile as **good**

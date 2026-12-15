@@ -309,6 +309,44 @@ class Prescore(Base):
     scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AgentScore(Base):
+    """A model's score of one posting for one profile, with its reasons (R5, JOB-43).
+
+    Same scale and dimensions as ``prescore``. ``details`` holds each dimension's rating
+    (0-100) and note. A new score replaces the old one; ``inputs_sha256`` tells whether the
+    posting or the profile changed since (``jobops.scoring.agent``).
+    """
+
+    __tablename__ = "agent_score"
+    __table_args__ = (
+        UniqueConstraint("posting_id", "profile_id", name="uq_agent_score_posting_id_profile_id"),
+        Index("ix_agent_score_profile_id_total", "profile_id", "total"),
+        CheckConstraint("total BETWEEN 0 AND 100", name="total"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="CASCADE"))
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    total: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    role_fit: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    skills: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    experience: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    location: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    freshness: Mapped[float] = mapped_column(Numeric(4, 1, asdecimal=False))
+    why: Mapped[str] = mapped_column(Text)
+    matched_skills: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default="{}"
+    )
+    missing_skills: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default="{}"
+    )
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    agent: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    inputs_sha256: Mapped[str] = mapped_column(String(64))
+    scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 
