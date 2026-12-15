@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 
 from jobops.sources.http import FetchError, PoliteClient
 
@@ -29,6 +29,18 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
+contract_failures = metrics.get_meter(__name__).create_counter(
+    "jobops.source.contract_failures",
+    description="Responses that no longer match the shape the adapter relies on",
+)
+
+
+class ContractError(ValueError):
+    """The source answered, but its response changed shape, so the parser needs a fix.
+
+    Unlike a failed request this does not go away by itself. ``collect_source`` raises an
+    alert (see docs/runbooks/source-contract.md) and carries on with the next company.
+    """
 
 
 @dataclass(frozen=True)
@@ -58,6 +70,8 @@ class SourcePosting:
     departments: tuple[str, ...] = ()
     #: The source's own onsite/hybrid/remote flag, lower-cased, when it has one.
     workplace_type: str | None = None
+    #: The source's own experience field, when it has one ("2-4 years").
+    experience: str | None = None
     description_html: str | None = field(default=None, compare=False, repr=False)
     raw: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
@@ -90,6 +104,10 @@ class SourceAdapter(ABC):
     @abstractmethod
     async def fetch(self, client: PoliteClient, company: CompanyTarget) -> list[SourcePosting]:
         """Return the company's current postings. Raise on failure; never swallow."""
+
+    def replays(self, url: str) -> bool:
+        """Whether a stored response from this URL is one ``parse`` reads."""
+        return True
 
     def parse(self, company: CompanyTarget, data: Any) -> list[SourcePosting]:
         """Turn one stored response body into postings, for replaying a run.
@@ -179,6 +197,22 @@ async def collect_source(
             except FetchError as exc:
                 msg = f"{company.name}: {exc}"
                 log.warning("source %s failed for %s", adapter.name, msg)
+                result.errors.append(msg)
+                continue
+            except ContractError as exc:
+                msg = f"{company.name}: contract failure: {exc}"
+                log.error(
+                    "ALERT source contract: %s changed shape for %s",
+                    adapter.name,
+                    msg,
+                    extra={
+                        "alert": "source_contract",
+                        "source": adapter.name,
+                        "company": company.name,
+                    },
+                )
+                contract_failures.add(1, {"source": adapter.name})
+                span.add_event("contract failure", {"company": company.name, "error": str(exc)})
                 result.errors.append(msg)
                 continue
             except Exception as exc:  # an adapter bug must not stop the other sources

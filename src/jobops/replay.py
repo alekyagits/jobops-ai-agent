@@ -93,20 +93,27 @@ def replay_run(
         if source:
             span.set_attribute("jobops.source", source)
         with Session(engine) as s:
-            names = dict(s.execute(select(Company.id, Company.name)).all())
+            companies = {
+                c.id: (c.name, c.board_slug or "")
+                for c in s.execute(select(Company.id, Company.name, Company.board_slug))
+            }
         postings: list[NormalizedPosting] = []
         for fetch in fetches:
             if fetch.status_code != 200 or fetch.source not in ADAPTERS:
                 report.skipped += 1
                 continue
+            adapter = ADAPTERS[fetch.source]()
+            if not adapter.replays(fetch.url):
+                continue
             report.responses[fetch.source] += 1
+            name, slug = companies.get(fetch.company_id or -1, ("", ""))
             company = CompanyTarget(
-                name=names.get(fetch.company_id or -1, ""),
-                board_slug="",
+                name=name,
+                board_slug=slug,
                 company_id=fetch.company_id,
             )
             try:
-                parsed = ADAPTERS[fetch.source]().parse(company, json.loads(fetch.body))
+                parsed = adapter.parse(company, json.loads(fetch.body))
                 normalized = [from_source(p, fetch.company_id) for p in parsed]
             except (ValueError, NotImplementedError) as exc:
                 report.unreadable.append(f"{fetch.source} raw_fetch #{fetch.id}: {exc}"[:300])

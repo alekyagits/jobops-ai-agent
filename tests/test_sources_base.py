@@ -12,6 +12,7 @@ import pytest
 import jobops.sources
 from jobops.sources import (
     CompanyTarget,
+    ContractError,
     FetchError,
     PoliteClient,
     SourceAdapter,
@@ -77,6 +78,21 @@ class BuggySource(SourceAdapter):
         raise KeyError("title")
 
 
+class DriftedSource(SourceAdapter):
+    """Answers in a new shape for one company.
+
+    Endpoints:
+        none
+    """
+
+    name = "drifted"
+
+    async def fetch(self, client: PoliteClient, company: CompanyTarget) -> list[SourcePosting]:
+        if company.name == "Acme":
+            raise ContractError("title: Field required (x3)")
+        return [SourcePosting("drifted", "1", "SRE", company.name, "https://example.com/1")]
+
+
 def handler(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/robots.txt":
         return httpx.Response(404)
@@ -136,6 +152,24 @@ async def test_one_failing_company_does_not_stop_its_source() -> None:
     assert result.fetched == 2
     assert result.errors == ["Missing: good: HTTP 404 from https://good.example.com/missing/jobs"]
     assert result.checked == {"Acme"}  # Missing's jobs must not count as gone (JOB-33)
+    assert report.status == "partial"
+
+
+async def test_contract_failure_raises_an_alert_and_the_run_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    companies = [CompanyTarget("Acme", "acme"), CompanyTarget("Example Corp", "example")]
+    async with make_client() as client:
+        report = await collect_all(
+            client, [(DriftedSource(), companies), (GoodSource(), companies[:1])]
+        )
+    alert = next(r for r in caplog.records if getattr(r, "alert", None) == "source_contract")
+    assert alert.levelname == "ERROR"
+    assert (vars(alert)["source"], vars(alert)["company"]) == ("drifted", "Acme")
+    result = report.results["drifted"]
+    assert result.errors == ["Acme: contract failure: title: Field required (x3)"]
+    assert (result.fetched, result.checked) == (1, {"Example Corp"})  # Acme closes nothing
+    assert report.results["good"].fetched == 2
     assert report.status == "partial"
 
 

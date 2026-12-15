@@ -1,0 +1,41 @@
+# Runbook: A source changed its response shape
+
+- **Applies to:** `jobops.sources`, today the Keka adapter (`sources/keka.py`)
+- **Last checked:** 2026-12-15
+
+## Symptoms
+
+- An error log line starting `ALERT source contract`, with `alert=source_contract`,
+  `source` and `company` fields. In Grafana (Explore, Loki, service `jobops-worker`),
+  search for `ALERT source contract`.
+- The metric `jobops.source.contract_failures` goes up.
+- The run is `partial` and counts an error for the source. Other companies and sources
+  are not affected, and none of the company's postings are closed.
+
+There is no push notification: the alert is in the logs, the metrics and the run status.
+
+## Check
+
+1. The message names the fields that broke, for example `publishedOn: Field required (x12)`.
+   One company failing points at that company; all of them failing at a change in Keka.
+2. Look at what was stored (responses are saved before parsing):
+
+   ```sh
+   docker compose exec db psql -U jobops -d jobops -c "SELECT id, run_id, url, status_code, left(body, 300) FROM raw_fetch WHERE source = 'keka' ORDER BY id DESC LIMIT 5;"
+   ```
+
+## Fix
+
+1. Update the adapter's contract model and the saved sample (`tests/fixtures/keka/`, fake
+   data in the new shape), then run `make test`.
+2. Re-parse the stored responses: see [replay](replay.md).
+3. If the source now refuses us (403, a login or a bot check), do not work around it:
+   set its companies to `enabled: false` in the watchlist.
+
+## Verify
+
+`uv run python -m jobops.ingest keka` ends with 0 errors.
+
+## Related
+
+- [ADR 0004: polite HTTP client](../adr/0004-polite-http-client-for-sources.md)

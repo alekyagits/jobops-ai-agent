@@ -4,6 +4,7 @@ from jobops.sources.adzuna import AdzunaAdapter
 from jobops.sources.ashby import AshbyAdapter
 from jobops.sources.base import (
     CompanyTarget,
+    ContractError,
     RunReport,
     SourceAdapter,
     SourcePosting,
@@ -13,6 +14,7 @@ from jobops.sources.base import (
 )
 from jobops.sources.greenhouse import GreenhouseAdapter
 from jobops.sources.http import FetchError, PoliteClient, RobotsDisallowed
+from jobops.sources.keka import KekaAdapter
 from jobops.sources.lever import LeverAdapter
 
 #: Every adapter, keyed by source name (= the ATS in the watchlist for board sources).
@@ -21,6 +23,7 @@ ADAPTERS: dict[str, type[SourceAdapter]] = {
     GreenhouseAdapter.name: GreenhouseAdapter,
     LeverAdapter.name: LeverAdapter,
     AshbyAdapter.name: AshbyAdapter,
+    KekaAdapter.name: KekaAdapter,
     AdzunaAdapter.name: AdzunaAdapter,
 }
 
@@ -29,8 +32,10 @@ __all__ = [
     "AdzunaAdapter",
     "AshbyAdapter",
     "CompanyTarget",
+    "ContractError",
     "FetchError",
     "GreenhouseAdapter",
+    "KekaAdapter",
     "LeverAdapter",
     "PoliteClient",
     "RobotsDisallowed",

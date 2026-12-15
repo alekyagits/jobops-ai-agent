@@ -61,7 +61,10 @@ def from_source(posting: SourcePosting, company_id: int | None = None) -> Normal
 
     cleaned = clean_html(posting.description_html)
     text = html_to_text(cleaned)
-    experience = parse_experience(posting.title, text)
+    # The source's own field states the requirement; the text may mention other numbers.
+    experience = parse_experience(posting.experience)
+    if experience.min is None and experience.max is None:
+        experience = parse_experience(posting.title, text)
     place = parse_location(posting.locations, posting.workplace_type, text)
     return NormalizedPosting(
         source=posting.source,
