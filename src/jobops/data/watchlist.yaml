@@ -11,6 +11,8 @@
 #
 # Each enabled entry was checked on 2026-12-08: its public board answered and listed
 # jobs in Hyderabad, Bangalore or remote India. Disabled entries are kept for later tickets.
+# Entries marked "added 2026-12-15" were checked the same way that day, with at least
+# four jobs in the target area (JOB-64).
 
 greenhouse:
   - {name: Databricks, board_slug: databricks}
@@ -32,6 +34,23 @@ greenhouse:
   - {name: Commvault, board_slug: commvault}
   - {name: Zenoti, board_slug: zenoti}
   - {name: Zscaler, board_slug: zscaler}
+  # added 2026-12-15
+  - {name: Anthropic, board_slug: anthropic}
+  - {name: CloudSEK, board_slug: cloudsek}
+  - {name: Coinbase, board_slug: coinbase}
+  - {name: Datadog, board_slug: datadog}
+  - {name: Glance, board_slug: glance}
+  - {name: Harness, board_slug: harnessinc}
+  - {name: Neo4j, board_slug: neo4j}
+  - {name: New Relic, board_slug: newrelic}
+  - {name: Pure Storage, board_slug: purestorage}
+  - {name: Samsara, board_slug: samsara}
+  - {name: Sigmoid, board_slug: sigmoid, note: "moved from Workable"}
+  - {name: Toast, board_slug: toast}
+  - {name: TrueFoundry, board_slug: truefoundry}
+  - {name: Twilio, board_slug: twilio}
+  - {name: ZoomInfo, board_slug: zoominfo}
+  - {name: Zuora, board_slug: zuora}
 
 lever:
   - {name: CRED, board_slug: cred}
@@ -42,6 +61,8 @@ lever:
   - {name: Paytm, board_slug: paytm}
   - {name: Pocket FM, board_slug: pocketfm}
   - {name: Zeta, board_slug: zeta}
+  # added 2026-12-15
+  - {name: Outreach, board_slug: outreach}
 
 ashby:
   - {name: Atlan, board_slug: atlan}
@@ -49,6 +70,14 @@ ashby:
   - {name: OpenAI, board_slug: openai}
   - {name: Sarvam AI, board_slug: sarvam}
   - {name: Snowflake, board_slug: snowflake}
+  # added 2026-12-15
+  - {name: Composio, board_slug: composio}
+  - {name: ElevenLabs, board_slug: elevenlabs}
+  - {name: Ema, board_slug: ema}
+  - {name: Harvey, board_slug: harvey}
+  - {name: Headout, board_slug: headout}
+  - {name: SpotDraft, board_slug: spotdraft}
+  - {name: Tekion, board_slug: tekion}
 
 smartrecruiters:
   # api.smartrecruiters.com/robots.txt disallows generic crawlers, so these stay off
@@ -60,7 +89,6 @@ smartrecruiters:
 workable:
   # Accounts exist but listed no open jobs on 2026-12-08 (several moved to another ATS).
   - {name: Quantiphi, board_slug: quantiphi, enabled: false, note: "0 open jobs on Workable"}
-  - {name: Sigmoid, board_slug: sigmoid, enabled: false, note: "0 open jobs on Workable"}
   - {name: Facilio, board_slug: facilio, enabled: false, note: "0 open jobs on Workable"}
   - {name: Wingify, board_slug: wingify, enabled: false, note: "0 open jobs on Workable"}
 
