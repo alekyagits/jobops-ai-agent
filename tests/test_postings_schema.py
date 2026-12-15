@@ -19,6 +19,7 @@ from jobops.sources import (
     AshbyAdapter,
     CompanyTarget,
     GreenhouseAdapter,
+    KekaAdapter,
     LeverAdapter,
 )
 from jobops.sources.base import SourceAdapter, SourcePosting
@@ -29,6 +30,7 @@ SAMPLES: dict[str, tuple[type[SourceAdapter], str]] = {
     "greenhouse": (GreenhouseAdapter, "greenhouse/jobs.json"),
     "lever": (LeverAdapter, "lever/postings.json"),
     "ashby": (AshbyAdapter, "ashby/job-board.json"),
+    "keka": (KekaAdapter, "keka/jobs.json"),
     "adzuna": (AdzunaAdapter, "adzuna/search.json"),
 }
 

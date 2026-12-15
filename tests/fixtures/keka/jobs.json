@@ -1,0 +1,97 @@
+[
+  {
+    "id": 1001,
+    "title": "Platform Engineer ",
+    "description": "<div style=\"color: red\">Run Kubernetes with <strong>Python</strong>.</div><div>Our founders have 20 years of experience.</div>",
+    "departmentIdentifier": "00000000-0000-4000-8000-0000000000aa",
+    "departmentName": "Engineering",
+    "excerpt": "",
+    "jobLocations": [
+      {
+        "id": 11,
+        "name": "Example Corp HQ",
+        "city": "Bengaluru",
+        "state": "KA",
+        "countryCode": "IN",
+        "countryName": "India"
+      },
+      {
+        "id": 12,
+        "name": "Example Corp Hyderabad",
+        "city": "Hyderabad",
+        "state": "TG",
+        "countryCode": "IN",
+        "countryName": "India"
+      }
+    ],
+    "jobType": 2,
+    "experience": "2--4",
+    "salaryRange": {
+      "currency": "INR",
+      "salaryPeriod": 0,
+      "cultureInfo": "en-IN"
+    },
+    "salaryRangeFormat": "",
+    "publishedOn": "2026-12-11T12:45:03.66Z",
+    "publishedSinceDays": 4,
+    "skillNames": [
+      "Kubernetes"
+    ]
+  },
+  {
+    "id": 1002,
+    "title": "QA Engineer",
+    "description": "<div>Automate tests.</div>",
+    "departmentIdentifier": "00000000-0000-4000-8000-0000000000aa",
+    "departmentName": "Engineering",
+    "excerpt": "",
+    "jobLocations": [
+      {
+        "id": 14,
+        "name": "Remote",
+        "city": ".",
+        "state": "MP",
+        "countryCode": "IN",
+        "countryName": "India"
+      }
+    ],
+    "jobType": 2,
+    "experience": "5+",
+    "salaryRange": {
+      "currency": "INR",
+      "salaryPeriod": 0,
+      "cultureInfo": "en-IN"
+    },
+    "salaryRangeFormat": "",
+    "publishedOn": "2026-12-10T08:00:00Z",
+    "publishedSinceDays": 4,
+    "skillNames": []
+  },
+  {
+    "id": 1003,
+    "title": "Support Engineer",
+    "description": "<div>Help customers of Example Corp.</div>",
+    "departmentIdentifier": "00000000-0000-4000-8000-0000000000aa",
+    "excerpt": "",
+    "jobLocations": [
+      {
+        "id": 13,
+        "name": "Example Corp Pune",
+        "city": "Pune",
+        "state": "MH",
+        "countryCode": "IN",
+        "countryName": "India"
+      }
+    ],
+    "jobType": 2,
+    "salaryRange": {
+      "currency": "INR",
+      "salaryPeriod": 0,
+      "cultureInfo": "en-IN"
+    },
+    "salaryRangeFormat": "",
+    "publishedOn": "2026-10-15T09:22:51Z",
+    "publishedSinceDays": 4,
+    "skillNames": []
+  }
+]

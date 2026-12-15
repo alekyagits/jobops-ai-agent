@@ -141,6 +141,33 @@ def test_unreadable_and_error_responses_are_reported_not_raised(clean: Engine) -
     assert report.skipped == 1
 
 
+def test_keka_careers_page_is_skipped_and_links_keep_the_slug(clean: Engine) -> None:
+    run_id, company_id = stored_run(clean)
+    site = "https://example.keka.com/careers/"
+    jobs = (FIXTURES / "keka" / "jobs.json").read_text(encoding="utf-8")
+    with Session(clean) as s:
+        for url, body in ((site, "<html></html>"), (f"{site}api/embedjobs/default/active/x", jobs)):
+            s.add(
+                RawFetch(
+                    run_id=run_id,
+                    company_id=company_id,
+                    source="keka",
+                    url=url,
+                    status_code=200,
+                    body=body,
+                    body_sha256="0" * 64,
+                )
+            )
+        s.commit()
+
+    report = replay_run(clean, run_id)
+
+    assert (report.responses["keka"], report.parsed["keka"], report.unreadable) == (1, 3, [])
+    with Session(clean) as s:
+        urls = set(s.scalars(select(Posting.apply_url)))
+    assert urls == {f"{site}jobdetails/1001", f"{site}jobdetails/1002"}
+
+
 def test_defaults_to_the_latest_run(clean: Engine) -> None:
     older, _ = stored_run(clean, ("greenhouse", 200, GREENHOUSE))
     with Session(clean) as s:
