@@ -5,10 +5,11 @@ What "polite" means here:
 - Every request carries an identifying User-Agent (``JOBOPS_USER_AGENT``).
 - Each source has its own rate limit: a minimum gap between its requests.
 - robots.txt is checked per site before the first request and cached; a disallowed
-  path is never fetched. A robots.txt answered with 429 or 5xx, or unreachable, blocks
-  the whole site for the run. The one exception is an official API that issued us a key for
-  exactly this use (Adzuna): robots.txt is aimed at crawlers, and such a source is set
-  up with ``robots=False``. Its rate limit and call budget still apply.
+  path is never fetched. Rules follow RFC 9309: the most specific match wins
+  (``jobops.sources.robots``). A robots.txt answered with 429 or 5xx, or unreachable,
+  blocks the whole site for the run. The one exception is an official API that issued us
+  a key for exactly this use (Adzuna): robots.txt is aimed at crawlers, and such a source
+  is set up with ``robots=False``. Its rate limit and call budget still apply.
 - Transient failures (network errors, timeouts, 429 and 5xx) are retried with
   exponential backoff and jitter, honouring ``Retry-After`` up to a cap. Other 4xx
   responses are not retried.
@@ -24,7 +25,6 @@ import asyncio
 import email.utils
 import logging
 import time
-import urllib.robotparser
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -41,12 +41,12 @@ from tenacity import (
 )
 
 from jobops.settings import get_settings
+from jobops.sources.robots import RobotsRules
 
 log = logging.getLogger(__name__)
 
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 MAX_RETRY_AFTER_S = 120.0
-DISALLOW_ALL = ["User-agent: *", "Disallow: /"]
 #: Query parameters that carry credentials; their values never leave the request.
 SECRET_PARAMS = frozenset({"app_id", "app_key", "api_key", "key", "token", "access_token"})
 
@@ -184,8 +184,8 @@ class PoliteClient:
     _limiters: dict[str, RateLimiter] = field(
         default_factory=dict[str, RateLimiter], init=False, repr=False
     )
-    _robots: dict[str, urllib.robotparser.RobotFileParser] = field(
-        default_factory=dict[str, urllib.robotparser.RobotFileParser], init=False, repr=False
+    _robots: dict[str, RobotsRules] = field(
+        default_factory=dict[str, RobotsRules], init=False, repr=False
     )
     _robots_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
     _no_robots: set[str] = field(default_factory=set[str], init=False, repr=False)
@@ -312,25 +312,22 @@ class PoliteClient:
                 self._robots[origin] = parser
         return parser.can_fetch(self.user_agent, url)
 
-    async def _load_robots(self, origin: str) -> urllib.robotparser.RobotFileParser:
+    async def _load_robots(self, origin: str) -> RobotsRules:
         """Fetch and parse robots.txt, following RFC 9309 for errors:
         4xx means no rules (allow all); 5xx or unreachable means disallow all.
 
         429 is the exception: the site is rate limiting us or showing a bot challenge,
         so it counts as unreachable, as major crawlers treat it. The result is cached
-        for this client only, so the next run asks again."""
-        parser = urllib.robotparser.RobotFileParser(origin + "/robots.txt")
+        for this client only, so the next run asks again. Rules are matched the RFC 9309
+        way (``jobops.sources.robots``): the most specific rule wins."""
         try:
             response = await self.http.get(origin + "/robots.txt")
         except httpx.TransportError as exc:
             log.warning("robots.txt unreachable for %s, treating as disallow all: %r", origin, exc)
-            parser.parse(DISALLOW_ALL)
-            return parser
+            return RobotsRules.disallow_all()
         if response.status_code >= 500 or response.status_code == 429:
             log.warning("robots.txt HTTP %d for %s, disallow all", response.status_code, origin)
-            parser.parse(DISALLOW_ALL)
-        elif response.status_code >= 400:
-            parser.parse([])  # no rules: everything allowed
-        else:
-            parser.parse(response.text.splitlines())
-        return parser
+            return RobotsRules.disallow_all()
+        if response.status_code >= 400:
+            return RobotsRules.allow_all()  # no rules: everything allowed
+        return RobotsRules.parse(response.text)
