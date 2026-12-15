@@ -5,7 +5,8 @@ What "polite" means here:
 - Every request carries an identifying User-Agent (``JOBOPS_USER_AGENT``).
 - Each source has its own rate limit: a minimum gap between its requests.
 - robots.txt is checked per site before the first request and cached; a disallowed
-  path is never fetched. The one exception is an official API that issued us a key for
+  path is never fetched. A robots.txt answered with 429 or 5xx, or unreachable, blocks
+  the whole site for the run. The one exception is an official API that issued us a key for
   exactly this use (Adzuna): robots.txt is aimed at crawlers, and such a source is set
   up with ``robots=False``. Its rate limit and call budget still apply.
 - Transient failures (network errors, timeouts, 429 and 5xx) are retried with
@@ -313,7 +314,11 @@ class PoliteClient:
 
     async def _load_robots(self, origin: str) -> urllib.robotparser.RobotFileParser:
         """Fetch and parse robots.txt, following RFC 9309 for errors:
-        4xx means no rules (allow all); 5xx or unreachable means disallow all."""
+        4xx means no rules (allow all); 5xx or unreachable means disallow all.
+
+        429 is the exception: the site is rate limiting us or showing a bot challenge,
+        so it counts as unreachable, as major crawlers treat it. The result is cached
+        for this client only, so the next run asks again."""
         parser = urllib.robotparser.RobotFileParser(origin + "/robots.txt")
         try:
             response = await self.http.get(origin + "/robots.txt")
@@ -321,7 +326,7 @@ class PoliteClient:
             log.warning("robots.txt unreachable for %s, treating as disallow all: %r", origin, exc)
             parser.parse(DISALLOW_ALL)
             return parser
-        if response.status_code >= 500:
+        if response.status_code >= 500 or response.status_code == 429:
             log.warning("robots.txt HTTP %d for %s, disallow all", response.status_code, origin)
             parser.parse(DISALLOW_ALL)
         elif response.status_code >= 400:

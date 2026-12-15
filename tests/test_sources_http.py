@@ -140,18 +140,40 @@ async def test_robots_fetched_once_per_site() -> None:
     ("robots", "allowed"),
     [
         (httpx.Response(404), True),  # no robots.txt: no rules
-        (httpx.Response(403), True),  # RFC 9309: 4xx means unavailable, allow
+        (httpx.Response(401), True),  # RFC 9309: 4xx means unavailable, allow
+        (httpx.Response(403), True),
         (httpx.Response(500), False),  # RFC 9309: 5xx means unreachable, disallow
+        (httpx.Response(503), False),
+        # Rate limited or bot challenge: treated as unreachable, never as "no rules".
+        (httpx.Response(429, headers={"cf-mitigated": "challenge"}, text="<html>"), False),
     ],
 )
 async def test_robots_error_handling(robots: httpx.Response, allowed: bool) -> None:
-    handler, _ = routes(lambda _r: httpx.Response(200), robots=robots)
+    handler, seen = routes(lambda _r: httpx.Response(200), robots=robots)
     async with make_client(handler) as client:
         if allowed:
             await client.get("demo", "https://boards.example.com/jobs")
         else:
             with pytest.raises(RobotsDisallowed):
                 await client.get("demo", "https://boards.example.com/jobs")
+    assert ("/jobs" in seen) is allowed
+
+
+async def test_robots_429_blocks_the_site_for_the_run_only() -> None:
+    answers = iter([httpx.Response(429), httpx.Response(200, text=ROBOTS_OK)])
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return next(answers) if request.url.path == "/robots.txt" else httpx.Response(200)
+
+    async with make_client(handler) as client:
+        for path in ("/a", "/b"):
+            with pytest.raises(RobotsDisallowed):
+                await client.get("demo", f"https://boards.example.com{path}")
+    async with make_client(handler) as client:  # next run asks again
+        await client.get("demo", "https://boards.example.com/a")
+    assert seen == ["/robots.txt", "/robots.txt", "/a"]
 
 
 async def test_retry_after_header_is_used_for_the_wait() -> None:
