@@ -136,39 +136,45 @@ def save_labels(
         return 0
     now = now or datetime.now(UTC)
     with Session(engine) as s:
-        pid = _profile_id(s, profile)
-        postings = {
-            p.fingerprint: p
-            for p in s.scalars(select(Posting).where(Posting.fingerprint.in_(list(labels))))
-        }
-        unknown = sorted(set(labels) - set(postings))
-        if unknown:
-            raise EvalError(
-                f"{len(unknown)} postings are no longer stored (closed and deleted?): "
-                + ", ".join(fp[:12] for fp in unknown[:5])
-            )
-        rows = [
-            {
-                "profile_id": pid,
-                "posting_id": postings[fp].id,
-                "fingerprint": fp,
-                "label": label,
-                "note": note or None,
-                "snapshot": snapshot(postings[fp]),
-                "labelled_at": now,
-            }
-            for fp, (label, note) in labels.items()
-        ]
-        stmt = insert(EvalLabel).values(rows)
-        s.execute(
-            stmt.on_conflict_do_update(
-                constraint="uq_eval_label_profile_id_fingerprint",
-                set_={c: stmt.excluded[c] for c in ("posting_id", "label", "note", "snapshot")}
-                | {"labelled_at": stmt.excluded.labelled_at},
-            )
-        )
+        store_labels(s, _profile_id(s, profile), labels, now)
         s.commit()
-    return len(rows)
+    return len(labels)
+
+
+def store_labels(
+    s: Session, pid: int, labels: dict[str, tuple[str, str | None]], now: datetime
+) -> None:
+    """``save_labels`` inside the caller's transaction."""
+    postings = {
+        p.fingerprint: p
+        for p in s.scalars(select(Posting).where(Posting.fingerprint.in_(list(labels))))
+    }
+    unknown = sorted(set(labels) - set(postings))
+    if unknown:
+        raise EvalError(
+            f"{len(unknown)} postings are no longer stored (closed and deleted?): "
+            + ", ".join(fp[:12] for fp in unknown[:5])
+        )
+    rows = [
+        {
+            "profile_id": pid,
+            "posting_id": postings[fp].id,
+            "fingerprint": fp,
+            "label": label,
+            "note": note or None,
+            "snapshot": snapshot(postings[fp]),
+            "labelled_at": now,
+        }
+        for fp, (label, note) in labels.items()
+    ]
+    stmt = insert(EvalLabel).values(rows)
+    s.execute(
+        stmt.on_conflict_do_update(
+            constraint="uq_eval_label_profile_id_fingerprint",
+            set_={c: stmt.excluded[c] for c in ("posting_id", "label", "note", "snapshot")}
+            | {"labelled_at": stmt.excluded.labelled_at},
+        )
+    )
 
 
 # --- sampling and the spreadsheet ------------------------------------------------------

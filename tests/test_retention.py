@@ -134,7 +134,11 @@ def test_tracking_tables_are_found_in_the_catalog(tracker: Engine) -> None:
     with tracker.connect() as conn:
         refs = tracking_references(conn)
     # posting_source and prescore are owned; eval labels (JOB-39) track, like applications
-    assert refs == [("eval_label", "posting_id"), ("test_application", "posting_id")]
+    assert refs == [
+        ("application", "posting_id"),
+        ("eval_label", "posting_id"),
+        ("test_application", "posting_id"),
+    ]
 
 
 def test_dry_run_deletes_nothing(clean: Engine) -> None:

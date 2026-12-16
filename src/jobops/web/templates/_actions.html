@@ -1,0 +1,16 @@
+{# Buttons for one job. `view` says what a click redraws: the list row or the card's part. #}
+{% macro button(action, text, quiet=false) -%}
+<button formaction="{{ action_url(job.posting_id, action, view) }}" hx-post="{{ action_url(job.posting_id, action, view) }}"{% if quiet %} class="quiet"{% endif %} aria-label="{{ text }}: {{ job.title }}">{{ text }}</button>
+{%- endmacro %}
+<form class="actions" method="post" hx-target="{{ 'closest li' if view == 'row' else '#decision' }}" hx-swap="outerHTML">
+  {% if job.decision %}<strong class="decision">{{ job.decision | capitalize }}{% if job.decided_at %} {{ days_ago(job.decided_at, now) }}{% endif %}</strong>{% endif %}
+  {% if job.decision is none %}
+  {{ button("save", "Save") }} {{ button("skip", "Skip") }} {{ button("applied", "Applied") }}
+  {% elif job.decision == "saved" %}
+  {{ button("applied", "Applied") }} {{ button("skip", "Skip") }} {{ button("undo", "Undo", true) }}
+  {% elif job.decision == "applied" %}
+  {{ button("save", "Not applied yet", true) }}
+  {% elif job.decision == "skipped" %}
+  {{ button("undo", "Undo", true) }}
+  {% endif %}
+</form>

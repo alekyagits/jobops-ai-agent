@@ -1,0 +1,25 @@
+{% set view = "row" %}
+{% set link = web_link(job.apply_url) %}
+{% if job.decision == "skipped" and show != "skipped" %}
+<li class="skipped">
+  <span>{{ job.title }}, {{ job.company }}</span>
+  {% include "_actions.html" %}
+</li>
+{% else %}
+<li>
+  <div class="score">
+    <strong>{{ "%.1f" | format(job.score) }}</strong>
+    <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
+  </div>
+  <div class="job">
+    <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
+    <p class="company">{{ job.company }}</p>
+    <ul class="facts">
+      {% include "_facts.html" %}
+      {% if job.closed %}<li>Closed</li>{% endif %}
+      {% if link %}<li><a href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Original posting: {{ job.title }}">Original posting</a></li>{% endif %}
+    </ul>
+    {% include "_actions.html" %}
+  </div>
+</li>
+{% endif %}

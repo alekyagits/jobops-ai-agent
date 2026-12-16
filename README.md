@@ -269,6 +269,15 @@ A job's title opens its card: the score of each part with its reason, the skills
 the ones your profile does not show, where it is listed, and the description. With an agent
 score it also says why, and what the pre-score was.
 
+Every job has three buttons:
+
+- **Save** keeps it in the tracker, also after it closes, and labels it good for the eval set.
+- **Skip** hides it from the list and from scoring sessions, and labels it bad.
+- **Applied** moves it to applied in the tracker, and labels it good.
+
+**Show** lists the saved, applied or skipped jobs, whatever their age, and each choice can be
+undone. Undo also removes the label.
+
 Postings older than 60 days are left out here, in `make top` and in scoring sessions, since
 many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
 `.env` and run `make up` to change the limit.
