@@ -1,4 +1,8 @@
 # JobOps CI: runs on GitLab.com shared runners (Docker executor).
+#
+# CI minutes are limited, so a ticket runs one pipeline, on its merge request, and the slow
+# jobs run only when what they check has changed. Everything runs on merge requests into
+# main and on pipelines started by hand (Build > Pipelines > New pipeline).
 stages:
   - check
   - test
@@ -33,9 +37,23 @@ variables:
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
-      when: never
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+# Rules shared by the jobs that do not run every time.
+.rules:
+  - &by-hand
+    if: $CI_PIPELINE_SOURCE == "web"
+  - &into-main
+    if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+  - &image-changed
+    changes:
+      - .gitlab-ci.yml
+      - .dockerignore
+      - Dockerfile
+      - compose.yaml
+      - pyproject.toml
+      - uv.lock
+      - scripts/ci/**/*
 
 lint:
   stage: check
@@ -59,13 +77,14 @@ typecheck:
 data:
   stage: check
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
+    - *by-hand
+    - *into-main
+    - changes:
+        - .gitlab-ci.yml
         - profiles/**/*
         - src/jobops/data/**/*
         - src/jobops/profiles.py
         - src/jobops/watchlist.py
-    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main"
   script:
     - uv run python -m jobops.profiles check
     - uv run python -m jobops.watchlist check
@@ -104,6 +123,14 @@ test:
 # Fails when the models drift from the migrations, or a migration cannot be undone.
 migrations:
   extends: .postgres
+  rules:
+    - *by-hand
+    - *into-main
+    - changes:
+        - .gitlab-ci.yml
+        - pyproject.toml
+        - uv.lock
+        - src/jobops/db/**/*
   script:
     - uv run python -m jobops.db upgrade head
     - uv run python -m jobops.db check
@@ -155,6 +182,10 @@ secrets:
 build-image:
   extends: .dind
   stage: build
+  rules:
+    - *by-hand
+    - *into-main
+    - *image-changed
   script:
     - docker build --pull --tag "jobops:$CI_COMMIT_SHORT_SHA" .
     - docker save --output "$IMAGE_TAR" "jobops:$CI_COMMIT_SHORT_SHA"
@@ -168,6 +199,10 @@ build-image:
 image-smoke:
   extends: .dind
   stage: smoke
+  rules:
+    - *by-hand
+    - *into-main
+    - *image-changed
   needs:
     - build-image
   variables:
@@ -178,6 +213,10 @@ image-smoke:
 # Fail on HIGH or CRITICAL vulnerabilities in the image that already have a fix.
 trivy:
   stage: scan
+  rules:
+    - *by-hand
+    - *into-main
+    - *image-changed
   image:
     name: $TRIVY_IMAGE
     entrypoint: [""]
