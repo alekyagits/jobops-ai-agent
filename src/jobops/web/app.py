@@ -1,11 +1,15 @@
 """FastAPI application factory."""
 
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from opentelemetry import trace
 
 from jobops import __version__
+from jobops.db import make_engine
+from jobops.mcp_server import create_server, http_app
 from jobops.telemetry import configure_logging, setup_telemetry
 
 log = logging.getLogger(__name__)
@@ -15,7 +19,17 @@ tracer = trace.get_tracer(__name__)
 def create_app() -> FastAPI:
     """Build the JobOps web app."""
     configure_logging()
-    app = FastAPI(title="JobOps", version=__version__)
+    engine = make_engine()  # connects on first use
+    mcp = create_server(engine)
+    mcp_app = http_app(mcp)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        async with mcp.session_manager.run():
+            yield
+        engine.dispose()
+
+    app = FastAPI(title="JobOps", version=__version__, lifespan=lifespan)
     exporting = setup_telemetry(app)
     log.info("app created", extra={"telemetry_export": exporting})
 
@@ -38,6 +52,8 @@ def create_app() -> FastAPI:
             log.info("greeting built", extra={"greeting_name": name})
         return {"message": message}
 
+    # Last, because it takes every path not matched above; it only serves /mcp.
+    app.mount("/", mcp_app)
     return app
 
 
