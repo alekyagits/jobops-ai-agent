@@ -256,22 +256,22 @@ def test_retention_deletes_the_score_with_its_posting(db: Engine) -> None:
 
 
 def test_the_backlog_counts_what_waits_for_a_score(db: Engine) -> None:
-    assert count_backlog(db) == {"example": 3}
+    assert count_backlog(db, NOW) == {"example": 3}
     key = score_best(db)
-    assert count_backlog(db) == {"example": 2}
+    assert count_backlog(db, NOW) == {"example": 2}
     with Session(db) as s:  # a changed posting waits again, a closed one does not
         s.get_one(Posting, int(key)).description_text = "Now with Go."
         s.commit()
-    assert count_backlog(db) == {"example": 3}
+    assert count_backlog(db, NOW) == {"example": 3}
     with Session(db) as s:
         s.get_one(Posting, int(key)).status = "closed"
         s.commit()
-    assert count_backlog(db) == {"example": 2}
+    assert count_backlog(db, NOW) == {"example": 2}
 
 
 def test_the_backlog_gauge_counts_again_only_after_a_while(db: Engine) -> None:
     now = [1000.0]
-    observe = backlog_callback(db, clock=lambda: now[0])
+    observe = backlog_callback(db, clock=lambda: now[0], now=lambda: NOW)
 
     def read() -> list[tuple[int | float, object]]:
         return [(o.value, o.attributes) for o in observe(CallbackOptions())]
@@ -289,3 +289,12 @@ def test_the_backlog_gauge_survives_a_database_that_is_down() -> None:
         "postgresql+psycopg://x:x@127.0.0.1:1/x", connect_args={"connect_timeout": 2}
     )
     assert list(backlog_callback(down)(CallbackOptions())) == []
+
+
+def test_an_old_posting_is_not_offered_or_counted(db: Engine) -> None:
+    best, *rest = backend(db).pending("score", 10)
+    with Session(db) as s:
+        s.get_one(Posting, int(best)).posted_at = NOW - timedelta(days=61)
+        s.commit()
+    assert backend(db).pending("score", 10) == rest
+    assert count_backlog(db, NOW) == {"example": len(rest)}

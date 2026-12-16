@@ -265,6 +265,10 @@ a view can be bookmarked. Role matches the job title against one of your target 
 the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
 between them at the top.
 
+Postings older than 60 days are left out here, in `make top` and in scoring sessions, since
+many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
+`.env` and run `make up` to change the limit.
+
 The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript build step.
 HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. There
 is no login: the app answers only on this computer.

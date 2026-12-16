@@ -17,6 +17,7 @@ from jobops.db.models import AgentScore, Posting, Prescore, Profile
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
+from jobops.scoring import listed
 from jobops.scoring.prescore import score_stale
 from jobops.scoring.rules import is_role
 from jobops.web import jobs
@@ -144,7 +145,7 @@ def test_another_profiles_agent_score_does_not_count(db: Engine, client: TestCli
     agent_score(db, SALES, 99, profile="other")
     html = client.get("/?profile=example").text
     assert titles(html) == [SRE, BACKEND, QA, SALES]
-    assert "No scored jobs yet" in client.get("/?profile=other").text
+    assert "No scored jobs from the last 60 days yet" in client.get("/?profile=other").text
     # two profiles: both are linked, and the fake one is not the default
     assert 'href="/?profile=example"' in html
     assert "<h1>Jobs for other</h1>" in client.get("/").text
@@ -180,6 +181,37 @@ def test_closed_postings_are_hidden(db: Engine, client: TestClient) -> None:
 )
 def test_filters(client: TestClient, query: str, expected: list[str]) -> None:
     assert titles(client.get(f"/?{query}").text) == expected
+
+
+def test_old_postings_are_hidden_but_kept(
+    db: Engine, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(db) as s:
+        s.execute(
+            update(Posting).where(Posting.title == SRE).values(posted_at=NOW - timedelta(days=61))
+        )
+        s.commit()
+    html = client.get("/").text
+    assert titles(html) == [BACKEND, QA, SALES]
+    assert "3 of 3 open jobs from the last 60 days" in html
+
+    monkeypatch.setattr(listed, "max_age_days", lambda: 90)  # nothing was deleted
+    assert titles(client.get("/").text) == [SRE, BACKEND, QA, SALES]
+
+
+def test_a_posting_without_a_date_counts_from_when_it_was_first_seen(
+    db: Engine, client: TestClient
+) -> None:
+    for days, shown in ((10, True), (61, False)):
+        with Session(db) as s:
+            seen = NOW - timedelta(days=days)
+            s.execute(
+                update(Posting)
+                .where(Posting.title == SRE)
+                .values(posted_at=None, first_seen_at=seen)
+            )
+            s.commit()
+        assert (SRE in titles(client.get("/").text)) is shown
 
 
 def test_the_form_keeps_what_was_chosen(client: TestClient) -> None:
