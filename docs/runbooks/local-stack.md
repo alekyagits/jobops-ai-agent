@@ -52,6 +52,15 @@ downgrades to base and upgrades again. CI runs the same steps in the `migrations
 It works on the database in `.env`, so on the local stack it empties and rebuilds every
 table: dump anything you want to keep first.
 
+## Before pushing
+
+CI minutes are limited, so CI runs only on merge requests, and its slow jobs only when the
+files they check have changed. Pushing a branch runs nothing. Run `make lint` and
+`make test` first (with the stack up, or the database tests are skipped).
+
+A source change alone does not build the image in CI. Run `make smoke` when a change adds
+files the installed package needs. To run every job, start a pipeline by hand in GitLab.
+
 ## Verify
 
 `make ps` shows app, db and lgtm as `(healthy)` and worker as running (`migrate` has exited with code 0), http://127.0.0.1:8000/healthz returns
