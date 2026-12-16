@@ -8,6 +8,9 @@ A scoring session calls ``get_profile`` and ``get_experience_bank`` once, then
 ``list_unscored_postings``, and ``get_posting`` and ``submit_score`` for each one. There is
 no tool that deletes, changes a profile or runs SQL.
 
+The ``score-jobs`` prompt starts such a session (JOB-44). How to run it is in ``SESSION``,
+which comes with the list, so a command kept in an agent's own settings can stay one line.
+
 One agent at a time: each sends its name in the ``X-JobOps-Agent`` header, and only the one
 named by ``JOBOPS_AGENT`` may call tools. This is a switch, not a login: the header is not
 proof of who is asking.
@@ -32,7 +35,7 @@ from sqlalchemy.orm import Session
 from starlette.applications import Starlette
 
 from jobops import __version__
-from jobops.db.models import Posting
+from jobops.db.models import AgentScore, Posting
 from jobops.llm import Author, LLMBackend, ResultRejected, UnknownTask, make_backend
 from jobops.scoring.agent import (
     INSTRUCTIONS,
@@ -69,12 +72,28 @@ SAVES = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
 
+SESSION = """\
+Work through the postings in this order, one at a time: get_posting, rate it, submit_score,
+then the next. Submit each score before reading the next posting, so nothing is lost if the
+session stops. Read and judge every description yourself; do not score with a script or from
+the title. Judge each job on its own, not against the others.
+
+If submit_score reports a problem, fix it and send it again once. If it still fails, or a
+posting is no longer open, go on with the next. If JobOps says it is switched off or to
+another agent, stop and tell the user.
+
+At the end, show the user the scores from high to low with title, company, total and main
+reason, and say which postings failed.
+"""
+
 type ProfileId = Annotated[str, Field(description="Profile id, such as 'example'")]
 type PostingId = Annotated[int, Field(ge=1, description="posting_id from list_unscored_postings")]
 
 
-def create_server(engine: Engine, active_agent: str) -> MCPServer:
-    """The server and its five tools, for one agent (``"off"``: for none)."""
+def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> MCPServer:
+    """The server and its five tools, for one agent (``"off"``: for none).
+
+    ``score_limit`` is how many postings are listed when the agent names no number."""
     server = MCPServer(
         "jobops",
         version=__version__,
@@ -108,17 +127,23 @@ def create_server(engine: Engine, active_agent: str) -> MCPServer:
     @server.tool(annotations=READ_ONLY)
     def list_unscored_postings(  # pyright: ignore[reportUnusedFunction]
         profile: ProfileId,
-        limit: Annotated[int, Field(ge=1, le=100, description="How many to list")] = 30,
+        limit: Annotated[
+            int | None,
+            Field(ge=1, le=100, description="Only if the user named a number"),
+        ] = None,
     ) -> dict[str, Any]:
-        """How to score, and the open postings that need a score, most promising first."""
+        """How to run a scoring session, and the open postings that need a score, most
+        promising first."""
         try:
-            keys = [int(key) for key in backend(profile).pending(ScoreJob.kind, limit)]
+            keys = [
+                int(key) for key in backend(profile).pending(ScoreJob.kind, limit or score_limit)
+            ]
         except UnknownTask as exc:
             raise ToolError(str(exc)) from exc
         with Session(engine) as s:
             found = {p.id: p for p in s.scalars(select(Posting).where(Posting.id.in_(keys)))}
         return {
-            "instructions": INSTRUCTIONS,
+            "instructions": f"{SESSION}\n{INSTRUCTIONS}",
             "postings": [
                 {
                     "posting_id": key,
@@ -157,7 +182,25 @@ def create_server(engine: Engine, active_agent: str) -> MCPServer:
             )
         except (UnknownTask, ResultRejected) as exc:
             raise ToolError(str(exc)) from exc
-        return f"saved the score for posting {posting_id}"
+        with Session(engine) as s:
+            total = s.scalar(
+                select(AgentScore.total).where(
+                    AgentScore.posting_id == posting_id,
+                    AgentScore.profile_id == find_profile(s, profile).id,
+                )
+            )
+        return f"saved the score for posting {posting_id}: total {total} of 100"
+
+    @server.prompt(name="score-jobs", title="Score jobs")
+    def score_jobs(profile: str, limit: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
+        """Score the most promising postings that have no agent score yet."""
+        many = f" and limit {limit.strip()}" if limit.strip() else ""
+        return (
+            f"Score job postings with the jobops tools. Call get_profile and "
+            f"get_experience_bank for profile {profile.strip()!r}, then "
+            f"list_unscored_postings for the same profile{many}, and follow the "
+            "instructions it returns until every listed posting is scored."
+        )
 
     return server
 
