@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 
 import httpx2 as httpx
 from opentelemetry import trace
-from sqlalchemy import Engine, select
+from sqlalchemy import Connection, Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import RawFetch, Run
@@ -34,14 +34,44 @@ from jobops.sources.http import redact_url
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
 
+#: Namespace of the advisory locks that show a run is alive ("JOB" in ASCII).
+RUN_LOCK = 0x4A4F42
 
-def start_run(engine: Engine, trigger: str = "scheduled") -> int:
-    """Insert a ``run`` row with status running and return its id."""
+
+def start_run(engine: Engine, trigger: str = "scheduled", alive: Connection | None = None) -> int:
+    """Insert a ``run`` row with status running and return its id.
+
+    ``alive`` then holds a lock for the run until it is closed. Postgres also releases it
+    when the process dies, which is how ``fail_interrupted_runs`` tells the two apart. The
+    lock is taken before the row is committed, so nobody sees the run without it."""
     with Session(engine) as s:
         run = Run(trigger=trigger)
         s.add(run)
+        s.flush()
+        if alive is not None:
+            alive.execute(select(func.pg_advisory_lock(RUN_LOCK, run.id)))
+            alive.commit()
         s.commit()
         return run.id
+
+
+def fail_interrupted_runs(engine: Engine) -> list[int]:
+    """Mark runs failed that say running but whose process is gone. Returns their ids."""
+    failed: list[int] = []
+    with Session(engine) as s:
+        for run_id in s.scalars(select(Run.id).where(Run.status == "running")).all():
+            if not s.scalar(select(func.pg_try_advisory_xact_lock(RUN_LOCK, run_id))):
+                continue  # still going
+            ended = s.scalar(
+                update(Run)
+                .where(Run.id == run_id, Run.status == "running")  # it may just have finished
+                .values(status="failed", finished_at=datetime.now(UTC))
+                .returning(Run.id)
+            )
+            if ended is not None:
+                failed.append(ended)
+        s.commit()
+    return failed
 
 
 def finish_run(engine: Engine, run_id: int, report: RunReport, status: str | None = None) -> None:
@@ -115,7 +145,21 @@ async def run_pipeline(
         (a, a.targets(engine)) for a in adapters
     ]
 
-    run_id = start_run(engine, trigger)
+    with engine.connect() as alive:
+        alive.detach()  # from the pool, so closing it releases the run's lock
+        run_id = start_run(engine, trigger, alive)
+        report = await _run(engine, run_id, names, work, trigger, client)
+    return run_id, report
+
+
+async def _run(
+    engine: Engine,
+    run_id: int,
+    names: Sequence[str],
+    work: Sequence[tuple[SourceAdapter, Sequence[CompanyTarget]]],
+    trigger: str,
+    client: PoliteClient | None,
+) -> RunReport:
     http = client or PoliteClient()
     http.on_response = RawFetchRecorder(engine, run_id)
     # One trace per run: the source spans from collect_all are children of this span.
@@ -142,7 +186,7 @@ async def run_pipeline(
             ),
             extra={"run_id": run_id},
         )
-    return run_id, report
+    return report
 
 
 def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:

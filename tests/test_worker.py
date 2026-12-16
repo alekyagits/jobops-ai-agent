@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
@@ -12,6 +13,7 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from procrastinate import PsycopgConnector
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import Engine, delete, text
 from sqlalchemy.orm import Session
@@ -20,7 +22,7 @@ import jobops.ingest
 import jobops.sources.base
 from jobops import worker
 from jobops.db.models import Company, Run
-from jobops.ingest import run_pipeline
+from jobops.ingest import fail_interrupted_runs, run_pipeline, start_run
 from jobops.settings import get_settings
 from jobops.sources import PoliteClient
 from jobops.watchlist import Entry, sync
@@ -107,6 +109,7 @@ def clean(engine: Engine) -> Iterator[Engine]:
         with Session(engine) as s:
             s.execute(delete(Run))
             s.execute(text("DELETE FROM procrastinate_jobs"))
+            s.execute(text("DELETE FROM procrastinate_workers"))
             s.commit()
 
     wipe()
@@ -114,9 +117,9 @@ def clean(engine: Engine) -> Iterator[Engine]:
     wipe()
 
 
-def add_run(engine: Engine, trigger: str, started: datetime) -> None:
+def add_run(engine: Engine, trigger: str, started: datetime, status: str = "succeeded") -> None:
     with Session(engine) as s:
-        s.add(Run(trigger=trigger, started_at=started, status="succeeded"))
+        s.add(Run(trigger=trigger, started_at=started, status=status))
         s.commit()
 
 
@@ -158,6 +161,112 @@ def test_queued_ingest_job_blocks_catch_up(clean: Engine) -> None:
         )
         s.commit()
     assert worker.needs_catch_up(clean, at(8, 18)) is False
+
+
+# --- interrupted runs (JOB-65) ----------------------------------------------------
+
+
+def run_status(engine: Engine, run_id: int) -> tuple[str, bool]:
+    with Session(engine) as s:
+        run = s.get_one(Run, run_id)
+        return run.status, run.finished_at is not None
+
+
+def test_only_runs_whose_process_is_gone_are_failed(clean: Engine) -> None:
+    with clean.connect() as alive:
+        alive.detach()
+        live = start_run(clean, "manual", alive)
+        dead = start_run(clean, "catch_up")
+        assert fail_interrupted_runs(clean) == [dead]
+        assert run_status(clean, dead) == ("failed", True)
+        assert run_status(clean, live) == ("running", False)
+        pid = alive.scalar(text("SELECT pg_backend_pid()"))
+        with clean.connect() as other:  # what Postgres does when the process dies
+            other.execute(text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid})
+        assert fail_interrupted_runs(clean) == [live]
+        alive.invalidate()
+    assert fail_interrupted_runs(clean) == []
+
+
+async def test_a_run_is_alive_from_start_to_finish(clean: Engine) -> None:
+    with Session(clean) as s:
+        s.execute(delete(Company))
+        s.commit()
+    sync(clean, [Entry(name="Acme", board_slug="acme", ats="greenhouse")])
+    during: list[list[int]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        during.append(fail_interrupted_runs(clean))
+        return httpx.Response(200, json={"jobs": []})
+
+    client = PoliteClient(
+        user_agent="jobops-test",
+        rate_overrides={"greenhouse": 1000},
+        transport=httpx.MockTransport(handler),
+    )
+    run_id, _ = await run_pipeline(clean, ["greenhouse"], "manual", client)
+    assert during == [[]]
+    assert run_status(clean, run_id) == ("succeeded", True)
+    with Session(clean) as s:
+        held = s.scalar(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = :id"),
+            {"id": run_id},
+        )
+    assert held == 0
+
+
+def test_a_failed_run_is_caught_up_but_not_forever(clean: Engine) -> None:
+    for attempt in range(worker.MAX_RUNS_PER_SLOT):
+        assert worker.needs_catch_up(clean, at(8, 18)) is True, attempt
+        add_run(clean, "catch_up", at(8, 14, attempt), status="failed")
+    assert worker.needs_catch_up(clean, at(8, 18)) is False
+    assert worker.needs_catch_up(clean, at(8, 20)) is True  # the next slot starts afresh
+
+
+def test_a_run_in_progress_covers_the_slot(clean: Engine) -> None:
+    add_run(clean, "scheduled", at(8, 13), status="running")
+    assert worker.needs_catch_up(clean, at(8, 18)) is False
+
+
+def test_a_run_that_failed_minutes_after_its_slot_is_caught_up(clean: Engine) -> None:
+    add_run(clean, "scheduled", at(8, 13), status="failed")  # Procrastinate will not repeat it
+    assert worker.needs_catch_up(clean, at(8, 13, 5)) is True
+
+
+def test_a_restart_after_a_kill_recovers_and_catches_up(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "engine", lambda: clean)
+    run_id = start_run(clean, "catch_up")
+    with Session(clean) as s:
+        s.get_one(Run, run_id).started_at = at(8, 14)
+        for seconds in (120, 0):  # a killed worker and one that is alive
+            s.execute(
+                text(
+                    "WITH w AS (INSERT INTO procrastinate_workers (last_heartbeat) "
+                    "VALUES (now() - make_interval(secs => :age)) RETURNING id) "
+                    "INSERT INTO procrastinate_jobs (queue_name, task_name, args, status, "
+                    "worker_id) SELECT 'default', 'ingest.catch_up', '{}', 'doing', id FROM w"
+                ),
+                {"age": seconds},
+            )
+        s.commit()
+    url = clean.url.set(drivername="postgresql").render_as_string(hide_password=False)
+
+    async def start() -> bool:
+        with worker.app.replace_connector(PsycopgConnector(conninfo=url)):
+            async with worker.app.open_async():
+                await worker.recover()
+                return await worker.maybe_catch_up(at(8, 18))
+
+    # psycopg's async mode does not work with the default event loop on Windows.
+    assert asyncio.run(start(), loop_factory=asyncio.SelectorEventLoop) is True
+    assert run_status(clean, run_id) == ("failed", True)
+    with Session(clean) as s:
+        jobs = s.scalars(text("SELECT status::text FROM procrastinate_jobs ORDER BY id")).all()
+    assert jobs == ["failed", "doing", "todo"]
 
 
 async def test_exactly_one_catch_up_is_queued(

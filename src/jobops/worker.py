@@ -7,10 +7,15 @@ concurrently and fail independently inside it, and one run row holds the counts 
 source.
 
 Catch-up (R1.2): when the worker starts, it looks for the most recent slot. If no run
-started at or after it, and no ingest job is already queued or running, it queues
+since then is going or got anything done, and no ingest job is already queued, it queues
 exactly one ``ingest.catch_up``. Several missed slots still give one catch-up. A slot
 missed by less than Procrastinate's own 10-minute grace window is left to Procrastinate,
 which defers it itself, so the two never double up.
+
+A worker that is killed cannot record how its run ended. So before catching up, a starting
+worker marks such runs failed (JOB-65). A failed run is caught up, but a slot gets at most
+``MAX_RUNS_PER_SLOT`` runs, so one that keeps killing the worker does not hit the job
+boards over and over.
 
 Start it with ``python -m jobops.worker`` (compose runs it as the ``worker`` service).
 """
@@ -24,13 +29,14 @@ from functools import cache
 from zoneinfo import ZoneInfo
 
 from procrastinate import App, PsycopgConnector
+from procrastinate.jobs import Status
 from procrastinate.periodic import MAX_DELAY
-from sqlalchemy import Engine, func, select, text
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from jobops.db import make_engine
 from jobops.db.models import Run
-from jobops.ingest import run_pipeline
+from jobops.ingest import fail_interrupted_runs, run_pipeline
 from jobops.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -42,6 +48,7 @@ CRON = "0 8,13,19 * * *"
 #: is still waiting, so runs never pile up.
 QUEUEING_LOCK = "ingest"
 TASK_NAMES = ("ingest.scheduled", "ingest.catch_up")
+MAX_RUNS_PER_SLOT = 3
 #: Daily, well away from the ingest slots. A missed day needs no catch-up: the next
 #: cleanup deletes everything past retention anyway.
 RETENTION_CRON = "0 3 * * *"
@@ -97,22 +104,39 @@ def last_slot(now: datetime) -> datetime:
 
 
 def needs_catch_up(db: Engine, now: datetime) -> bool:
-    """True when the last slot was missed and nothing has covered it yet."""
+    """True when the last slot was missed or its runs failed, and nothing is queued."""
     slot = last_slot(now)
-    if (now - slot).total_seconds() <= MAX_DELAY:
-        return False  # within Procrastinate's grace window: it defers the slot itself
     with Session(db) as s:
-        latest = s.scalar(select(func.max(Run.started_at)).where(Run.trigger != "manual"))
-        if latest is not None and latest >= slot:
+        runs = s.scalars(
+            select(Run.status).where(Run.trigger != "manual", Run.started_at >= slot)
+        ).all()
+        if not runs and (now - slot).total_seconds() <= MAX_DELAY:
+            return False  # within Procrastinate's grace window: it defers the slot itself
+        if any(status != "failed" for status in runs):
+            return False
+        if len(runs) >= MAX_RUNS_PER_SLOT:
+            log.warning("%d runs failed since %s: not catching up", len(runs), slot.isoformat())
             return False
         pending = s.scalar(
             text(
                 "SELECT count(*) FROM procrastinate_jobs "
-                "WHERE task_name = ANY(:names) AND status IN ('todo', 'doing')"
+                "WHERE task_name = ANY(:names) AND status = 'todo'"
             ),
             {"names": list(TASK_NAMES)},
         )
     return not pending
+
+
+async def recover() -> None:
+    """Close what a killed worker left open: its run and its queue jobs."""
+    for run_id in await asyncio.to_thread(fail_interrupted_runs, engine()):
+        log.warning("run %d was interrupted: marked failed", run_id, extra={"run_id": run_id})
+    # Jobs of workers without a heartbeat for 30 s. After a quicker restart they stay until
+    # the next start, which is harmless: catch-up looks at runs, not at these.
+    for job in await app.job_manager.get_stalled_jobs():
+        if job.id is not None:
+            await app.job_manager.finish_job_by_id_async(job.id, Status.FAILED, delete_job=False)
+            log.warning("queue job %d (%s) was interrupted: marked failed", job.id, job.task_name)
 
 
 async def maybe_catch_up(now: datetime | None = None) -> bool:
@@ -136,6 +160,7 @@ async def maybe_catch_up(now: datetime | None = None) -> bool:
 
 async def main_async() -> None:
     async with app.open_async():
+        await recover()
         await maybe_catch_up()
         await app.run_worker_async(install_signal_handlers=True)
 
