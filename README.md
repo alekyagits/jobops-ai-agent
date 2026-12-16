@@ -237,7 +237,7 @@ make agent NAME=my-agent    # stored in .env as JOBOPS_AGENT; restarts the app
 make agent NAME=off         # no agent (the default)
 ```
 
-It has five tools:
+It has six tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -246,6 +246,7 @@ It has five tools:
 | `list_unscored_postings` | how to score, and the best postings without a current score |
 | `get_posting` | one posting with its description |
 | `submit_score` | checks and saves a score |
+| `submit_tailored_output` | checks and saves resume content for one posting |
 
 To score, use the server's `score-jobs` prompt with your profile, or ask your agent to
 "score my jobs with jobops". A session takes the best 30 unscored postings; name another
@@ -255,6 +256,20 @@ stops halfway loses nothing, and the next one goes on from there.
 Your agent sends what it reads to its model provider. Failed tool calls count in the
 metric `jobops.mcp.tool_errors`, and the gauge `jobops.score.backlog` shows how many open
 postings wait for a score, per profile (counted every 5 minutes).
+
+### Tailored resumes
+
+An agent may pick and reword entries of your experience bank for one job, but every line has
+to name the entries it came from. JobOps rejects the whole result, and saves nothing, when:
+
+- a line names no entry, or one that is not in your bank;
+- a bullet uses work from another role or project;
+- a number is not in the entries the line names;
+- a skill is not one its entries name.
+
+Employers and dates are not written by the model. The check cannot tell whether a reworded
+line still means the same, so read a resume before you send it. Making the PDF is still to
+come.
 
 ## Job list
 
