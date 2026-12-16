@@ -9,6 +9,33 @@
 {% with link = web_link(job.apply_url) %}{% if link %}<p><a class="open" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open the original posting</a></p>{% endif %}{% endwith %}
 {% include "_decision.html" %}
 
+<section class="tailored" aria-labelledby="resume-heading">
+  <h2 id="resume-heading">Tailored resume</h2>
+  {% if tailored %}
+  {% if tailored.resume %}
+  <p><a class="open" href="{{ pdf_url }}" target="_blank" rel="noopener">Open the PDF</a></p>
+  {% else %}
+  <p class="notice">Your experience bank changed and this resume no longer matches it, so there is no PDF. Run /tailor {{ job.posting_id }} again.</p>
+  {% endif %}
+  <p class="meta">Written by {{ tailored.model }} {{ days_ago(tailored.created_at, now) }}. Read every line before you send it: JobOps checks where a line comes from, not whether it still means the same.</p>
+  {% if tailored.missing %}<p class="notice">Not in your profile yet, so not on the PDF: {{ tailored.missing | join(", ") }}.</p>{% endif %}
+  <h3>Notes for you</h3>
+  <ul>{% for note in tailored.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+  <details>
+    <summary>Compare each line with your experience bank</summary>
+    <ul class="traced">
+      {% for line in tailored.lines %}
+      <li>{{ line.text }}{% for source in line.sources %}<span class="meta">Bank: {{ source }}</span>{% endfor %}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% elif job.closed %}
+  <p class="meta">None. This posting is closed.</p>
+  {% else %}
+  <p class="meta">None yet. To make one, type <code>/tailor {{ job.posting_id }}</code> in your agent.</p>
+  {% endif %}
+</section>
+
 <section class="total" aria-label="Score">
   <p><strong>{{ "%.1f" | format(job.score) }}</strong> of 100 <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span></p>
   {% if job.by_agent %}

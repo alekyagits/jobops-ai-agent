@@ -114,7 +114,7 @@ def test_a_traced_result_is_stored_with_its_ids(db: Engine) -> None:
             "s-kubernetes",
             "s-python",
         ]
-        assert (row.pdf_path, row.agent, row.model) == (None, "test-agent", "test-model")
+        assert (row.agent, row.model) == ("test-agent", "test-model")
         assert row.created_at == NOW
 
 
@@ -198,16 +198,12 @@ def test_line_breaks_cannot_hide_a_second_line(db: Engine) -> None:
     assert content["sections"][0]["bullets"][0]["text"] == "Cut CI time. Also faster."
 
 
-def test_a_new_version_replaces_the_old_one_and_its_pdf(db: Engine) -> None:
+def test_a_new_version_replaces_the_old_one(db: Engine) -> None:
     submit(db, GOOD)
-    with Session(db) as s:
-        s.execute(update(TailoredOutput).values(pdf_path="old.pdf"))
-        s.commit()
     submit(db, {**GOOD, "summary": []})
     assert saved(db) == 1
     with Session(db) as s:
-        row = s.scalars(select(TailoredOutput)).one()
-        assert (row.content["summary"], row.pdf_path) == ([], None)
+        assert s.scalars(select(TailoredOutput.content)).one()["summary"] == []
 
 
 def test_a_rejected_version_keeps_the_old_one(db: Engine) -> None:

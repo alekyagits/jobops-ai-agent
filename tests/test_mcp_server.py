@@ -22,7 +22,7 @@ from mcp import Client
 from mcp.client.client import ConnectMode
 from mcp.client.streamable_http import streamable_http_client
 from mcp_types import CallToolResult, TextContent
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops import mcp_server
@@ -204,7 +204,10 @@ async def test_the_score_jobs_prompt_starts_a_session(url: str, mode: ConnectMod
         return message.content.text
 
     async with connect(url, mode=mode) as client:
-        assert [p.name for p in (await client.list_prompts()).prompts] == ["score-jobs"]
+        assert [p.name for p in (await client.list_prompts()).prompts] == [
+            "score-jobs",
+            "tailor",
+        ]
         default = await ask(client, profile="example")
         assert "'example'" in default and "limit" not in default
         assert "limit 5" in await ask(client, profile="example", limit="5")
@@ -212,6 +215,7 @@ async def test_the_score_jobs_prompt_starts_a_session(url: str, mode: ConnectMod
         assert {w for w in names if w in default} == names - {
             "get_posting",
             "submit_score",
+            "get_tailoring_task",
             "submit_tailored_output",
         }
 
@@ -430,4 +434,50 @@ async def test_a_tailored_resume_is_saved_only_when_it_traces(
         assert (saved, errors) == (0, ["submit_tailored_output"])
     else:
         assert "3 lines from 3 bank entries" in text(answer)
+        assert "PDF (1 page): http://127.0.0.1:8000/jobs/" in text(answer)
+        assert "no email" not in text(answer)
         assert (saved, errors) == (1, [])
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_the_tailor_prompt_leads_to_the_task(url: str, mode: ConnectMode) -> None:
+    async with connect(url, mode=mode) as client:
+        arguments = {"profile": "example", "job": "http://127.0.0.1:8000/jobs/7?profile=example"}
+        [message] = (await client.get_prompt("tailor", arguments)).messages
+        assert "get_tailoring_task" in str(message.content) and "/jobs/7" in str(message.content)
+
+        work = await call(client, "list_unscored_postings", profile="example", limit=1)
+        key = work["postings"][0]["posting_id"]
+        task = await call(client, "get_tailoring_task", profile="example", posting_id=key)
+        assert "submit_tailored_output" in task["instructions"]
+        assert "do not add facts" in task["instructions"]
+        assert task["posting"]["title"] == "Site Reliability Engineer"
+        assert "b-homelab-k8s" in {e["id"] for e in task["experience_bank"]}
+        for private in ("Asha", "asha@example.com", "00000", "Example University", "Acme"):
+            assert private not in json.dumps(task)
+
+        missing = await client.call_tool(
+            "get_tailoring_task", {"profile": "example", "posting_id": 999999}
+        )
+        assert missing.is_error and "no open posting" in text(missing)
+
+
+async def test_missing_contact_details_are_pointed_out(url: str, db: Engine) -> None:
+    with Session(db) as s:
+        s.execute(update(Profile).values(resume={"email": "asha@example.com"}))
+        s.commit()
+    async with connect(url) as client:
+        work = await call(client, "list_unscored_postings", profile="example", limit=1)
+        answer = await call(
+            client,
+            "submit_tailored_output",
+            profile="example",
+            posting_id=work["postings"][0]["posting_id"],
+            result=RESUME,
+            agent="test-agent",
+            model="test-model",
+        )
+    with Session(db) as s:
+        s.execute(delete(TailoredOutput))
+        s.commit()
+    assert "has no phone, education" in answer

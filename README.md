@@ -250,7 +250,7 @@ make agent NAME=my-agent    # stored in .env as JOBOPS_AGENT; restarts the app
 make agent NAME=off         # no agent (the default)
 ```
 
-It has six tools:
+It has seven tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -259,6 +259,7 @@ It has six tools:
 | `list_unscored_postings` | how to score, and the best postings without a current score |
 | `get_posting` | one posting with its description |
 | `submit_score` | checks and saves a score |
+| `get_tailoring_task` | how to tailor, with one posting and the experience bank |
 | `submit_tailored_output` | checks and saves resume content for one posting |
 
 To score, use the server's `score-jobs` prompt with your profile, or ask your agent to
@@ -272,6 +273,12 @@ postings wait for a score, per profile (counted every 5 minutes).
 
 ### Tailored resumes
 
+Use the server's `tailor` prompt with your profile and a job, or ask your agent to "tailor my
+resume for job 123 with jobops". The number is in the address of the job's card
+(`/jobs/123`), which then links to the PDF. The card also has the agent's notes (what it
+stressed, and what the job asks for that your bank does not show) and each line beside the
+bank text it came from. Tailoring again replaces the earlier version.
+
 An agent may pick and reword entries of your experience bank for one job, but every line has
 to name the entries it came from. JobOps rejects the whole result, and saves nothing, when:
 
@@ -281,8 +288,11 @@ to name the entries it came from. JobOps rejects the whole result, and saves not
 - a skill is not one its entries name.
 
 Employers and dates are not written by the model. The check cannot tell whether a reworded
-line still means the same, so read a resume before you send it. Turning a tailored
-result into a PDF is still to come.
+line still means the same, so read a resume before you send it. Your
+name, contact details and education come from your profile file.
+
+The PDF is made when you open it and is not stored. The check runs again each time, so when
+your bank no longer supports a line, there is no PDF until you tailor again.
 
 ## Job list
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from importlib.resources import files
@@ -152,6 +153,11 @@ def render(resume: Resume) -> bytes:
     if not isinstance(pdf, bytes):
         raise RuntimeError("Typst returned no PDF")
     return pdf
+
+
+def page_count(pdf: bytes) -> int:
+    """Pages of a PDF made by ``render``, which writes page objects uncompressed."""
+    return len(re.findall(rb"/Type\s*/Page\b", pdf))
 
 
 def full_resume(profile: ProfileFile) -> Resume:
