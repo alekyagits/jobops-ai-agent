@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import ExperienceEntry, Posting, Prescore, Profile
+from jobops.scoring.listed import is_listed
 from jobops.scoring.rules import (
     DIMENSIONS,
     RULES_VERSION,
@@ -219,8 +220,8 @@ class Ranked:
     details: dict[str, Any]
 
 
-def top(engine: Engine, profile: str, n: int = 20) -> list[Ranked]:
-    """A profile's best open postings by pre-score, highest first."""
+def top(engine: Engine, profile: str, n: int = 20, now: datetime | None = None) -> list[Ranked]:
+    """A profile's best recent open postings by pre-score, highest first."""
     with Session(engine) as s:
         prof_id = s.scalar(select(Profile.id).where(Profile.slug == profile))
         if prof_id is None:
@@ -228,7 +229,7 @@ def top(engine: Engine, profile: str, n: int = 20) -> list[Ranked]:
         rows = s.execute(
             select(Prescore, Posting)
             .join(Posting, Posting.id == Prescore.posting_id)
-            .where(Prescore.profile_id == prof_id, Posting.status != "closed")
+            .where(Prescore.profile_id == prof_id, is_listed(now or datetime.now(UTC)))
             .order_by(Prescore.total.desc(), Posting.posted_at.desc().nulls_last(), Posting.id)
             .limit(n)
         ).all()

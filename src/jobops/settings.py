@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: How many postings a scoring session takes when the user names no number (JOB-44).
     jobops_score_limit: int = Field(default=30, ge=1, le=100)
+    #: Open postings older than this are kept, but not listed or scored by an agent (JOB-67).
+    jobops_max_posting_age_days: int = Field(default=60, ge=1, le=3650)
     #: Only postings with a location in this list are stored (JOB-60). Labels as the
     #: location parser writes them. Env example:
     #: JOBOPS_TARGET_LOCATIONS=["Bengaluru, India", "Hyderabad, India", "Remote, India"]

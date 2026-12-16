@@ -86,7 +86,7 @@ def test_nothing_to_score_without_profiles(clean: Engine) -> None:
 
 def test_every_open_posting_is_scored_and_ranked(scored: Engine) -> None:
     assert count(scored) == 3
-    ranked = top(scored, "example")
+    ranked = top(scored, "example", now=NOW)
     assert [r.title for r in ranked] == [
         "Site Reliability Engineer",
         "Principal Software Engineer",
@@ -113,7 +113,7 @@ def test_only_new_or_changed_postings_are_rescored(scored: Engine) -> None:
         s.commit()
     report = score_stale(scored, now=NOW + timedelta(hours=2))
     assert (report.scored, report.unchanged) == (2, 2)
-    assert top(scored, "example", 2)[1].title in {"SDET", "QA Engineer"}
+    assert top(scored, "example", 2, now=NOW)[1].title in {"SDET", "QA Engineer"}
 
 
 def test_day_old_scores_are_refreshed_for_freshness(scored: Engine) -> None:
@@ -148,7 +148,7 @@ def test_a_profile_change_rescores(scored: Engine, tmp_path: Path) -> None:
     )
     sync_profiles(scored, [edited])
     assert score_stale(scored, now=NOW).scored == 3
-    assert top(scored, "example")[0].points["role_fit"] == 25.0
+    assert top(scored, "example", now=NOW)[0].points["role_fit"] == 25.0
 
 
 def test_bank_skills_come_from_skill_entries_and_bullets() -> None:
@@ -212,3 +212,8 @@ def test_cli(
             main(["top", "--profile", "nobody"])
     finally:
         get_settings.cache_clear()
+
+
+def test_top_leaves_out_old_postings(scored: Engine) -> None:
+    assert len(top(scored, "example", now=NOW + timedelta(days=59))) == 3
+    assert top(scored, "example", now=NOW + timedelta(days=60)) == []

@@ -1,5 +1,5 @@
 {% if result.jobs %}
-<p class="count">{{ result.matching }} of {{ result.open_total }} open jobs, best score first</p>
+<p class="count">{{ result.matching }} of {{ result.open_total }} open jobs from the last {{ result.max_age_days }} days, best score first</p>
 <ol class="jobs" start="{{ first_rank }}">
   {% for job in result.jobs %}
   {% set link = web_link(job.apply_url) %}
@@ -31,5 +31,5 @@
 {% elif result.open_total %}
 <p class="empty">None of the {{ result.open_total }} open jobs match these filters. Set one of them back to any, or clear them all.</p>
 {% else %}
-<p class="empty">No scored jobs yet. They appear after the next ingestion run, or run <code>make prescore</code>.</p>
+<p class="empty">No scored jobs from the last {{ result.max_age_days }} days yet. They appear after the next ingestion run, or run <code>make prescore</code>.</p>
 {% endif %}

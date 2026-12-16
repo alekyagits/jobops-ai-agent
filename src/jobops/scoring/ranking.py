@@ -1,4 +1,4 @@
-"""A profile's open postings, best first (R6.1, JOB-45).
+"""A profile's recent open postings, best first (R6.1, JOB-45, JOB-67).
 
 The final score is the agent score when there is one, else the pre-score; both are 0-100
 with the same weights. Filters hide postings, they never change a score.
@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, Engine, func, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import AgentScore, Posting, Prescore, Profile
+from jobops.scoring.listed import is_listed, max_age_days, posted
 from jobops.scoring.rules import is_role
 
 #: A profile's place "India" means remote work within India, which postings write two ways.
@@ -61,7 +62,8 @@ class JobPage:
     page: int  # from 1; the last page when a later one was asked for
     pages: int
     matching: int
-    open_total: int  # open postings for the profile, before filters
+    open_total: int  # recent open postings for the profile, before filters
+    max_age_days: int  # older postings are left out
 
 
 def list_profiles(engine: Engine) -> list[ProfileChoice]:
@@ -84,12 +86,8 @@ def ranked_jobs(
 ) -> JobPage:
     """One page of a profile's open postings, highest final score first."""
     score = func.coalesce(AgentScore.total, Prescore.total)
-    posted = func.coalesce(Posting.posted_at, Posting.first_seen_at)
-    is_open: list[ColumnElement[bool]] = [
-        Prescore.profile_id == profile_id,
-        Posting.status != "closed",
-    ]
-    where = list(is_open)
+    listed: list[ColumnElement[bool]] = [Prescore.profile_id == profile_id, is_listed(now)]
+    where = list(listed)
     if wanted.city is not None:
         labels = INDIA_LABELS if wanted.city == ANYWHERE_IN_INDIA else (f"{wanted.city}, India",)
         where.append(Posting.locations.overlap(list(labels)))
@@ -98,14 +96,14 @@ def ranked_jobs(
     if wanted.min_score is not None:
         where.append(score >= wanted.min_score)
     if wanted.max_age_days is not None:
-        where.append(posted >= now - timedelta(days=wanted.max_age_days))
+        where.append(posted() >= now - timedelta(days=wanted.max_age_days))
 
     with Session(engine) as s:
         open_total = s.scalar(
             select(func.count())
             .select_from(Prescore)
             .join(Posting, Posting.id == Prescore.posting_id)
-            .where(*is_open)
+            .where(*listed)
         )
         rows: list[Any] = list(
             s.execute(
@@ -118,7 +116,7 @@ def ranked_jobs(
                     Posting.experience_min,
                     Posting.experience_max,
                     Posting.apply_url,
-                    posted.label("posted"),
+                    posted().label("posted"),
                     score.label("score"),
                     AgentScore.id.is_not(None).label("by_agent"),
                 )
@@ -129,7 +127,7 @@ def ranked_jobs(
                     & (AgentScore.profile_id == Prescore.profile_id),
                 )
                 .where(*where)
-                .order_by(score.desc(), posted.desc(), Posting.id)
+                .order_by(score.desc(), posted().desc(), Posting.id)
             )
         )
     # Roles are matched in Python, with the same title rules as the pre-score.
@@ -159,4 +157,5 @@ def ranked_jobs(
         pages=pages,
         matching=len(rows),
         open_total=open_total or 0,
+        max_age_days=max_age_days(),
     )

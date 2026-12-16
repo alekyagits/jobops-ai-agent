@@ -11,6 +11,7 @@ import logging
 import sys
 import time
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 
 from opentelemetry import metrics
 from opentelemetry.metrics import CallbackOptions, Observation
@@ -25,15 +26,18 @@ log = logging.getLogger(__name__)
 MAX_AGE_S = 300.0
 
 
-def count_backlog(engine: Engine) -> dict[str, int]:
-    """Open postings without a current agent score, by profile."""
+def count_backlog(engine: Engine, now: datetime | None = None) -> dict[str, int]:
+    """Recent open postings without a current agent score, by profile."""
+    at = now or datetime.now(UTC)
     with Session(engine) as s:
         slugs = s.scalars(select(Profile.slug).order_by(Profile.slug)).all()
-    return {slug: len(ScoreJob(engine, slug).pending(sys.maxsize)) for slug in slugs}
+    return {slug: len(ScoreJob(engine, slug, lambda: at).pending(sys.maxsize)) for slug in slugs}
 
 
 def backlog_callback(
-    engine: Engine, clock: Callable[[], float] = time.monotonic
+    engine: Engine,
+    clock: Callable[[], float] = time.monotonic,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Callable[[CallbackOptions], Iterable[Observation]]:
     counts: dict[str, int] = {}
     counted_at: float | None = None
@@ -43,7 +47,7 @@ def backlog_callback(
         if counted_at is None or clock() - counted_at >= MAX_AGE_S:
             counted_at = clock()
             try:
-                counts = count_backlog(engine)
+                counts = count_backlog(engine, now())
             except (SQLAlchemyError, LookupError) as exc:  # database down, profile removed
                 counts = {}  # no value is better than an old one
                 log.warning("scoring backlog not counted: %s", type(exc).__name__)
@@ -57,5 +61,5 @@ def report_backlog(engine: Engine) -> None:
         "jobops.score.backlog",
         callbacks=[backlog_callback(engine)],
         unit="{posting}",
-        description="Open postings without a current agent score, by profile",
+        description="Recent open postings without a current agent score, by profile",
     )
