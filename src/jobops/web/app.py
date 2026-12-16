@@ -10,6 +10,7 @@ from opentelemetry import trace
 from jobops import __version__
 from jobops.db import make_engine
 from jobops.mcp_server import create_server, http_app
+from jobops.settings import get_settings
 from jobops.telemetry import configure_logging, setup_telemetry
 
 log = logging.getLogger(__name__)
@@ -20,7 +21,7 @@ def create_app() -> FastAPI:
     """Build the JobOps web app."""
     configure_logging()
     engine = make_engine()  # connects on first use
-    mcp = create_server(engine)
+    mcp = create_server(engine, get_settings().jobops_agent)
     mcp_app = http_app(mcp)
 
     @asynccontextmanager
