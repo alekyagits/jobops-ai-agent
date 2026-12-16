@@ -6,7 +6,9 @@ experience bank:
 * ``profile``: target roles, experience band, locations with allowed work modes, hard
   filters, weights for the five score dimensions (summing to 100) and a resume path;
 * ``experience_bank``: roles and projects with their bullets, and skills. Every entry has
-  a stable ``id``; tailored resume lines must cite one (R9), so ids never get reused.
+  a stable ``id``; tailored resume lines must cite one (R9), so ids never get reused;
+* ``resume`` (optional): contact details and education. Only resume PDFs use them, and they
+  are never sent to a model.
 
 ``load_profile`` validates a file and reports every problem with its place in the file.
 ``sync_profiles`` writes valid files to ``profile`` and ``experience_entry``: the file is
@@ -33,6 +35,7 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -56,6 +59,14 @@ Id = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Mode = Literal["onsite", "hybrid", "remote"]
 Month = Annotated[str, StringConstraints(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+
+
+def _to_month(value: object) -> object:
+    """YAML reads 2025-01-15 as a date; keep just the month."""
+    return value.strftime("%Y-%m") if isinstance(value, date) else value
+
+
+YearMonth = Annotated[Month, BeforeValidator(_to_month)]
 
 
 class _Strict(BaseModel):
@@ -136,15 +147,9 @@ class Role(_Strict):
     id: Id
     title: Text
     company: Text
-    start: Month
-    end: Month | Literal["present"] | None = None
+    start: YearMonth
+    end: YearMonth | Literal["present"] | None = None
     bullets: list[Bullet] = []
-
-    @field_validator("start", "end", mode="before")
-    @classmethod
-    def _month(cls, value: object) -> object:
-        """YAML reads 2025-01-15 as a date; keep just the month."""
-        return value.strftime("%Y-%m") if isinstance(value, date) else value
 
     @model_validator(mode="after")
     def _ordered(self) -> Role:
@@ -183,8 +188,33 @@ class ExperienceBank(_Strict):
         return self
 
 
+class Education(_Strict):
+    degree: Text
+    school: Text
+    start: YearMonth | None = None
+    end: YearMonth | Literal["present"] | None = None
+    note: Text | None = None  # such as a grade
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Education:
+        if self.start and self.end not in (None, "present") and self.end < self.start:
+            raise ValueError(f"{self.degree} ends ({self.end}) before it starts ({self.start})")
+        return self
+
+
+class ResumeDetails(_Strict):
+    """What a resume needs besides the bank."""
+
+    email: Annotated[str, StringConstraints(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")] | None = None
+    phone: Text | None = None
+    location: Text | None = None
+    links: list[Annotated[str, StringConstraints(pattern=r"^https?://\S+$")]] = []
+    education: list[Education] = []
+
+
 class ProfileFile(_Strict):
     profile: ProfileSpec
+    resume: ResumeDetails = ResumeDetails()
     experience_bank: ExperienceBank
 
 
@@ -296,6 +326,7 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, report: SyncReport) -> No
         "visa_sponsorship_needed": spec.visa_sponsorship_needed,
         "weights": spec.weights.model_dump(),
         "resume_path": spec.resume_path,
+        "resume": pf.resume.model_dump(exclude_none=True),
         "source_file": path.name,
         "content_sha256": digest,
     }
