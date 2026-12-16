@@ -8,6 +8,9 @@ A scoring session calls ``get_profile`` and ``get_experience_bank`` once, then
 ``list_unscored_postings``, and ``get_posting`` and ``submit_score`` for each one. There is
 no tool that deletes, changes a profile or runs SQL.
 
+``submit_tailored_output`` saves resume content for one posting, and only when every line
+traces to the experience bank (``jobops.tailoring``, JOB-51).
+
 The ``score-jobs`` prompt starts such a session (JOB-44). How to run it is in ``SESSION``,
 which comes with the list, so a command kept in an agent's own settings can stay one line.
 
@@ -47,6 +50,7 @@ from jobops.scoring.agent import (
     posting_context,
     profile_context,
 )
+from jobops.tailoring import TailoredResult, TailorJob
 
 log = logging.getLogger(__name__)
 tool_errors = metrics.get_meter(__name__).create_counter(
@@ -60,6 +64,7 @@ TOOLS = frozenset(
         "list_unscored_postings",
         "get_posting",
         "submit_score",
+        "submit_tailored_output",
     }
 )
 AGENT_HEADER = "X-JobOps-Agent"
@@ -91,7 +96,7 @@ type PostingId = Annotated[int, Field(ge=1, description="posting_id from list_un
 
 
 def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> MCPServer:
-    """The server and its five tools, for one agent (``"off"``: for none).
+    """The server and its tools, for one agent (``"off"``: for none).
 
     ``score_limit`` is how many postings are listed when the agent names no number."""
     server = MCPServer(
@@ -104,7 +109,7 @@ def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> M
     )
 
     def backend(profile: str) -> LLMBackend:
-        return make_backend([ScoreJob(engine, profile)])
+        return make_backend([ScoreJob(engine, profile), TailorJob(engine, profile)])
 
     @server.tool(annotations=READ_ONLY)
     def get_profile(profile: ProfileId) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
@@ -190,6 +195,30 @@ def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> M
                 )
             )
         return f"saved the score for posting {posting_id}: total {total} of 100"
+
+    @server.tool(annotations=SAVES)
+    def submit_tailored_output(  # pyright: ignore[reportUnusedFunction]
+        profile: ProfileId,
+        posting_id: PostingId,
+        result: TailoredResult,
+        agent: Annotated[str, Field(description="The tool you run in")],
+        model: Annotated[str, Field(description="Your model id")],
+    ) -> str:
+        """Save resume content tailored to one posting, replacing an earlier one. Only when
+        the user asked to tailor for this job. Every line names the experience-bank entries
+        it comes from. Use only what they state: bullets stay under their own role or
+        project, numbers are copied exactly, and skills are ones the entries name. If one
+        line does not trace to the bank, nothing is saved."""
+        try:
+            backend(profile).accept(
+                TailorJob.kind, str(posting_id), result.model_dump(), Author(agent, model)
+            )
+        except (UnknownTask, ResultRejected) as exc:
+            raise ToolError(str(exc)) from exc
+        return (
+            f"saved the tailored resume for posting {posting_id}: "
+            f"{sum(1 for _ in result.lines())} lines from {len(result.bank_ids())} bank entries"
+        )
 
     @server.prompt(name="score-jobs", title="Score jobs")
     def score_jobs(profile: str, limit: str = "") -> str:  # pyright: ignore[reportUnusedFunction]

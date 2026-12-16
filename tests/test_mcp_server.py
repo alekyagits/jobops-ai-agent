@@ -26,7 +26,7 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
 from jobops import mcp_server
-from jobops.db.models import AgentScore, Posting, Profile
+from jobops.db.models import AgentScore, Posting, Profile, TailoredOutput
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
@@ -209,7 +209,11 @@ async def test_the_score_jobs_prompt_starts_a_session(url: str, mode: ConnectMod
         assert "'example'" in default and "limit" not in default
         assert "limit 5" in await ask(client, profile="example", limit="5")
         names = {t.name for t in (await client.list_tools()).tools}
-        assert {w for w in names if w in default} == names - {"get_posting", "submit_score"}
+        assert {w for w in names if w in default} == names - {
+            "get_posting",
+            "submit_score",
+            "submit_tailored_output",
+        }
 
 
 @pytest.fixture
@@ -237,7 +241,7 @@ async def test_tools_tell_the_agent_what_to_send_and_which_are_safe(url: str) ->
     assert all(field in schema for field in GOOD)
     for name, tool in tools.items():
         assert tool.description and tool.annotations
-        assert tool.annotations.read_only_hint is (name != "submit_score")
+        assert tool.annotations.read_only_hint is (not name.startswith("submit_"))
 
 
 @pytest.mark.parametrize(
@@ -385,3 +389,45 @@ def test_compose_publishes_every_port_on_this_computer_only() -> None:
     ports = [p for s in services.values() for p in s.get("ports", [])]
     assert any(p.endswith(":8000") for p in ports)
     assert all(p.startswith("127.0.0.1:") for p in ports)
+
+
+RESUME: dict[str, Any] = {
+    "summary": [],
+    "sections": [
+        {
+            "entry_id": "proj-homelab",
+            "bullets": [{"text": "Ran a 3-node cluster.", "bank_ids": ["b-homelab-k8s"]}],
+        }
+    ],
+    "skills": [{"text": "Kubernetes", "bank_ids": ["s-kubernetes"]}],
+    "notes": [{"text": "Stress the cluster.", "bank_ids": ["b-homelab-k8s"]}],
+}
+
+
+@pytest.mark.parametrize("bank_id", ["b-homelab-k8s", "b-made-up"])
+async def test_a_tailored_resume_is_saved_only_when_it_traces(
+    url: str, db: Engine, errors: list[str], bank_id: str
+) -> None:
+    result = {**RESUME, "notes": [{"text": "Stress the cluster.", "bank_ids": [bank_id]}]}
+    async with connect(url) as client:
+        work = await call(client, "list_unscored_postings", profile="example", limit=1)
+        answer = await client.call_tool(
+            "submit_tailored_output",
+            {
+                "profile": "example",
+                "posting_id": work["postings"][0]["posting_id"],
+                "result": result,
+                "agent": "test-agent",
+                "model": "test-model",
+            },
+        )
+    with Session(db) as s:
+        saved = s.scalar(select(func.count()).select_from(TailoredOutput))
+        s.execute(delete(TailoredOutput))
+        s.commit()
+    if bank_id == "b-made-up":
+        assert answer.is_error and "not in the experience bank: b-made-up" in text(answer)
+        assert (saved, errors) == (0, ["submit_tailored_output"])
+    else:
+        assert "3 lines from 3 bank entries" in text(answer)
+        assert (saved, errors) == (1, [])

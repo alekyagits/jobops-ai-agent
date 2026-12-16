@@ -393,6 +393,33 @@ class ApplicationEvent(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class TailoredOutput(Base):
+    """Resume content tailored to one posting for one profile (R9, JOB-51).
+
+    ``content`` holds every line with the bank ids it came from, as ``jobops.tailoring``
+    checked it, and ``bank_ids`` all ids used. ``pdf_path`` is empty until a PDF is made. The
+    posting cannot be deleted while it has one.
+    """
+
+    __tablename__ = "tailored_output"
+    __table_args__ = (
+        UniqueConstraint(
+            "profile_id", "posting_id", name="uq_tailored_output_profile_id_posting_id"
+        ),
+        Index("ix_tailored_output_posting_id", "posting_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="RESTRICT"))
+    content: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    bank_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    pdf_path: Mapped[str | None] = mapped_column(Text)
+    agent: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 
