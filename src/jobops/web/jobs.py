@@ -1,5 +1,6 @@
 """The ranked job list at ``/`` (R6.1, JOB-45) and the job card at ``/jobs/ID`` (JOB-46),
-both with save, skip and applied buttons (JOB-47).
+both with save, skip and applied buttons (JOB-47). A tailored resume is a PDF at
+``/jobs/ID/resume.pdf`` (JOB-53), made on request.
 
 The server renders everything. HTMX swaps the list when a filter changes; without
 JavaScript the same form works with its Apply button. Filters live in the URL, so a view
@@ -25,6 +26,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.decisions import ACTIONS, Action, decide
+from jobops.resume import render
 from jobops.scoring.card import job_card
 from jobops.scoring.ranking import (
     ANYWHERE_IN_INDIA,
@@ -34,6 +36,7 @@ from jobops.scoring.ranking import (
     list_profiles,
     ranked_jobs,
 )
+from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.tracker import tracker_router
@@ -255,8 +258,36 @@ def jobs_router(
         return templates.TemplateResponse(
             request,
             "job.html",
-            {**helpers, **page, "card": card, "job": card.job, "now": clock()},
+            {
+                **helpers,
+                **page,
+                "card": card,
+                "job": card.job,
+                "tailored": find_tailored(engine, profile.id, card.job.posting_id),
+                "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
+                "now": clock(),
+            },
             headers=HEADERS,
+        )
+
+    @router.get("/jobs/{posting_id}/resume.pdf")
+    def resume_pdf(request: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """The resume tailored to this job, made from the bank as it is now."""
+        _, profile = find_profile(request.query_params)
+        key = _posting_id(posting_id)
+        found = find_tailored(engine, profile.id, key) if profile and key is not None else None
+        if found is None:
+            raise HTTPException(404, "no tailored resume for this job")
+        if found.resume is None:
+            raise HTTPException(
+                409,
+                "your experience bank changed and this resume no longer matches it: "
+                "tailor it again",
+            )
+        return Response(
+            render(found.resume),
+            media_type="application/pdf",
+            headers=HEADERS | {"Content-Disposition": f'inline; filename="{found.filename}"'},
         )
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])

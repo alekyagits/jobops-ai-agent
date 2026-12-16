@@ -399,7 +399,7 @@ class TailoredOutput(Base):
     """Resume content tailored to one posting for one profile (R9, JOB-51).
 
     ``content`` holds every line with the bank ids it came from, as ``jobops.tailoring``
-    checked it, and ``bank_ids`` all ids used. ``pdf_path`` is empty until a PDF is made. The
+    checked it, and ``bank_ids`` all ids used. The PDF is made from it on request. The
     posting cannot be deleted while it has one.
     """
 
@@ -416,7 +416,6 @@ class TailoredOutput(Base):
     posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="RESTRICT"))
     content: Mapped[dict[str, Any]] = mapped_column(JSONB)
     bank_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    pdf_path: Mapped[str | None] = mapped_column(Text)
     agent: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

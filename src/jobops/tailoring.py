@@ -51,7 +51,7 @@ Every line has a text and bank_ids, the ids of the bank entries it comes from:
 - summary: up to three lines on why this person fits the job.
 - sections: the roles and projects to show, most relevant first. entry_id is the role or
   project; its bullets may use only entries that belong to it, plus skill entries. Leave out
-  bullets that do not help for this job.
+  bullets that do not help for this job, and aim for one page: about 12 bullets in all.
 - skills: the skills to list, most relevant first. The text is the skill's name, and the
   entries must name that skill.
 - notes: for the person, not on the resume. What you stressed and why, and what the job asks
@@ -230,8 +230,7 @@ class TailorJob(LLMJob[TailoredResult]):
             }
 
     def save(self, key: str, result: TailoredResult, author: Author) -> None:
-        """Check every line and store the result, replacing an older one for the posting.
-        Its PDF is made later, so an older PDF's path is cleared."""
+        """Check every line and store the result, replacing an older one for the posting."""
         with Session(self._engine) as s:
             profile = find_profile(s, self._slug)
             posting = find_open_posting(s, key)
@@ -244,7 +243,6 @@ class TailorJob(LLMJob[TailoredResult]):
             values: dict[str, Any] = {
                 "content": result.model_dump(),
                 "bank_ids": result.bank_ids(),
-                "pdf_path": None,
                 "agent": author.agent,
                 "model": author.model,
                 "created_at": self._clock(),
