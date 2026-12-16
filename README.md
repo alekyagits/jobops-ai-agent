@@ -280,7 +280,8 @@ undone. Undo also removes the label.
 
 A tracked job is at one of six stages: saved, applied, interviewing, offer, rejected or
 withdrawn. `jobops/tracker.py` says which moves are allowed and writes a dated event for each
-one. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
+one. **Tracker** at the top shows how many jobs are at each stage, moves them along and keeps
+each job's dated history. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
 posting is never deleted.
 
 Postings older than 60 days are left out here, in `make top` and in scoring sessions, since

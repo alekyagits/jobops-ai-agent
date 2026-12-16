@@ -23,12 +23,11 @@ import jobops.sources.base
 from jobops import worker
 from jobops.db.models import Company, Run
 from jobops.ingest import fail_interrupted_runs, run_pipeline, start_run
-from jobops.settings import get_settings
+from jobops.settings import IST, get_settings
 from jobops.sources import PoliteClient
 from jobops.watchlist import Entry, sync
 
 pytestmark = pytest.mark.anyio
-IST = worker.IST
 
 
 @pytest.fixture

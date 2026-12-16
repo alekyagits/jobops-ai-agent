@@ -9,8 +9,10 @@
   {% elif job.decision == "saved" %}
   {{ button("applied", "Applied") }} {{ button("skip", "Skip") }} {{ button("undo", "Undo", true) }}
   {% elif job.decision == "applied" %}
-  {{ button("save", "Not applied yet", true) }}
+  {{ button("save", "Not applied yet", true) }} <a href="{{ tracker_url }}">Tracker</a>
   {% elif job.decision == "skipped" %}
   {{ button("undo", "Undo", true) }}
+  {% else %}
+  <a href="{{ tracker_url }}">Tracker</a>
   {% endif %}
 </form>

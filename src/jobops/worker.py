@@ -26,7 +26,6 @@ import asyncio
 import logging
 from datetime import datetime, time, timedelta
 from functools import cache
-from zoneinfo import ZoneInfo
 
 from procrastinate import App, PsycopgConnector
 from procrastinate.jobs import Status
@@ -37,11 +36,10 @@ from sqlalchemy.orm import Session
 from jobops.db import make_engine
 from jobops.db.models import Run
 from jobops.ingest import fail_interrupted_runs, run_pipeline
-from jobops.settings import get_settings
+from jobops.settings import IST, get_settings
 
 log = logging.getLogger(__name__)
 
-IST = ZoneInfo("Asia/Kolkata")
 SLOTS = (time(8, 0), time(13, 0), time(19, 0))
 CRON = "0 8,13,19 * * *"
 #: Shared by both ingest tasks: Procrastinate refuses to queue a second one while one

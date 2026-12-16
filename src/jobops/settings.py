@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from functools import lru_cache
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: The time zone of the schedule and of the dates on the pages.
+IST = ZoneInfo("Asia/Kolkata")
 
 
 class Settings(BaseSettings):
