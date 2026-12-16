@@ -31,7 +31,7 @@ make down                # stop (data volumes are kept)
 | --- | --- |
 | Worker | no port; runs the schedule (`docker compose logs worker`) |
 | App | http://127.0.0.1:8000 (health: `/healthz`, demo trace: `/hello`) |
-| MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, no login) |
+| MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, no login, off until you pick an agent) |
 | Grafana | http://127.0.0.1:3000 |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
 | OTLP | gRPC `127.0.0.1:4317`, HTTP `127.0.0.1:4318` |
@@ -227,8 +227,17 @@ profile changes. The model is not sent your name, resume path, employers' names 
 unless you wrote them in a bullet.
 
 Work runs through one interface ([ADR 0005](docs/adr/0005-one-interface-for-llm-work.md)).
-The app serves an MCP server at `http://127.0.0.1:8000/mcp`; add that URL to your agent as
-an HTTP server. It works only on this computer and has five tools:
+The app serves an MCP server at `http://127.0.0.1:8000/mcp`. It works only on this computer
+and answers one agent at a time. Give each agent a name (lowercase letters, digits and
+dashes) and add the server to it as an HTTP server that sends the header
+`X-JobOps-Agent: <name>`. Then pick the one you are using:
+
+```sh
+make agent NAME=my-agent    # stored in .env as JOBOPS_AGENT; restarts the app
+make agent NAME=off         # no agent (the default)
+```
+
+It has five tools:
 
 | Tool | What it does |
 | --- | --- |

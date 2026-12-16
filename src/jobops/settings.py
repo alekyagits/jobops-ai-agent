@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     jobops_catch_up: bool = True
     #: Closed postings and raw responses older than this are deleted (R10).
     jobops_retention_days: int = Field(default=14, ge=1)
+    #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
+    jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: Only postings with a location in this list are stored (JOB-60). Labels as the
     #: location parser writes them. Env example:
     #: JOBOPS_TARGET_LOCATIONS=["Bengaluru, India", "Hyderabad, India", "Remote, India"]

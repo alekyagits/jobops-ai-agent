@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import socket
+import subprocess
+import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,6 +20,7 @@ import uvicorn
 import yaml
 from mcp import Client
 from mcp.client.client import ConnectMode
+from mcp.client.streamable_http import streamable_http_client
 from mcp_types import CallToolResult, TextContent
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
@@ -27,6 +31,7 @@ from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
 from jobops.scoring.prescore import score_stale
+from jobops.settings import Settings, get_settings
 from jobops.web import app as web_app
 
 pytestmark = pytest.mark.anyio
@@ -85,8 +90,16 @@ def db(engine: Engine) -> Iterator[Engine]:
 
 
 @pytest.fixture
-def url(db: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+def active_agent() -> str:
+    """JOBOPS_AGENT for the app; parametrize it to test the switch."""
+    return "test-agent"
+
+
+@pytest.fixture
+def url(db: Engine, monkeypatch: pytest.MonkeyPatch, active_agent: str) -> Iterator[str]:
     """The whole app on a free local port, as uvicorn serves it."""
+    monkeypatch.setenv("JOBOPS_AGENT", active_agent)
+    get_settings.cache_clear()
     monkeypatch.setattr(web_app, "make_engine", lambda: db)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -103,6 +116,7 @@ def url(db: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     yield f"http://127.0.0.1:{port}/mcp"
     server.should_exit = True
     thread.join(timeout=15)
+    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -116,6 +130,19 @@ def errors(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(mcp_server, "tool_errors", Counter())
     return counted
+
+
+@asynccontextmanager
+async def connect(
+    url: str, mode: ConnectMode = "auto", agent: str | None = "test-agent"
+) -> AsyncGenerator[Client]:
+    """A client that names itself the way an agent's settings do."""
+    headers = {mcp_server.AGENT_HEADER: agent} if agent is not None else {}
+    async with (
+        httpx.AsyncClient(headers=headers) as http,
+        Client(streamable_http_client(url, http_client=http), mode=mode) as client,
+    ):
+        yield client
 
 
 async def call(client: Client, tool: str, **arguments: Any) -> Any:
@@ -132,7 +159,7 @@ def text(result: CallToolResult) -> str:
 # "legacy" is the handshake clients used before the 2026-07-28 protocol version.
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_a_session_scores_a_posting(url: str, db: Engine, mode: ConnectMode) -> None:
-    async with Client(url, mode=mode) as client:
+    async with connect(url, mode=mode) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
         assert set(tools) == mcp_server.TOOLS
 
@@ -169,7 +196,7 @@ async def test_a_session_scores_a_posting(url: str, db: Engine, mode: ConnectMod
 
 
 async def test_tools_tell_the_agent_what_to_send_and_which_are_safe(url: str) -> None:
-    async with Client(url) as client:
+    async with connect(url) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
     schema = json.dumps(tools["submit_score"].input_schema)
     assert all(field in schema for field in GOOD)
@@ -193,7 +220,7 @@ async def test_tools_tell_the_agent_what_to_send_and_which_are_safe(url: str) ->
 async def test_errors_are_explained_and_counted(
     url: str, errors: list[str], tool: str, arguments: dict[str, Any], message: str
 ) -> None:
-    async with Client(url) as client:
+    async with connect(url) as client:
         result = await client.call_tool(tool, arguments)
     assert result.is_error and message in text(result)
     assert errors == [tool if tool in mcp_server.TOOLS else "unknown"]
@@ -212,7 +239,7 @@ async def test_errors_are_explained_and_counted(
 async def test_a_bad_score_is_not_saved(
     url: str, db: Engine, errors: list[str], change: dict[str, Any], message: str
 ) -> None:
-    async with Client(url) as client:
+    async with connect(url) as client:
         work = await call(client, "list_unscored_postings", profile="example", limit=1)
         arguments = {
             "profile": "example",
@@ -229,6 +256,48 @@ async def test_a_bad_score_is_not_saved(
         assert s.scalar(select(func.count()).select_from(AgentScore)) == 0
 
 
+@pytest.mark.parametrize(
+    ("active_agent", "agent", "message"),
+    [
+        ("test-agent", "other-agent", "switched to 'test-agent': this agent is 'other-agent'"),
+        ("test-agent", None, "sends no name in the X-JobOps-Agent header"),
+        ("off", "test-agent", "JobOps is switched off"),
+        ("off", "off", "JobOps is switched off"),
+    ],
+)
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_only_the_active_agent_may_call_tools(
+    url: str, errors: list[str], mode: ConnectMode, agent: str | None, message: str
+) -> None:
+    async with connect(url, mode=mode, agent=agent) as client:
+        assert (await client.list_tools()).tools  # it still connects
+        result = await client.call_tool("get_profile", {"profile": "example"})
+    assert result.is_error and message in text(result)
+    assert errors == ["get_profile"]
+
+
+def test_the_server_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JOBOPS_AGENT", raising=False)
+    assert Settings(_env_file=None).jobops_agent == "off"  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.parametrize("before", ["", "JOBOPS_AGENT=off\n", "JOBOPS_AGENT=a\nJOBOPS_AGENT = b\n"])
+def test_switching_changes_only_its_own_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    others = "# JOBOPS_AGENT is below\nPOSTGRES_PASSWORD=p=w #1\n\nLOG_LEVEL=INFO\n"
+    env = tmp_path / ".env"
+    env.write_text(before + others, encoding="utf-8")
+    command = [sys.executable, str(ROOT / "scripts" / "set_agent.py")]
+    for name, ok in [("my-agent", True), ("", False), ("My Agent", False), ("a\nB=1", False)]:
+        done = subprocess.run(  # noqa: S603 - our own script
+            [*command, name], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert (done.returncode == 0) is ok, done.stderr
+        assert env.read_text(encoding="utf-8") == f"{others}JOBOPS_AGENT=my-agent\n"
+        assert "p=w" not in done.stdout + done.stderr
+
+
 async def test_a_crash_is_counted_but_keeps_its_details(
     url: str, errors: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -236,7 +305,7 @@ async def test_a_crash_is_counted_but_keeps_its_details(
         raise RuntimeError("password=hunter2")
 
     monkeypatch.setattr(mcp_server, "find_profile", broken)
-    async with Client(url) as client:
+    async with connect(url) as client:
         result = await client.call_tool("get_profile", {"profile": "example"})
     assert result.is_error and "hunter2" not in text(result)
     assert errors == ["get_profile"]
