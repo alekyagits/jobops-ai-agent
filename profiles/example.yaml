@@ -30,6 +30,19 @@ profile:
     freshness: 5
   resume_path: null             # set to a local PDF path when ready; PDFs are git-ignored
 
+# Only for resume PDFs, all optional. Never sent to a model.
+resume:
+  email: asha@example.com
+  phone: "+91 00000 00000"
+  location: Hyderabad, India
+  links: [https://github.com/example, https://www.linkedin.com/in/example]
+  education:
+    - degree: B.Tech, Computer Science
+      school: Example University (fictional)
+      start: 2021-08
+      end: 2025-05
+      note: "CGPA 8.2 of 10"
+
 # The experience bank is the single source of truth for scoring and tailoring.
 # Every entry has a stable id; tailored resume lines must trace back to one.
 experience_bank:

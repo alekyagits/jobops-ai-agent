@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check agent
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check agent resume
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -13,6 +13,7 @@ help:
 	@echo migrate - apply database migrations from the host (port from .env)
 	@echo migrations-check - upgrade, check models match, downgrade to base, upgrade again
 	@echo watchlist - sync src/jobops/data/watchlist.yaml into the company table
+	@echo resume   - full resume PDF from a profile file, PROFILE=example by default
 	@echo profiles - validate profiles/*.yaml and sync them to the database
 	@echo prescore - score new or changed postings for every profile [ALL=1 re-scores all]
 	@echo top - best postings for a profile: make top PROFILE=you [N=20]
@@ -61,6 +62,9 @@ watchlist:
 
 profiles:
 	uv run python -m jobops.profiles check && uv run python -m jobops.profiles sync
+
+resume:
+	uv run python -m jobops.resume $(or $(PROFILE),example)
 
 prescore:
 	uv run python -m jobops.scoring score $(if $(ALL),--all)

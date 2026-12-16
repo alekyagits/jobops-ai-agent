@@ -199,6 +199,19 @@ entries to the database. The YAML file is the source of truth: entries removed f
 file are removed from the database. Validate without writing with
 `uv run python -m jobops.profiles check`.
 
+### Resume PDF
+
+Add your contact details and education under `resume:` in your profile file, as in
+`example.yaml`. They are only used for resume PDFs and never sent to a model. Then:
+
+```sh
+make resume PROFILE=<id>    # writes resumes/<id>.pdf; needs no containers
+```
+
+This puts your whole experience bank on one plain, single-column resume, word for word, so
+you can check the details and the look. PDFs are git-ignored. They are made with Typst
+([ADR 0006](docs/adr/0006-resume-pdfs-with-typst.md)).
+
 ## Pre-score
 
 Every open posting gets a 0-100 score per profile, computed by rules (no AI): role fit,
@@ -268,8 +281,8 @@ to name the entries it came from. JobOps rejects the whole result, and saves not
 - a skill is not one its entries name.
 
 Employers and dates are not written by the model. The check cannot tell whether a reworded
-line still means the same, so read a resume before you send it. Making the PDF is still to
-come.
+line still means the same, so read a resume before you send it. Turning a tailored
+result into a PDF is still to come.
 
 ## Job list
 

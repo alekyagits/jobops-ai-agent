@@ -233,6 +233,8 @@ class Profile(Base):
     #: {"role_fit": 30, "skills": 30, "experience": 20, "location": 15, "freshness": 5}
     weights: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict)
     resume_path: Mapped[str | None] = mapped_column(Text)
+    #: Contact details and education, only for resume PDFs: never sent to a model.
+    resume: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     source_file: Mapped[str] = mapped_column(Text)
     content_sha256: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

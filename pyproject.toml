@@ -24,6 +24,7 @@ dependencies = [
     "selectolax>=1.0.2",
     "sqlalchemy>=2.0",
     "tenacity>=9.2.1",
+    "typst>=0.15.2",
     "uvicorn[standard]>=0.32",
 ]
 
@@ -37,6 +38,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pre-commit>=4.0",
+    "pypdf>=7.4.0",
     "pyright>=1.1.390",
     "pytest>=8.3",
     "pytest-cov>=6.0",
