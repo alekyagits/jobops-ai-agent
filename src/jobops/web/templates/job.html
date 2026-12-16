@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title }}, {{ job.company }} - JobOps{% endblock %}
+{% block main %}
+<p class="back"><a href="{{ back }}">Back to the list</a></p>
+<h1>{{ job.title }}</h1>
+<p class="company">{{ job.company }}</p>
+<ul class="facts">{% include "_facts.html" %}</ul>
+{% if card.closed %}<p class="notice">This posting is closed: the company no longer lists it.</p>{% endif %}
+{% with link = web_link(job.apply_url) %}{% if link %}<p><a class="open" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open the original posting</a></p>{% endif %}{% endwith %}
+
+<section class="total" aria-label="Score">
+  <p><strong>{{ "%.1f" | format(job.score) }}</strong> of 100 <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span></p>
+  {% if job.by_agent %}
+  <p class="meta">Scored by {{ card.model }} {{ days_ago(card.scored_at, now) }}. The pre-score was {{ "%.1f" | format(card.prescore) }}.</p>
+  {% else %}
+  <p class="meta">From rules only. No agent has read the description yet, so the real fit may be lower.</p>
+  {% endif %}
+</section>
+
+{% if card.why %}
+<h2>Why</h2>
+<p class="why">{{ card.why }}</p>
+{% endif %}
+
+<h2>Score breakdown</h2>
+<ul class="parts">
+  {% for part in card.parts %}
+  <li>
+    <span class="name">{{ part_labels[part.name] }}</span>
+    <svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ part.rating }} of 100"><rect width="{{ part.rating }}" height="10"/></svg>
+    <span class="points">{{ "%.1f" | format(part.points) }} of {{ part.weight }}</span>
+    <span class="note">{{ part.note }}</span>
+  </li>
+  {% endfor %}
+</ul>
+
+<div class="skills">
+  <section>
+    <h2>Skills you have</h2>
+    {% if card.matched_skills %}<ul>{% for s in card.matched_skills %}<li>{{ s }}</li>{% endfor %}</ul>{% else %}<p>None found.</p>{% endif %}
+  </section>
+  <section>
+    <h2>Skills missing from your profile</h2>
+    {% if card.missing_skills %}<ul>{% for s in card.missing_skills %}<li>{{ s }}</li>{% endfor %}</ul>{% else %}<p>None found.</p>{% endif %}
+  </section>
+</div>
+
+<h2>Where it is listed</h2>
+<ul class="listings">
+  {% for l in card.listings %}
+  {% set link = web_link(l.url) %}
+  <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ l.source | capitalize }}</a>{% else %}{{ l.source | capitalize }}{% endif %}, last seen {{ days_ago(l.last_seen_at, now) }}</li>
+  {% endfor %}
+</ul>
+
+{% if card.description %}
+<details class="description">
+  <summary>Job description</summary>
+  <div>{{ card.description }}</div>
+</details>
+{% endif %}
+{% endblock %}

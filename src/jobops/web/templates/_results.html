@@ -9,13 +9,11 @@
       <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
     </div>
     <div class="job">
-      <h2>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ job.title }}</a>{% else %}{{ job.title }}{% endif %}</h2>
+      <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
       <p class="company">{{ job.company }}</p>
       <ul class="facts">
-        <li>{{ job.locations | join("; ") or "Location not stated" }}</li>
-        <li>{{ "Work mode not stated" if job.work_mode == "unknown" else mode_labels[job.work_mode] }}</li>
-        {% with asked = years(job.experience_min, job.experience_max) %}{% if asked %}<li>{{ asked }}</li>{% endif %}{% endwith %}
-        <li><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ posted_ago(job.posted_at, now) }}</time></li>
+        {% include "_facts.html" %}
+        {% if link %}<li><a href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Original posting: {{ job.title }}">Original posting</a></li>{% endif %}
       </ul>
     </div>
   </li>
