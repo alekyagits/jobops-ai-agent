@@ -168,6 +168,14 @@ def test_the_empty_form(client: TestClient) -> None:
     assert 'placeholder="Hyderabad; Bengaluru"' in response.text
 
 
+def test_today_is_the_date_in_india(db: Engine) -> None:
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: datetime(2026, 12, 15, 20, 0, tzinfo=UTC)))
+    client = TestClient(app, base_url="http://127.0.0.1", headers=OWN, follow_redirects=False)
+    assert 'max="2026-12-16"' in client.get("/add").text
+    assert client.post("/add", data={**VALUES, "posted": "2026-12-16"}).status_code == 303
+
+
 def test_a_huge_form_is_refused(client: TestClient) -> None:
     assert client.post("/add", data={"description": "x" * 1_000_001}).status_code == 413
 

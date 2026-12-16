@@ -10,6 +10,8 @@ recorded like any other. Dropping a saved job (``jobops.decisions``) removes its
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, cast
@@ -18,10 +20,12 @@ from sqlalchemy import Engine, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Application, ApplicationEvent
+from jobops.db.models import Application, ApplicationEvent, Posting
 
 type Stage = Literal["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"]
 
+#: The steps forward; rejected and withdrawn end the way, wherever it got to.
+STEPS: tuple[Stage, ...] = ("saved", "applied", "interviewing", "offer")
 #: Stages a job can enter the tracker at.
 FIRST: tuple[Stage, ...] = ("saved", "applied")
 #: Stage -> the stages it can move to, the usual next step first.
@@ -42,6 +46,25 @@ class Change:
     before: Stage | None
     after: Stage
     at: datetime
+
+
+@dataclass(frozen=True)
+class TrackedJob:
+    """A job in the tracker, with its history oldest first."""
+
+    posting_id: int
+    title: str
+    company: str
+    closed: bool
+    stage: Stage
+    since: datetime
+    changes: tuple[Change, ...]
+
+    @property
+    def furthest(self) -> Stage:
+        """The furthest step it got to. A move back corrects it; an ending does not."""
+        steps: list[Stage] = [c.after for c in self.changes if c.after in STEPS]
+        return steps[-1] if steps else "saved"
 
 
 def move(engine: Engine, profile_id: int, posting_id: int, to: Stage, now: datetime) -> bool:
@@ -84,16 +107,40 @@ def change_stage(s: Session, profile_id: int, posting_id: int, to: Stage, now: d
     return True
 
 
-def history(engine: Engine, profile_id: int, posting_id: int) -> list[Change]:
-    """Every change of a tracked job, oldest first. Empty when it is not tracked."""
+def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
+    """Everything in a profile's tracker, the latest change first."""
     with Session(engine) as s:
         events = s.scalars(
             select(ApplicationEvent)
             .join(Application, Application.id == ApplicationEvent.application_id)
-            .where(Application.profile_id == profile_id, Application.posting_id == posting_id)
+            .where(Application.profile_id == profile_id)
             .order_by(ApplicationEvent.id)
         )
+        changes: dict[int, list[Change]] = defaultdict(list)
+        for e in events:
+            changes[e.application_id].append(
+                Change(cast("Stage | None", e.from_state), cast("Stage", e.to_state), e.at)
+            )
+        rows = s.execute(
+            select(Application, Posting.title, Posting.company_name, Posting.status)
+            .join(Posting, Posting.id == Application.posting_id)
+            .where(Application.profile_id == profile_id)
+            .order_by(Application.changed_at.desc(), Application.id.desc())
+        )
         return [
-            Change(cast("Stage | None", e.from_state), cast("Stage", e.to_state), e.at)
-            for e in events
+            TrackedJob(
+                posting_id=app.posting_id,
+                title=title,
+                company=company,
+                closed=status == "closed",
+                stage=cast("Stage", app.state),
+                since=app.changed_at,
+                changes=tuple(changes[app.id]),
+            )
+            for app, title, company, status in rows
         ]
+
+
+def furthest(jobs: Iterable[TrackedJob], step: Stage) -> int:
+    """How many jobs got to this step or past it, whatever became of them."""
+    return sum(STEPS.index(job.furthest) >= STEPS.index(step) for job in jobs)

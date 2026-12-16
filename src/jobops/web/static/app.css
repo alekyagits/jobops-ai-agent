@@ -48,6 +48,8 @@ a { color: var(--accent); }
 .brand { color: inherit; font-weight: 700; text-decoration: none; }
 .top nav { display: flex; flex-wrap: wrap; gap: 1rem; }
 .top nav a { color: var(--muted); }
+.top .pages-nav { margin-left: auto; }
+.top .pages-nav a { color: var(--accent); }
 .top nav [aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
 
 main { padding-bottom: 3rem; }
@@ -202,7 +204,6 @@ main > h2, .skills h2 { margin: 1.75rem 0 0.5rem; font-size: 1.125rem; line-heig
 .skipped .decision { color: inherit; }
 
 /* Add a job */
-.add-link { margin-left: auto; }
 .intro { margin-top: 0; }
 .add { display: grid; gap: 1rem; max-width: 42rem; }
 .add label { display: block; font-weight: 600; }
@@ -238,3 +239,18 @@ main > h2, .skills h2 { margin: 1.75rem 0 0.5rem; font-size: 1.125rem; line-heig
 }
 
 .add button.primary { background: var(--accent); color: var(--bg); }
+
+/* Tracker */
+.moved { min-height: 1.5rem; margin: 0 0 0.5rem; color: var(--accent); }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 0.5rem 1rem; margin: 0; padding: 0; list-style: none; }
+.stages strong { display: block; font-size: 1.75rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.stages span { color: var(--muted); }
+#tracker h2 { margin: 1.75rem 0 0.5rem; font-size: 1.125rem; line-height: 1.375; }
+.tracked { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.tracked > li { padding: 0.875rem 0; border-bottom: 1px solid var(--line); }
+.tracked h3 { margin: 0; font-size: 1.0625rem; line-height: 1.375; overflow-wrap: anywhere; }
+.tracked .meta { margin: 0; }
+.history { margin-top: 0.5rem; font-size: 0.875rem; }
+.history summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.history ol { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.history time { display: inline-block; min-width: 6rem; color: var(--muted); }

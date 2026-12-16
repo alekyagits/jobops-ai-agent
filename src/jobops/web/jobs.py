@@ -36,6 +36,7 @@ from jobops.scoring.ranking import (
 )
 from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.tracker import tracker_router
 
 HERE = Path(__file__).parent
 STATIC_DIR = HERE / "static"
@@ -181,7 +182,12 @@ def jobs_router(
         def action_url(posting_id: int, action: str, view: str) -> str:
             return address(f"/jobs/{posting_id}/{action}", profile, values, page) + f"&view={view}"
 
-        return {"job_url": job_url, "action_url": action_url, "show": values.get("show")}
+        return {
+            "job_url": job_url,
+            "action_url": action_url,
+            "show": values.get("show"),
+            "tracker_url": address("/tracker", profile, {}, 1),
+        }
 
     @router.get("/", response_class=HTMLResponse)
     def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
@@ -284,4 +290,5 @@ def jobs_router(
         )
 
     router.include_router(add_router(engine, templates, clock))
+    router.include_router(tracker_router(engine, templates, clock))
     return router

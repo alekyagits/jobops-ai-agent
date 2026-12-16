@@ -22,7 +22,12 @@
       {% endfor %}
     </nav>
     {% endif %}
-    {% if profile %}<a class="add-link" href="/add?{{ {'profile': profile.slug} | urlencode }}">Add a job</a>{% endif %}
+    {% if profile %}
+    <nav class="pages-nav" aria-label="Pages">
+      <a href="/tracker?{{ {'profile': profile.slug} | urlencode }}">Tracker</a>
+      <a href="/add?{{ {'profile': profile.slug} | urlencode }}">Add a job</a>
+    </nav>
+    {% endif %}
   </header>
   <main>
     {% block main %}{% endblock %}
