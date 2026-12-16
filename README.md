@@ -286,6 +286,18 @@ The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript bu
 HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. There
 is no login: the app answers only on this computer.
 
+## Add a job yourself
+
+**Add a job** at the top of the list takes a job you found elsewhere. Paste its text, or give
+a link and let JobOps fill in the form for you to check. It is then cleaned, pre-scored and
+offered for agent scoring like any other job, and marked "Added by you".
+
+- Reading a link works on pages that publish their job details for search engines, as many
+  career sites do, and only where robots.txt allows it.
+- LinkedIn, Naukri, Indeed, foundit and Instahyre are never opened. Paste the text.
+- A job outside `JOBOPS_TARGET_LOCATIONS` is stored too, since you chose it.
+- No board is checked for these jobs, so they stay open until they pass the age limit.
+
 ## Eval set
 
 To know whether the ranking is any good, label postings for your profile as **good**

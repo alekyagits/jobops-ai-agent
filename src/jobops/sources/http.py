@@ -177,6 +177,9 @@ class PoliteClient:
     )
     on_response: ResponseHook | None = None
     transport: httpx.AsyncBaseTransport | None = None
+    #: Also check robots.txt for each address a request is redirected to. For links a
+    #: person gives us, which can lead to any site.
+    robots_on_redirects: bool = False
     backoff: Callable[[RetryCallState], float] = field(
         default_factory=lambda: wait_exponential_jitter(initial=1, max=30, jitter=1)
     )
@@ -200,6 +203,7 @@ class PoliteClient:
             timeout=self.timeout_s,
             follow_redirects=True,
             transport=self.transport,
+            event_hooks={"request": [self._check_hop]} if self.robots_on_redirects else {},
         )
         return self
 
@@ -301,6 +305,12 @@ class PoliteClient:
     async def _report(self, source: str, response: httpx.Response) -> None:
         if self.on_response is not None:
             await self.on_response(source, response)
+
+    async def _check_hop(self, request: httpx.Request) -> None:
+        """Runs before every request, redirects included. Repeats use the cached rules."""
+        url = str(request.url)
+        if request.url.path != "/robots.txt" and not await self._allowed(url):
+            raise RobotsDisallowed(f"robots.txt disallows {redact_url(url)}", url=redact_url(url))
 
     async def _allowed(self, url: str) -> bool:
         parsed = httpx.URL(url)
