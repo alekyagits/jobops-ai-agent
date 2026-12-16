@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block main %}
+{% if profiles %}
+<h1>No such profile</h1>
+<p class="empty">Pick one of the profiles above, or <a href="/">go to the first one</a>.</p>
+{% else %}
+<h1>No profiles yet</h1>
+<p class="empty">Copy <code>profiles/example.yaml</code> to <code>profiles/&lt;id&gt;.yaml</code>, edit it, then run <code>make profiles</code>.</p>
+{% endif %}
+{% endblock %}

@@ -11,6 +11,7 @@ dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.115",
     "httpx2>=2.18.0",
+    "jinja2>=3.1.6",
     "mcp>=2.3.0",
     "opentelemetry-exporter-otlp-proto-http>=1.46.1",
     "opentelemetry-instrumentation-fastapi>=0.67b1",

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Jobs for {{ profile.slug }} - JobOps{% endblock %}
+{% block main %}
+<h1>Jobs for {{ profile.slug }}</h1>
+<form class="filters" action="/" method="get" autocomplete="off"
+      hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
+  <input type="hidden" name="profile" value="{{ profile.slug }}">
+  {% for s in selects %}
+  <label>{{ s.label }}
+    <select name="{{ s.name }}">
+      <option value="">{{ s.any_label }}</option>
+      {% for value, text in s.options %}
+      <option value="{{ value }}"{% if value == s.selected %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endfor %}
+  <noscript><button>Apply</button></noscript>
+  <a class="clear" href="/?{{ {'profile': profile.slug} | urlencode }}">Clear filters</a>
+</form>
+<section id="results" aria-live="polite">
+  {% include "_results.html" %}
+</section>
+{% endblock %}

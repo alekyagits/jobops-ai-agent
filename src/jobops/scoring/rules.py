@@ -214,6 +214,15 @@ def role_fit(
     return best * factor, why
 
 
+def is_role(title: str, role: str, roles: RoleIndex | None = None) -> bool:
+    """Whether a title is this role itself, not just related to it, at any level."""
+    roles = roles or default_roles()
+    t = normalize(title)
+    if roles.excluded and roles.excluded.search(t):
+        return False
+    return roles.family(role).strong.search(t) is not None
+
+
 def seniority_factor(normalized_title: str, profile: ProfileFacts) -> tuple[float, str]:
     # "Member of Technical Staff" is a job family, not a Staff-level title.
     normalized_title = normalized_title.replace("member of technical staff", "mts")

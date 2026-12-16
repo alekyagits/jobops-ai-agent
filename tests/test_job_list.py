@@ -1,0 +1,268 @@
+"""The ranked job list (JOB-45): order, filters and what the page shows."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, delete, select, update
+from sqlalchemy.orm import Session
+
+from jobops.db.models import AgentScore, Posting, Prescore, Profile
+from jobops.postings import NormalizedPosting
+from jobops.postings.dedupe import store_postings
+from jobops.profiles import sync_profiles
+from jobops.scoring.prescore import score_stale
+from jobops.scoring.rules import is_role
+from jobops.web import jobs
+from jobops.web.jobs import jobs_router, posted_ago, web_link, years
+
+EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
+NOW = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+HTMX = {"HX-Request": "true"}
+
+SRE = "Site Reliability Engineer"
+BACKEND = "Backend Engineer"
+QA = "QA Automation Engineer"
+SALES = "Sales Engineer"
+
+
+def posting(title: str, score_days: int, **overrides: object) -> NormalizedPosting:
+    fields: dict[str, object] = {
+        "source": "greenhouse",
+        "external_id": title,
+        "company": "Example Corp",
+        "title": title,
+        "locations": ("Hyderabad, India",),
+        "work_mode": "hybrid",
+        "apply_url": "https://boards.example.com/1",
+        "posted_at": NOW - timedelta(days=score_days),
+    }
+    return NormalizedPosting.model_validate(fields | overrides)
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Engine]:
+    """Four postings with known pre-scores: SRE 80, backend 70, QA 60, sales 10."""
+
+    def wipe() -> None:
+        with Session(engine) as s:
+            s.execute(delete(Posting))
+            s.execute(delete(Profile))
+            s.commit()
+
+    wipe()
+    sync_profiles(engine, [EXAMPLE])
+    store_postings(
+        engine,
+        [
+            posting(SRE, 0, experience_min=2.0, experience_max=4.0),
+            posting(BACKEND, 5, locations=("Bengaluru, India",), work_mode="onsite"),
+            posting(QA, 10, locations=("Remote, India",), work_mode="remote"),
+            posting(SALES, 60, work_mode="unknown"),
+        ],
+    )
+    score_stale(engine, now=NOW)
+    with Session(engine) as s:
+        for title, total in {SRE: 80, BACKEND: 70, QA: 60, SALES: 10}.items():
+            ids = select(Posting.id).where(Posting.title == title)
+            s.execute(update(Prescore).where(Prescore.posting_id.in_(ids)).values(total=total))
+        s.commit()
+    yield engine
+    wipe()
+
+
+@pytest.fixture
+def client(db: Engine) -> TestClient:
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    return TestClient(app, base_url="http://127.0.0.1")
+
+
+def titles(html: str) -> list[str]:
+    return re.findall(r"<h2>(?:<a [^>]*>)?([^<]+)", html)
+
+
+def agent_score(engine: Engine, title: str, total: float, profile: str = "example") -> None:
+    parts = dict.fromkeys(("role_fit", "skills", "experience", "location", "freshness"), 0.0)
+    with Session(engine) as s:
+        s.add(
+            AgentScore(
+                posting_id=s.scalars(select(Posting.id).where(Posting.title == title)).one(),
+                profile_id=s.scalars(select(Profile.id).where(Profile.slug == profile)).one(),
+                total=total,
+                **parts,
+                why="because",
+                agent="test-agent",
+                model="test-model",
+                inputs_sha256="0" * 64,
+            )
+        )
+        s.commit()
+
+
+def test_jobs_are_ranked_by_pre_score(client: TestClient) -> None:
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert titles(resp.text) == [SRE, BACKEND, QA, SALES]
+    assert "4 of 4 open jobs" in resp.text
+
+
+def test_the_agent_score_replaces_the_pre_score_up_or_down(db: Engine, client: TestClient) -> None:
+    agent_score(db, SRE, 65.5)
+    agent_score(db, SALES, 90)
+    html = client.get("/").text
+    assert titles(html) == [SALES, BACKEND, SRE, QA]
+    assert re.findall(r"<strong>([\d.]+)</strong>", html) == ["90.0", "70.0", "65.5", "60.0"]
+    assert re.findall(r'class="by[^>]*>([^<]+)', html) == [
+        "Agent", "Pre-score", "Agent", "Pre-score"
+    ]  # fmt: skip
+    # the score filter uses the same final score
+    assert titles(client.get("/?score=70").text) == [SALES, BACKEND]
+
+
+def test_another_profiles_agent_score_does_not_count(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        s.add(
+            Profile(
+                slug="other",
+                name="Other",
+                target_roles=[],
+                experience_min=0,
+                experience_max=1,
+                locations=[],
+                source_file="other.yaml",
+                content_sha256="0" * 64,
+            )
+        )
+        s.commit()
+    agent_score(db, SALES, 99, profile="other")
+    html = client.get("/?profile=example").text
+    assert titles(html) == [SRE, BACKEND, QA, SALES]
+    assert "No scored jobs yet" in client.get("/?profile=other").text
+    # two profiles: both are linked, and the fake one is not the default
+    assert 'href="/?profile=example"' in html
+    assert "<h1>Jobs for other</h1>" in client.get("/").text
+
+
+def test_closed_postings_are_hidden(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        s.execute(update(Posting).where(Posting.title == SRE).values(status="closed"))
+        s.commit()
+    html = client.get("/").text
+    assert SRE not in titles(html)
+    assert "3 of 3 open jobs" in html
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("role=DevOps/SRE", [SRE]),
+        ("role=Software+Engineer", [BACKEND]),
+        ("role=Automation+Engineer", [QA]),
+        ("city=Hyderabad", [SRE, SALES]),
+        ("city=Bengaluru", [BACKEND]),
+        ("city=India", [QA]),
+        ("mode=onsite", [BACKEND]),
+        ("mode=unknown", [SALES]),
+        ("score=60", [SRE, BACKEND, QA]),
+        ("days=1", [SRE]),
+        ("days=7", [SRE, BACKEND]),
+        ("city=Hyderabad&score=50&days=30", [SRE]),
+        ("role=&city=&mode=&score=&days=", [SRE, BACKEND, QA, SALES]),
+        ("role=Chef&city=Paris&mode=x&score=1e9&days=-1", [SRE, BACKEND, QA, SALES]),
+    ],
+)
+def test_filters(client: TestClient, query: str, expected: list[str]) -> None:
+    assert titles(client.get(f"/?{query}").text) == expected
+
+
+def test_the_form_keeps_what_was_chosen(client: TestClient) -> None:
+    html = client.get("/?role=DevOps/SRE&score=60").text
+    assert re.findall(r'<option value="([^"]+)" selected>', html) == ["DevOps/SRE", "60"]
+
+
+def test_no_match_says_so(client: TestClient) -> None:
+    assert "None of the 4 open jobs match" in client.get("/?score=90").text
+
+
+def test_htmx_gets_only_the_list_and_a_clean_address(client: TestClient) -> None:
+    resp = client.get("/?profile=example&role=&city=Bengaluru&score=", headers=HTMX)
+    assert "<html" not in resp.text
+    assert titles(resp.text) == [BACKEND]
+    assert resp.headers["HX-Push-Url"] == "/?profile=example&city=Bengaluru"
+    assert resp.headers["Vary"] == "HX-Request"
+    assert "HX-Push-Url" not in client.get("/").headers
+
+
+def test_pages_keep_the_filters_and_the_rank(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "PAGE_SIZE", 2)
+    first = client.get("/?score=60").text
+    assert titles(first) == [SRE, BACKEND]
+    assert 'href="/?profile=example&amp;score=60&amp;page=2"' in first
+    second = client.get("/?score=60&page=2").text
+    assert titles(second) == [QA]
+    assert 'start="3"' in second
+    assert titles(client.get("/?score=60&page=99").text) == [QA]
+    assert titles(client.get("/?score=60&page=abc").text) == [SRE, BACKEND]
+
+
+def test_text_and_links_from_job_boards_are_not_trusted(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        s.execute(
+            update(Posting)
+            .where(Posting.title == SRE)
+            .values(company_name="<script>x()</script>", apply_url="javascript:x()")
+        )
+        s.commit()
+    resp = client.get("/")
+    assert "<script>x()" not in resp.text
+    assert "&lt;script&gt;x()" in resp.text
+    assert "javascript:" not in resp.text
+    assert "default-src 'self'" in resp.headers["Content-Security-Policy"]
+
+
+def test_unknown_profile(client: TestClient) -> None:
+    resp = client.get("/?profile=nobody")
+    assert resp.status_code == 404
+    assert "No such profile" in resp.text
+
+
+def test_no_profiles_yet(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        s.execute(delete(Profile))
+        s.commit()
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "make profiles" in resp.text
+
+
+@pytest.mark.parametrize(
+    ("title", "role", "expected"),
+    [
+        ("Senior SRE, Platform", "DevOps/SRE", True),
+        ("Systems Engineer", "DevOps/SRE", False),  # related, not the role itself
+        ("DevOps Sales Specialist", "DevOps/SRE", False),
+        ("Data Platform Wizard", "Data Platform Wizard", True),  # no family: as written
+    ],
+)
+def test_is_role(title: str, role: str, expected: bool) -> None:
+    assert is_role(title, role) is expected
+
+
+def test_small_texts() -> None:
+    assert [posted_ago(NOW - timedelta(days=d), NOW) for d in (-1, 0, 1, 9)] == [
+        "today", "today", "1 day ago", "9 days ago"
+    ]  # fmt: skip
+    assert [years(*r) for r in ((None, None), (3, None), (None, 2), (2, 2), (1.5, 4))] == [
+        "", "3+ yrs", "up to 2 yrs", "2 yrs", "1.5-4 yrs"
+    ]  # fmt: skip
+    assert web_link("https://[bad") is None
+    assert web_link("//example.com/job") is None

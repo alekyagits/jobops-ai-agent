@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from opentelemetry import trace
 
 from jobops import __version__
@@ -13,6 +14,7 @@ from jobops.mcp_server import create_server, http_app
 from jobops.scoring.backlog import report_backlog
 from jobops.settings import get_settings
 from jobops.telemetry import configure_logging, setup_telemetry
+from jobops.web.jobs import STATIC_DIR, jobs_router
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -42,11 +44,6 @@ def create_app() -> FastAPI:
         """Liveness probe used by Docker and Compose health checks."""
         return {"status": "ok", "version": __version__}
 
-    @app.get("/", tags=["ui"])
-    def index() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
-        """Placeholder home route until the HTMX UI lands."""
-        return {"app": "jobops", "message": "hello"}
-
     @app.get("/hello", tags=["ui"])
     def hello(name: str = "world") -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         """Hello route: shows a request span with a child span and a correlated log line."""
@@ -55,6 +52,9 @@ def create_app() -> FastAPI:
             message = f"hello, {name}"
             log.info("greeting built", extra={"greeting_name": name})
         return {"message": message}
+
+    app.include_router(jobs_router(engine))
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     # Last, because it takes every path not matched above; it only serves /mcp.
     app.mount("/", mcp_app)

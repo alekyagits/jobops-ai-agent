@@ -1,0 +1,35 @@
+{% if result.jobs %}
+<p class="count">{{ result.matching }} of {{ result.open_total }} open jobs, best score first</p>
+<ol class="jobs" start="{{ first_rank }}">
+  {% for job in result.jobs %}
+  {% set link = web_link(job.apply_url) %}
+  <li>
+    <div class="score">
+      <strong>{{ "%.1f" | format(job.score) }}</strong>
+      <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
+    </div>
+    <div class="job">
+      <h2>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ job.title }}</a>{% else %}{{ job.title }}{% endif %}</h2>
+      <p class="company">{{ job.company }}</p>
+      <ul class="facts">
+        <li>{{ job.locations | join("; ") or "Location not stated" }}</li>
+        <li>{{ "Work mode not stated" if job.work_mode == "unknown" else mode_labels[job.work_mode] }}</li>
+        {% with asked = years(job.experience_min, job.experience_max) %}{% if asked %}<li>{{ asked }}</li>{% endif %}{% endwith %}
+        <li><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ posted_ago(job.posted_at, now) }}</time></li>
+      </ul>
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% if result.pages > 1 %}
+<nav class="pages" aria-label="Pages" hx-target="#results" hx-swap="innerHTML show:window:top">
+  {% if result.page > 1 %}<a href="{{ url(result.page - 1) }}" hx-get="{{ url(result.page - 1) }}" rel="prev">Previous</a>{% endif %}
+  <span>Page {{ result.page }} of {{ result.pages }}</span>
+  {% if result.page < result.pages %}<a href="{{ url(result.page + 1) }}" hx-get="{{ url(result.page + 1) }}" rel="next">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% elif result.open_total %}
+<p class="empty">None of the {{ result.open_total }} open jobs match these filters. Set one of them back to any, or clear them all.</p>
+{% else %}
+<p class="empty">No scored jobs yet. They appear after the next ingestion run, or run <code>make prescore</code>.</p>
+{% endif %}
