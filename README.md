@@ -247,8 +247,14 @@ It has five tools:
 | `get_posting` | one posting with its description |
 | `submit_score` | checks and saves a score |
 
+To score, use the server's `score-jobs` prompt with your profile, or ask your agent to
+"score my jobs with jobops". A session takes the best 30 unscored postings; name another
+number (1-100) or set `JOBOPS_SCORE_LIMIT`. Each score is saved at once, so a session that
+stops halfway loses nothing, and the next one goes on from there.
+
 Your agent sends what it reads to its model provider. Failed tool calls count in the
-metric `jobops.mcp.tool_errors`.
+metric `jobops.mcp.tool_errors`, and the gauge `jobops.score.backlog` shows how many open
+postings wait for a score, per profile (counted every 5 minutes).
 
 ## Eval set
 

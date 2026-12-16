@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, delete, func, select, update
+from opentelemetry.metrics import CallbackOptions
+from sqlalchemy import Engine, create_engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import AgentScore, ExperienceEntry, Posting, Profile
@@ -20,6 +21,7 @@ from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
 from jobops.retention import purge
 from jobops.scoring.agent import ScoreJob
+from jobops.scoring.backlog import MAX_AGE_S, backlog_callback, count_backlog
 from jobops.scoring.prescore import score_stale
 
 EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
@@ -248,3 +250,42 @@ def test_retention_deletes_the_score_with_its_posting(db: Engine) -> None:
     assert (report.postings, report.kept_tracked) == (1, 0)
     with Session(db) as s:
         assert s.scalar(select(func.count()).select_from(AgentScore)) == 0
+
+
+# --- the backlog metric (JOB-44) --------------------------------------------------------
+
+
+def test_the_backlog_counts_what_waits_for_a_score(db: Engine) -> None:
+    assert count_backlog(db) == {"example": 3}
+    key = score_best(db)
+    assert count_backlog(db) == {"example": 2}
+    with Session(db) as s:  # a changed posting waits again, a closed one does not
+        s.get_one(Posting, int(key)).description_text = "Now with Go."
+        s.commit()
+    assert count_backlog(db) == {"example": 3}
+    with Session(db) as s:
+        s.get_one(Posting, int(key)).status = "closed"
+        s.commit()
+    assert count_backlog(db) == {"example": 2}
+
+
+def test_the_backlog_gauge_counts_again_only_after_a_while(db: Engine) -> None:
+    now = [1000.0]
+    observe = backlog_callback(db, clock=lambda: now[0])
+
+    def read() -> list[tuple[int | float, object]]:
+        return [(o.value, o.attributes) for o in observe(CallbackOptions())]
+
+    assert read() == [(3, {"profile": "example"})]
+    score_best(db)
+    now[0] += MAX_AGE_S - 1
+    assert read() == [(3, {"profile": "example"})]
+    now[0] += 1
+    assert read() == [(2, {"profile": "example"})]
+
+
+def test_the_backlog_gauge_survives_a_database_that_is_down() -> None:
+    down = create_engine(
+        "postgresql+psycopg://x:x@127.0.0.1:1/x", connect_args={"connect_timeout": 2}
+    )
+    assert list(backlog_callback(down)(CallbackOptions())) == []

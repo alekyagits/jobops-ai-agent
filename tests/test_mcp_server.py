@@ -169,6 +169,7 @@ async def test_a_session_scores_a_posting(url: str, db: Engine, mode: ConnectMod
 
         work = await call(client, "list_unscored_postings", profile="example", limit=5)
         assert "Rate four dimensions" in work["instructions"]
+        assert "one at a time" in work["instructions"]
         assert [p["title"] for p in work["postings"]] == [
             "Site Reliability Engineer",
             "Account Executive",
@@ -186,13 +187,47 @@ async def test_a_session_scores_a_posting(url: str, db: Engine, mode: ConnectMod
             agent="test-agent",
             model="test-model",
         )
-        assert saved == f"saved the score for posting {best}"
+        assert saved == f"saved the score for posting {best}: total 91.0 of 100"
         left = await call(client, "list_unscored_postings", profile="example")
         assert [p["title"] for p in left["postings"]] == ["Account Executive"]
 
     with Session(db) as s:
         row = s.scalars(select(AgentScore)).one()
         assert (row.posting_id, row.total, row.model) == (best, 91.0, "test-model")
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_the_score_jobs_prompt_starts_a_session(url: str, mode: ConnectMode) -> None:
+    async def ask(client: Client, **arguments: str) -> str:
+        [message] = (await client.get_prompt("score-jobs", arguments)).messages
+        assert isinstance(message.content, TextContent)
+        return message.content.text
+
+    async with connect(url, mode=mode) as client:
+        assert [p.name for p in (await client.list_prompts()).prompts] == ["score-jobs"]
+        default = await ask(client, profile="example")
+        assert "'example'" in default and "limit" not in default
+        assert "limit 5" in await ask(client, profile="example", limit="5")
+        names = {t.name for t in (await client.list_tools()).tools}
+        assert {w for w in names if w in default} == names - {"get_posting", "submit_score"}
+
+
+@pytest.fixture
+def limit_of_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JOBOPS_SCORE_LIMIT", "1")
+
+
+@pytest.mark.usefixtures("limit_of_one")
+async def test_the_default_number_of_postings_is_a_setting(url: str) -> None:
+    async with connect(url) as client:
+        default = await call(client, "list_unscored_postings", profile="example")
+        named = await call(client, "list_unscored_postings", profile="example", limit=2)
+    assert (len(default["postings"]), len(named["postings"])) == (1, 2)
+
+
+def test_a_session_takes_thirty_postings_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JOBOPS_SCORE_LIMIT", raising=False)
+    assert Settings(_env_file=None).jobops_score_limit == 30  # pyright: ignore[reportCallIssue]
 
 
 async def test_tools_tell_the_agent_what_to_send_and_which_are_safe(url: str) -> None:

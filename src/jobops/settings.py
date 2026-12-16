@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     jobops_retention_days: int = Field(default=14, ge=1)
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    #: How many postings a scoring session takes when the user names no number (JOB-44).
+    jobops_score_limit: int = Field(default=30, ge=1, le=100)
     #: Only postings with a location in this list are stored (JOB-60). Labels as the
     #: location parser writes them. Env example:
     #: JOBOPS_TARGET_LOCATIONS=["Bengaluru, India", "Hyderabad, India", "Remote, India"]
