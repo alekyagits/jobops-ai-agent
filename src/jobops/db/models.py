@@ -372,6 +372,27 @@ class Application(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ApplicationEvent(Base):
+    """One change of an application's stage (R8.1, JOB-49).
+
+    ``from_state`` is empty for the first event, when the job entered the tracker.
+    Written only by ``jobops.tracker``, together with ``application.state``.
+    """
+
+    __tablename__ = "application_event"
+    __table_args__ = (
+        CheckConstraint(_in("from_state", APPLICATION_STATES), name="from_state"),
+        CheckConstraint(_in("to_state", APPLICATION_STATES), name="to_state"),
+        Index("ix_application_event_application_id", "application_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("application.id", ondelete="CASCADE"))
+    from_state: Mapped[str | None] = mapped_column(String(16))
+    to_state: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 
