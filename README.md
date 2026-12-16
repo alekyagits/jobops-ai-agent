@@ -278,6 +278,11 @@ Every job has three buttons:
 **Show** lists the saved, applied or skipped jobs, whatever their age, and each choice can be
 undone. Undo also removes the label.
 
+A tracked job is at one of six stages: saved, applied, interviewing, offer, rejected or
+withdrawn. `jobops/tracker.py` says which moves are allowed and writes a dated event for each
+one. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
+posting is never deleted.
+
 Postings older than 60 days are left out here, in `make top` and in scoring sessions, since
 many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
 `.env` and run `make up` to change the limit.

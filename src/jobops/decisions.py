@@ -10,7 +10,8 @@ change in one transaction.
 
 An application that is already sent is never dropped by a click on skip or undo; save
 turns "applied" back into "saved" to correct a slip. Later stages (interviewing, offer and
-so on) belong to the tracker and are left alone here.
+so on) belong to ``jobops.tracker`` and are left alone here. Skip and undo remove a saved job
+from the tracker together with its history.
 """
 
 from __future__ import annotations
@@ -19,11 +20,11 @@ from datetime import datetime
 from typing import Literal, get_args
 
 from sqlalchemy import ColumnElement, Engine, delete, exists, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Application, EvalLabel, Posting
 from jobops.evals import store_labels
+from jobops.tracker import change_stage
 
 type Action = Literal["save", "skip", "applied", "undo"]
 ACTIONS: tuple[str, ...] = get_args(Action.__value__)
@@ -65,24 +66,11 @@ def decide(engine: Engine, profile_id: int, posting_id: int, action: Action, now
             if action == "skip":
                 s.execute(delete(Application).where(*mine))
             else:
-                _track(s, profile_id, posting_id, "saved" if action == "save" else action, now)
+                stage = "saved" if action == "save" else "applied"
+                change_stage(s, profile_id, posting_id, stage, now)
             verdict = "bad" if action == "skip" else "good"
             store_labels(
                 s, profile_id, {posting.fingerprint: (verdict, old.note if old else None)}, now
             )
         s.commit()
     return True
-
-
-def _track(s: Session, profile_id: int, posting_id: int, state: str, now: datetime) -> None:
-    """Create or move the tracker entry; repeating the same state keeps its date."""
-    stmt = insert(Application).values(
-        profile_id=profile_id, posting_id=posting_id, state=state, created_at=now, changed_at=now
-    )
-    s.execute(
-        stmt.on_conflict_do_update(
-            constraint="uq_application_profile_id_posting_id",
-            set_={"state": stmt.excluded.state, "changed_at": stmt.excluded.changed_at},
-            where=Application.state != stmt.excluded.state,
-        )
-    )
