@@ -22,6 +22,7 @@
       {% endfor %}
     </nav>
     {% endif %}
+    {% if profile %}<a class="add-link" href="/add?{{ {'profile': profile.slug} | urlencode }}">Add a job</a>{% endif %}
   </header>
   <main>
     {% block main %}{% endblock %}

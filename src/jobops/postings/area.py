@@ -28,9 +28,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from opentelemetry import trace
-from sqlalchemy import Engine, and_, delete, func, select
+from sqlalchemy import Engine, and_, delete, exists, func, select
 
-from jobops.db.models import Posting
+from jobops.db.models import Posting, PostingSource
 from jobops.postings.location import canonical_city
 from jobops.postings.schema import NormalizedPosting
 from jobops.retention import _tracked  # pyright: ignore[reportPrivateUsage]
@@ -86,9 +86,15 @@ class PurgeReport:
 def purge_outside(
     engine: Engine, area: frozenset[str] | None = None, dry_run: bool = False
 ) -> PurgeReport:
-    """Delete stored postings with no location in the area, in one transaction."""
+    """Delete stored postings with no location in the area, in one transaction.
+
+    Jobs added by hand stay: a person chose them, wherever they are.
+    """
     area = area or target_area()
-    outside = ~Posting.locations.overlap(sorted(area))
+    by_hand = exists().where(
+        PostingSource.posting_id == Posting.id, PostingSource.source == "manual"
+    )
+    outside = and_(~Posting.locations.overlap(sorted(area)), ~by_hand)
     with tracer.start_as_current_span("area purge") as span, engine.begin() as conn:
         tracked = _tracked(conn)
         deletable = outside if tracked is None else and_(outside, ~tracked)

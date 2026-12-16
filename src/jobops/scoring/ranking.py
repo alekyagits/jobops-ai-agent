@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, and_, case, func, select
+from sqlalchemy import ColumnElement, Engine, and_, case, exists, func, select
 from sqlalchemy.orm import Session
 
-from jobops.db.models import AgentScore, Application, Posting, Prescore, Profile
+from jobops.db.models import AgentScore, Application, Posting, PostingSource, Prescore, Profile
 from jobops.decisions import is_skipped
 from jobops.scoring.listed import is_listed, max_age_days, posted
 from jobops.scoring.rules import is_role
@@ -63,6 +63,7 @@ class RankedJob:
     score: float
     by_agent: bool
     closed: bool
+    manual: bool  # added by hand
     decision: str | None  # a tracker stage, "skipped" or nothing yet
     decided_at: datetime | None  # when the tracker stage was reached
 
@@ -90,6 +91,15 @@ def list_profiles(engine: Engine) -> list[ProfileChoice]:
             )
             for p in rows
         ]
+
+
+def is_manual() -> ColumnElement[bool]:
+    """For a query on ``Posting``: added by hand, whether or not a board lists it too."""
+    return (
+        exists()
+        .where(PostingSource.posting_id == Posting.id, PostingSource.source == "manual")
+        .correlate(Posting)
+    )
 
 
 def ranked_jobs(
@@ -144,6 +154,7 @@ def ranked_jobs(
                     score.label("score"),
                     AgentScore.id.is_not(None).label("by_agent"),
                     Posting.status,
+                    is_manual().label("manual"),
                     case((skipped, "skipped"), else_=Application.state).label("decision"),
                     Application.changed_at,
                 )
@@ -179,6 +190,7 @@ def ranked_jobs(
                 score=float(r.score),
                 by_agent=r.by_agent,
                 closed=r.status == "closed",
+                manual=r.manual,
                 decision=r.decision,
                 decided_at=r.changed_at,
             )

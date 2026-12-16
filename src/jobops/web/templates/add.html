@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Add a job - JobOps{% endblock %}
+{% macro error(name) %}{% if errors[name] %}<span class="error" id="{{ name }}-error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+{% macro invalid(name) %}{% if errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}{% endmacro %}
+{% macro field(name, label, type="text", example="") %}
+<label>{{ label }}
+  <input type="{{ type }}" name="{{ name }}" value="{{ form[name] }}"{% if limits[name] %} maxlength="{{ limits[name] }}"{% endif %}{% if example %} placeholder="{{ example }}"{% endif %}{{ invalid(name) }}>
+  {{ error(name) }}
+</label>
+{% endmacro %}
+{% block main %}
+{% set query = {"profile": profile.slug} | urlencode %}
+<h1>Add a job</h1>
+<p class="intro">For a job you found yourself, such as on LinkedIn or Naukri. It is scored like the others.</p>
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+{% if errors %}<p class="notice" role="alert">Nothing was added yet. See the notes below.</p>{% endif %}
+<form class="add" method="post" action="/add?{{ query }}" autocomplete="off" novalidate>
+  {{ field("url", "Link (optional)", "url") }}
+  <div>
+    <button formaction="/add/read?{{ query }}">Fill in from the link</button>
+    <p class="hint">Works on many company career pages. For LinkedIn, Naukri, Indeed, foundit and Instahyre, copy the job's text into the boxes below.</p>
+  </div>
+  {{ field("title", "Job title") }}
+  {{ field("company", "Company") }}
+  {{ field("location", "Location", example="Hyderabad; Bengaluru") }}
+  <div class="pair">
+    <label>Work mode
+      <select name="work_mode"{{ invalid("work_mode") }}>
+        {% for value, text in [("", "Not stated"), ("onsite", "On-site"), ("hybrid", "Hybrid"), ("remote", "Remote")] %}
+        <option value="{{ value }}"{% if value == form.work_mode %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+      {{ error("work_mode") }}
+    </label>
+    <label>Posted on (optional)
+      <input type="date" name="posted" value="{{ form.posted }}" max="{{ today }}"{{ invalid("posted") }}>
+      {{ error("posted") }}
+    </label>
+  </div>
+  <label>Job description
+    <textarea name="description" rows="14" maxlength="{{ limits.description }}"{{ invalid("description") }}>
+{{ form.description }}</textarea>
+    {{ error("description") }}
+  </label>
+  <div><button class="primary">Add job</button></div>
+</form>
+{% endblock %}

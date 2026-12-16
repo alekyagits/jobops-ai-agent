@@ -11,6 +11,9 @@ After a run has stored what it found (``jobops.postings.dedupe``), ``close_missi
 3. closes postings of companies switched off in the watchlist, since nobody checks them
    any more.
 
+A job added by hand has no board to check, so it is left open, also when its company is
+switched off. Once a board lists it too, only the board's listings decide.
+
 Seeing a listing again resets its misses (in the upsert), and a closed posting that
 comes back is labelled ``reposted``.
 """
@@ -56,17 +59,21 @@ def close_missing(
             )
             s.execute(missed)
 
-        still_listed = exists().where(
-            PostingSource.posting_id == Posting.id,
-            PostingSource.missed_runs < MISSES_TO_CLOSE,
-        )
+        listing = exists().where(PostingSource.posting_id == Posting.id)
+        on_a_board = listing.where(PostingSource.source != "manual")
+        still_listed = on_a_board.where(PostingSource.missed_runs < MISSES_TO_CLOSE)
+        only_by_hand = listing.where(PostingSource.source == "manual") & ~on_a_board
         switched_off = Posting.company_id.in_(
             select(Company.id).where(Company.watchlist.is_(False))
         )
         closed_ids = list(
             s.scalars(
                 update(Posting)
-                .where(Posting.status != "closed", or_(~still_listed, switched_off))
+                .where(
+                    Posting.status != "closed",
+                    ~only_by_hand,
+                    or_(~still_listed, switched_off),
+                )
                 .values(status="closed", closed_at=func.now())
                 .returning(Posting.id)
             )

@@ -78,7 +78,9 @@ def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None
             .where(PostingSource.posting_id == posting_id)
             .order_by(PostingSource.last_seen_at.desc(), PostingSource.id)
         )
-        listings = {src.url: Listing(src.source, src.url, src.last_seen_at) for src in sources}
+        listings = {
+            (src.source, src.url): Listing(src.source, src.url, src.last_seen_at) for src in sources
+        }
         return JobCard(
             job=RankedJob(
                 posting_id=posting.id,
@@ -93,6 +95,7 @@ def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None
                 score=score.total,
                 by_agent=agent is not None,
                 closed=posting.status == "closed",
+                manual=any(li.source == "manual" for li in listings.values()),
                 decision="skipped" if skipped else tracked.state if tracked else None,
                 decided_at=tracked.changed_at if tracked else None,
             ),

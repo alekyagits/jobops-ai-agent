@@ -7,7 +7,7 @@ can be bookmarked. An unknown filter value counts as "any" rather than an error.
 
 The page shows personal data and has no login, so like ``/mcp`` it answers only to a local
 Host name: otherwise a web page could read it through DNS rebinding. For the same reason a
-button click counts only when it comes from JobOps' own pages (``own_page_only``).
+button click counts only when it comes from JobOps' own pages (``jobops.web.guards``).
 """
 
 from __future__ import annotations
@@ -34,11 +34,12 @@ from jobops.scoring.ranking import (
     list_profiles,
     ranked_jobs,
 )
+from jobops.web.add import add_router
+from jobops.web.guards import HEADERS, local_only, own_page_only
 
 HERE = Path(__file__).parent
 STATIC_DIR = HERE / "static"
 PAGE_SIZE = 50
-LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 MODE_LABELS = {
     "onsite": "On-site",
@@ -57,17 +58,6 @@ SHOW_LABELS = {"saved": "Saved", "applied": "Applied", "skipped": "Skipped"}
 MIN_SCORES = (50, 60, 70, 80, 90)
 MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 weeks",
             30: "Last 30 days"}  # fmt: skip
-
-HEADERS = {
-    "Cache-Control": "no-store",
-    "Content-Security-Policy": (
-        "default-src 'self'; object-src 'none'; base-uri 'none'; "
-        "form-action 'self'; frame-ancestors 'none'"
-    ),
-    "Referrer-Policy": "same-origin",
-    "Vary": "HX-Request",
-    "X-Content-Type-Options": "nosniff",
-}
 
 
 @dataclass(frozen=True)
@@ -144,20 +134,6 @@ def web_link(url: str) -> str | None:
     except ValueError:
         return None
     return url if parts.scheme in ("http", "https") and parts.netloc else None
-
-
-def local_only(request: Request) -> None:
-    if request.url.hostname not in LOCAL_HOSTS:
-        raise HTTPException(421, "JobOps answers only on 127.0.0.1 and localhost")
-
-
-def own_page_only(request: Request) -> None:
-    """Refuse a click sent by another website: there is no login to protect the buttons."""
-    site = request.headers.get("Sec-Fetch-Site")
-    origin = request.headers.get("Origin")
-    own = f"{request.url.scheme}://{request.url.netloc}"
-    if site != "same-origin" if site is not None else origin != own:
-        raise HTTPException(403, "only JobOps' own pages can do this")
 
 
 def _posting_id(text: str) -> int | None:
@@ -307,4 +283,5 @@ def jobs_router(
             headers=HEADERS,
         )
 
+    router.include_router(add_router(engine, templates, clock))
     return router
