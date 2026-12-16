@@ -231,7 +231,7 @@ def test_an_unknown_posting(db: Engine, key: str) -> None:
 
 
 def test_an_unknown_profile(db: Engine) -> None:
-    with pytest.raises(UnknownTask, match="no such profile: nobody"):
+    with pytest.raises(UnknownTask, match="no such profile: 'nobody'; known: example"):
         make_backend([ScoreJob(db, "nobody")]).pending("score", 1)
 
 

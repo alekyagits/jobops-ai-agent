@@ -145,6 +145,22 @@ def _digest(person: Mapping[str, Any], weights: Mapping[str, int], posting: Post
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def find_profile(s: Session, slug: str) -> Profile:
+    profile = s.scalar(select(Profile).where(Profile.slug == slug))
+    if profile is None:
+        known = ", ".join(s.scalars(select(Profile.slug).order_by(Profile.slug))) or "none"
+        raise UnknownTask(f"no such profile: {slug[:64]!r}; known: {known}")
+    return profile
+
+
+def find_open_posting(s: Session, key: str) -> Posting:
+    is_id = key.isascii() and key.isdigit() and len(key) <= 18  # fits a bigint
+    posting = s.get(Posting, int(key)) if is_id else None
+    if posting is None or posting.status == "closed":
+        raise UnknownTask(f"no open posting with id {key[:40]!r}")
+    return posting
+
+
 # --- the job ---------------------------------------------------------------------------
 
 
@@ -171,7 +187,7 @@ class ScoreJob(LLMJob[ScoreResult]):
     def pending(self, limit: int) -> list[str]:
         """Open postings without a current agent score, best pre-score first."""
         with Session(self._engine) as s:
-            profile = self._profile(s)
+            profile = find_profile(s, self._slug)
             person = self._person(s, profile)
             rows = s.execute(
                 select(Posting, AgentScore.inputs_sha256)
@@ -196,18 +212,18 @@ class ScoreJob(LLMJob[ScoreResult]):
 
     def context(self, key: str) -> Mapping[str, Any]:
         with Session(self._engine) as s:
-            profile = self._profile(s)
+            profile = find_profile(s, self._slug)
             return {
                 **self._person(s, profile),
-                "posting": posting_context(self._posting(s, key)),
+                "posting": posting_context(find_open_posting(s, key)),
             }
 
     def save(self, key: str, result: ScoreResult, author: Author) -> None:
         """Store the score, replacing an older one for the same posting and profile."""
         now = self._clock()
         with Session(self._engine) as s:
-            profile = self._profile(s)
-            posting = self._posting(s, key)
+            profile = find_profile(s, self._slug)
+            posting = find_open_posting(s, key)
             ratings: dict[str, Rating] = {d: getattr(result, d) for d in RATED}
             fraction, note = freshness_fit(posting.posted_at or posting.first_seen_at, now)
             ratings["freshness"] = Rating(rating=round(fraction * 100), note=note)
@@ -236,21 +252,8 @@ class ScoreJob(LLMJob[ScoreResult]):
             s.commit()
         log.info("agent score %s for posting %s: %s", self._slug, key, values["total"])
 
-    def _profile(self, s: Session) -> Profile:
-        profile = s.scalar(select(Profile).where(Profile.slug == self._slug))
-        if profile is None:
-            raise UnknownTask(f"no such profile: {self._slug} (run `make profiles`)")
-        return profile
-
     def _person(self, s: Session, profile: Profile) -> dict[str, Any]:
         return {
             "profile": profile_context(profile),
             "experience_bank": bank_context(s, profile.id),
         }
-
-    def _posting(self, s: Session, key: str) -> Posting:
-        is_id = key.isascii() and key.isdigit() and len(key) <= 18  # fits a bigint
-        posting = s.get(Posting, int(key)) if is_id else None
-        if posting is None or posting.status == "closed":
-            raise UnknownTask(f"no open posting with id {key[:40]!r}")
-        return posting

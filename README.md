@@ -31,6 +31,7 @@ make down                # stop (data volumes are kept)
 | --- | --- |
 | Worker | no port; runs the schedule (`docker compose logs worker`) |
 | App | http://127.0.0.1:8000 (health: `/healthz`, demo trace: `/hello`) |
+| MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, no login) |
 | Grafana | http://127.0.0.1:3000 |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
 | OTLP | gRPC `127.0.0.1:4317`, HTTP `127.0.0.1:4318` |
@@ -225,7 +226,19 @@ profile changes. The model is not sent your name, resume path, employers' names 
 unless you wrote them in a bullet.
 
 Work runs through one interface ([ADR 0005](docs/adr/0005-one-interface-for-llm-work.md)).
-The MCP server that hands it to an agent session is still to come.
+The app serves an MCP server at `http://127.0.0.1:8000/mcp`; add that URL to your agent as
+an HTTP server. It works only on this computer and has five tools:
+
+| Tool | What it does |
+| --- | --- |
+| `get_profile` | target roles, experience, locations and hard filters |
+| `get_experience_bank` | roles, projects, bullets and skills |
+| `list_unscored_postings` | how to score, and the best postings without a current score |
+| `get_posting` | one posting with its description |
+| `submit_score` | checks and saves a score |
+
+Your agent sends what it reads to its model provider. Failed tool calls count in the
+metric `jobops.mcp.tool_errors`.
 
 ## Eval set
 
