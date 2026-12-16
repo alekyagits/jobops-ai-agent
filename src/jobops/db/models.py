@@ -347,6 +347,31 @@ class AgentScore(Base):
     scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+APPLICATION_STATES = ("saved", "applied", "interviewing", "offer", "rejected", "withdrawn")
+
+
+class Application(Base):
+    """One posting in a profile's tracker, with its current stage (R8, JOB-47).
+
+    The posting cannot be deleted while it is tracked. ``changed_at`` is when the current
+    stage was reached.
+    """
+
+    __tablename__ = "application"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "posting_id", name="uq_application_profile_id_posting_id"),
+        CheckConstraint(_in("state", APPLICATION_STATES), name="state"),
+        Index("ix_application_posting_id", "posting_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="RESTRICT"))
+    state: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 

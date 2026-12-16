@@ -12,7 +12,8 @@ from datetime import datetime
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from jobops.db.models import AgentScore, Posting, PostingSource, Prescore, Profile
+from jobops.db.models import AgentScore, Application, Posting, PostingSource, Prescore, Profile
+from jobops.decisions import is_skipped
 from jobops.scoring.ranking import RankedJob
 from jobops.scoring.rules import DIMENSIONS
 
@@ -38,7 +39,6 @@ class Listing:
 @dataclass(frozen=True)
 class JobCard:
     job: RankedJob
-    closed: bool
     prescore: float
     parts: tuple[Part, ...]
     why: str | None  # only an agent writes one
@@ -54,17 +54,22 @@ def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None
     """The card, or None when the posting does not exist or has no score for the profile."""
     with Session(engine) as s:
         row = s.execute(
-            select(Posting, Prescore, Profile.weights)
+            select(Posting, Prescore, Profile.weights, is_skipped(profile_id))
             .join(Prescore, Prescore.posting_id == Posting.id)
             .join(Profile, Profile.id == Prescore.profile_id)
             .where(Posting.id == posting_id, Prescore.profile_id == profile_id)
         ).one_or_none()
         if row is None:
             return None
-        posting, pre, weights = row
+        posting, pre, weights, skipped = row
         agent = s.scalar(
             select(AgentScore).where(
                 AgentScore.posting_id == posting_id, AgentScore.profile_id == profile_id
+            )
+        )
+        tracked = s.scalar(
+            select(Application).where(
+                Application.posting_id == posting_id, Application.profile_id == profile_id
             )
         )
         score = agent or pre
@@ -87,8 +92,10 @@ def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None
                 posted_at=posting.posted_at or posting.first_seen_at,
                 score=score.total,
                 by_agent=agent is not None,
+                closed=posting.status == "closed",
+                decision="skipped" if skipped else tracked.state if tracked else None,
+                decided_at=tracked.changed_at if tracked else None,
             ),
-            closed=posting.status == "closed",
             prescore=pre.total,
             parts=tuple(_part(d, score, weights.get(d, 0)) for d in DIMENSIONS),
             why=agent.why if agent else None,

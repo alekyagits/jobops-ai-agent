@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import AgentScore, ExperienceEntry, Posting, Prescore, Profile
+from jobops.decisions import is_skipped
 from jobops.llm import Author, LLMJob, UnknownTask
 from jobops.scoring.listed import is_listed
 from jobops.scoring.rules import DIMENSIONS, freshness_fit
@@ -186,7 +187,8 @@ class ScoreJob(LLMJob[ScoreResult]):
         return ScoreResult
 
     def pending(self, limit: int) -> list[str]:
-        """Recent open postings without a current agent score, best pre-score first."""
+        """Recent open postings without a current agent score, best pre-score first.
+        Skipped postings are left out: the person has already said no."""
         with Session(self._engine) as s:
             profile = find_profile(s, self._slug)
             person = self._person(s, profile)
@@ -198,7 +200,11 @@ class ScoreJob(LLMJob[ScoreResult]):
                     (AgentScore.posting_id == Posting.id)
                     & (AgentScore.profile_id == Prescore.profile_id),
                 )
-                .where(Prescore.profile_id == profile.id, is_listed(self._clock()))
+                .where(
+                    Prescore.profile_id == profile.id,
+                    is_listed(self._clock()),
+                    ~is_skipped(profile.id),
+                )
                 .order_by(Prescore.total.desc(), Posting.posted_at.desc().nulls_last(), Posting.id)
                 .execution_options(yield_per=100)
             )

@@ -2,24 +2,31 @@
 
 The final score is the agent score when there is one, else the pre-score; both are 0-100
 with the same weights. Filters hide postings, they never change a score.
+
+Skipped postings are left out. The saved, applied and skipped views show everything with
+that decision, however old and even when closed (JOB-47).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, func, select
+from sqlalchemy import ColumnElement, Engine, and_, case, func, select
 from sqlalchemy.orm import Session
 
-from jobops.db.models import AgentScore, Posting, Prescore, Profile
+from jobops.db.models import AgentScore, Application, Posting, Prescore, Profile
+from jobops.decisions import is_skipped
 from jobops.scoring.listed import is_listed, max_age_days, posted
 from jobops.scoring.rules import is_role
 
 #: A profile's place "India" means remote work within India, which postings write two ways.
 ANYWHERE_IN_INDIA = "India"
 INDIA_LABELS = ("Remote, India", "India")
+
+
+type Show = Literal["saved", "applied", "skipped"]
 
 
 @dataclass(frozen=True)
@@ -39,6 +46,7 @@ class JobFilter:
     work_mode: str | None = None
     min_score: int | None = None
     max_age_days: int | None = None
+    show: Show | None = None  # None: recent open postings that are not skipped
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,9 @@ class RankedJob:
     posted_at: datetime  # when we first saw it, if the source gives no date
     score: float
     by_agent: bool
+    closed: bool
+    decision: str | None  # a tracker stage, "skipped" or nothing yet
+    decided_at: datetime | None  # when the tracker stage was reached
 
 
 @dataclass(frozen=True)
@@ -62,7 +73,7 @@ class JobPage:
     page: int  # from 1; the last page when a later one was asked for
     pages: int
     matching: int
-    open_total: int  # recent open postings for the profile, before filters
+    total: int  # postings in this view, before filters
     max_age_days: int  # older postings are left out
 
 
@@ -86,8 +97,20 @@ def ranked_jobs(
 ) -> JobPage:
     """One page of a profile's open postings, highest final score first."""
     score = func.coalesce(AgentScore.total, Prescore.total)
-    listed: list[ColumnElement[bool]] = [Prescore.profile_id == profile_id, is_listed(now)]
-    where = list(listed)
+    skipped = is_skipped(profile_id)
+    in_view: ColumnElement[bool]
+    match wanted.show:
+        case None:
+            in_view = is_listed(now) & ~skipped
+        case "skipped":
+            in_view = skipped
+        case "saved":
+            in_view = Application.state == "saved"
+        case "applied":  # and every later stage
+            in_view = Application.state != "saved"
+    view: list[ColumnElement[bool]] = [Prescore.profile_id == profile_id, in_view]
+    where = list(view)
+    tracked = and_(Application.posting_id == Posting.id, Application.profile_id == profile_id)
     if wanted.city is not None:
         labels = INDIA_LABELS if wanted.city == ANYWHERE_IN_INDIA else (f"{wanted.city}, India",)
         where.append(Posting.locations.overlap(list(labels)))
@@ -99,11 +122,12 @@ def ranked_jobs(
         where.append(posted() >= now - timedelta(days=wanted.max_age_days))
 
     with Session(engine) as s:
-        open_total = s.scalar(
+        total = s.scalar(
             select(func.count())
             .select_from(Prescore)
             .join(Posting, Posting.id == Prescore.posting_id)
-            .where(*listed)
+            .outerjoin(Application, tracked)
+            .where(*view)
         )
         rows: list[Any] = list(
             s.execute(
@@ -119,6 +143,9 @@ def ranked_jobs(
                     posted().label("posted"),
                     score.label("score"),
                     AgentScore.id.is_not(None).label("by_agent"),
+                    Posting.status,
+                    case((skipped, "skipped"), else_=Application.state).label("decision"),
+                    Application.changed_at,
                 )
                 .join(Prescore, Prescore.posting_id == Posting.id)
                 .outerjoin(
@@ -126,6 +153,7 @@ def ranked_jobs(
                     (AgentScore.posting_id == Posting.id)
                     & (AgentScore.profile_id == Prescore.profile_id),
                 )
+                .outerjoin(Application, tracked)
                 .where(*where)
                 .order_by(score.desc(), posted().desc(), Posting.id)
             )
@@ -150,12 +178,15 @@ def ranked_jobs(
                 posted_at=r.posted,
                 score=float(r.score),
                 by_agent=r.by_agent,
+                closed=r.status == "closed",
+                decision=r.decision,
+                decided_at=r.changed_at,
             )
             for r in rows[(page - 1) * size : page * size]
         ),
         page=page,
         pages=pages,
         matching=len(rows),
-        open_total=open_total or 0,
+        total=total or 0,
         max_age_days=max_age_days(),
     )

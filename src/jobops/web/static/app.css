@@ -53,7 +53,7 @@ h1 { margin: 1.5rem 0 1rem; font-size: 1.5rem; line-height: 1.25; }
 
 .filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
   gap: 0.75rem;
   align-items: end;
 }
@@ -176,3 +176,25 @@ main > h2, .skills h2 { margin: 1.75rem 0 0.5rem; font-size: 1.125rem; line-heig
 .description { margin-top: 1.75rem; }
 .description summary { cursor: pointer; font-weight: 600; }
 .description div { max-width: 42rem; margin-top: 0.75rem; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Save, skip and applied */
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+
+.actions button {
+  min-height: 2rem;
+  padding: 0.125rem 0.75rem;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.actions button:hover { border-color: var(--accent); }
+.actions button.quiet { padding: 0.125rem 0.25rem; border-color: transparent; color: var(--accent); text-decoration: underline; }
+.decision { color: var(--accent); font-size: 0.875rem; }
+.jobs > li.skipped { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; color: var(--muted); }
+.skipped .actions { margin: 0; }
+.skipped .decision { color: inherit; }

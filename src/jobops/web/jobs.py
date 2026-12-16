@@ -1,11 +1,13 @@
-"""The ranked job list at ``/`` (R6.1, JOB-45) and the job card at ``/jobs/ID`` (JOB-46).
+"""The ranked job list at ``/`` (R6.1, JOB-45) and the job card at ``/jobs/ID`` (JOB-46),
+both with save, skip and applied buttons (JOB-47).
 
 The server renders everything. HTMX swaps the list when a filter changes; without
 JavaScript the same form works with its Apply button. Filters live in the URL, so a view
 can be bookmarked. An unknown filter value counts as "any" rather than an error.
 
 The page shows personal data and has no login, so like ``/mcp`` it answers only to a local
-Host name: otherwise a web page could read it through DNS rebinding.
+Host name: otherwise a web page could read it through DNS rebinding. For the same reason a
+button click counts only when it comes from JobOps' own pages (``own_page_only``).
 """
 
 from __future__ import annotations
@@ -14,18 +16,21 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
+from jobops.decisions import ACTIONS, Action, decide
 from jobops.scoring.card import job_card
 from jobops.scoring.ranking import (
     ANYWHERE_IN_INDIA,
     JobFilter,
     ProfileChoice,
+    Show,
     list_profiles,
     ranked_jobs,
 )
@@ -48,6 +53,7 @@ PART_LABELS = {
     "location": "Location",
     "freshness": "Freshness",
 }
+SHOW_LABELS = {"saved": "Saved", "applied": "Applied", "skipped": "Skipped"}
 MIN_SCORES = (50, 60, 70, 80, 90)
 MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 weeks",
             30: "Last 30 days"}  # fmt: skip
@@ -58,7 +64,7 @@ HEADERS = {
         "default-src 'self'; object-src 'none'; base-uri 'none'; "
         "form-action 'self'; frame-ancestors 'none'"
     ),
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Vary": "HX-Request",
     "X-Content-Type-Options": "nosniff",
 }
@@ -86,6 +92,7 @@ def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
         Select("mode", "Work mode", "Any work mode", list(MODE_LABELS.items())),
         Select("score", "Score", "Any score", [(str(n), f"{n} or more") for n in MIN_SCORES]),
         Select("days", "Posted", "Any time", [(str(d), text) for d, text in MAX_AGES.items()]),
+        Select("show", "Show", "All but skipped", list(SHOW_LABELS.items())),
     ]
     chosen: list[Select] = []
     for spec in specs:
@@ -104,6 +111,7 @@ def _job_filter(values: Mapping[str, str]) -> JobFilter:
         work_mode=values.get("mode"),
         min_score=int(values["score"]) if "score" in values else None,
         max_age_days=int(values["days"]) if "days" in values else None,
+        show=cast("Show | None", values.get("show")),
     )
 
 
@@ -143,6 +151,15 @@ def local_only(request: Request) -> None:
         raise HTTPException(421, "JobOps answers only on 127.0.0.1 and localhost")
 
 
+def own_page_only(request: Request) -> None:
+    """Refuse a click sent by another website: there is no login to protect the buttons."""
+    site = request.headers.get("Sec-Fetch-Site")
+    origin = request.headers.get("Origin")
+    own = f"{request.url.scheme}://{request.url.netloc}"
+    if site != "same-origin" if site is not None else origin != own:
+        raise HTTPException(403, "only JobOps' own pages can do this")
+
+
 def _posting_id(text: str) -> int | None:
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 18 else None
 
@@ -179,6 +196,17 @@ def jobs_router(
         query = {"profile": profile.slug, **values}
         return f"{path}?" + urlencode(query | ({"page": str(page)} if page > 1 else {}))
 
+    def links(profile: ProfileChoice, values: Mapping[str, str], page: int) -> dict[str, object]:
+        """Addresses for one job that remember the list's filters, and which view is shown."""
+
+        def job_url(posting_id: int) -> str:
+            return address(f"/jobs/{posting_id}", profile, values, page)
+
+        def action_url(posting_id: int, action: str, view: str) -> str:
+            return address(f"/jobs/{posting_id}/{action}", profile, values, page) + f"&view={view}"
+
+        return {"job_url": job_url, "action_url": action_url, "show": values.get("show")}
+
     @router.get("/", response_class=HTMLResponse)
     def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """The best open postings for one profile, with filters."""
@@ -202,9 +230,6 @@ def jobs_router(
         def url(page: int) -> str:
             return address("/", profile, values, page)
 
-        def job_url(posting_id: int) -> str:
-            return address(f"/jobs/{posting_id}", profile, values, result.page)
-
         partial = request.headers.get("HX-Request") == "true"
         return templates.TemplateResponse(
             request,
@@ -217,7 +242,7 @@ def jobs_router(
                 "result": result,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
-                "job_url": job_url,
+                **links(profile, values, result.page),
                 "now": now,
             },
             headers=HEADERS | ({"HX-Push-Url": url(result.page)} if partial else {}),
@@ -232,10 +257,12 @@ def jobs_router(
             return no_profile(request, profiles)
 
         values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        number = _page_number(params.get("page", ""))
         page = {
             "profiles": profiles,
             "profile": profile,
-            "back": address("/", profile, values, _page_number(params.get("page", ""))),
+            "back": address("/", profile, values, number),
+            **links(profile, values, number),
         }
         key = _posting_id(posting_id)
         card = job_card(engine, profile.id, key) if key is not None else None
@@ -247,6 +274,36 @@ def jobs_router(
             request,
             "job.html",
             {**helpers, **page, "card": card, "job": card.job, "now": clock()},
+            headers=HEADERS,
+        )
+
+    @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])
+    def act(request: Request, posting_id: str, action: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """Save, skip, applied or undo. An action that no longer fits the job's stage, such
+        as from an old tab, changes nothing; the answer shows the job as it is now."""
+        params = request.query_params
+        _, profile = find_profile(params)
+        key = _posting_id(posting_id)
+        if profile is None or key is None or action not in ACTIONS:
+            raise HTTPException(404)
+        if job_card(engine, profile.id, key) is None:
+            raise HTTPException(404)
+        now = clock()
+        decide(engine, profile.id, key, cast("Action", action), now)
+
+        values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        number = _page_number(params.get("page", ""))
+        in_list = params.get("view") == "row"
+        if request.headers.get("HX-Request") != "true":  # no JavaScript: load the page again
+            path = "/" if in_list else f"/jobs/{key}"
+            return RedirectResponse(address(path, profile, values, number), 303, HEADERS)
+        card = job_card(engine, profile.id, key)
+        if card is None:
+            raise HTTPException(404)
+        return templates.TemplateResponse(
+            request,
+            "_job.html" if in_list else "_decision.html",
+            {**helpers, **links(profile, values, number), "job": card.job, "now": now},
             headers=HEADERS,
         )
 

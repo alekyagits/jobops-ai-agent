@@ -5,8 +5,9 @@
 <h1>{{ job.title }}</h1>
 <p class="company">{{ job.company }}</p>
 <ul class="facts">{% include "_facts.html" %}</ul>
-{% if card.closed %}<p class="notice">This posting is closed: the company no longer lists it.</p>{% endif %}
+{% if job.closed %}<p class="notice">This posting is closed: the company no longer lists it.</p>{% endif %}
 {% with link = web_link(job.apply_url) %}{% if link %}<p><a class="open" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open the original posting</a></p>{% endif %}{% endwith %}
+{% include "_decision.html" %}
 
 <section class="total" aria-label="Score">
   <p><strong>{{ "%.1f" | format(job.score) }}</strong> of 100 <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span></p>

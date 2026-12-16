@@ -1,22 +1,8 @@
 {% if result.jobs %}
-<p class="count">{{ result.matching }} of {{ result.open_total }} open jobs from the last {{ result.max_age_days }} days, best score first</p>
+<p class="count">{{ result.matching }} of {{ result.total }} {% if show %}{{ show }} jobs{% else %}open jobs from the last {{ result.max_age_days }} days{% endif %}, best score first</p>
 <ol class="jobs" start="{{ first_rank }}">
   {% for job in result.jobs %}
-  {% set link = web_link(job.apply_url) %}
-  <li>
-    <div class="score">
-      <strong>{{ "%.1f" | format(job.score) }}</strong>
-      <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
-    </div>
-    <div class="job">
-      <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
-      <p class="company">{{ job.company }}</p>
-      <ul class="facts">
-        {% include "_facts.html" %}
-        {% if link %}<li><a href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Original posting: {{ job.title }}">Original posting</a></li>{% endif %}
-      </ul>
-    </div>
-  </li>
+  {% include "_job.html" %}
   {% endfor %}
 </ol>
 {% if result.pages > 1 %}
@@ -26,8 +12,10 @@
   {% if result.page < result.pages %}<a href="{{ url(result.page + 1) }}" hx-get="{{ url(result.page + 1) }}" rel="next">Next</a>{% endif %}
 </nav>
 {% endif %}
-{% elif result.open_total %}
-<p class="empty">None of the {{ result.open_total }} open jobs match these filters. Set one of them back to any, or clear them all.</p>
+{% elif result.total %}
+<p class="empty">None of the {{ result.total }} {{ show or 'open' }} jobs match these filters. Set one of them back to any, or clear them all.</p>
+{% elif show %}
+<p class="empty">No {{ show }} jobs yet. Use the buttons on a job to add one.</p>
 {% else %}
 <p class="empty">No scored jobs from the last {{ result.max_age_days }} days yet. They appear after the next ingestion run, or run <code>make prescore</code>.</p>
 {% endif %}
