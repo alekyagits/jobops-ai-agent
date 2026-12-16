@@ -1,0 +1,109 @@
+"""One posting with its full score for a profile: the job card (R5.3, R6.2, JOB-46).
+
+Shows the agent score when there is one, else the pre-score, like the job list. Closed
+and old postings still have a card, so a bookmark keeps working.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from jobops.db.models import AgentScore, Posting, PostingSource, Prescore, Profile
+from jobops.scoring.ranking import RankedJob
+from jobops.scoring.rules import DIMENSIONS
+
+
+@dataclass(frozen=True)
+class Part:
+    """One dimension of the score."""
+
+    name: str
+    points: float
+    weight: int  # the most points it can give
+    rating: int  # 0-100
+    note: str
+
+
+@dataclass(frozen=True)
+class Listing:
+    source: str
+    url: str
+    last_seen_at: datetime
+
+
+@dataclass(frozen=True)
+class JobCard:
+    job: RankedJob
+    closed: bool
+    prescore: float
+    parts: tuple[Part, ...]
+    why: str | None  # only an agent writes one
+    model: str | None
+    scored_at: datetime
+    matched_skills: tuple[str, ...]
+    missing_skills: tuple[str, ...]
+    listings: tuple[Listing, ...]
+    description: str
+
+
+def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None:
+    """The card, or None when the posting does not exist or has no score for the profile."""
+    with Session(engine) as s:
+        row = s.execute(
+            select(Posting, Prescore, Profile.weights)
+            .join(Prescore, Prescore.posting_id == Posting.id)
+            .join(Profile, Profile.id == Prescore.profile_id)
+            .where(Posting.id == posting_id, Prescore.profile_id == profile_id)
+        ).one_or_none()
+        if row is None:
+            return None
+        posting, pre, weights = row
+        agent = s.scalar(
+            select(AgentScore).where(
+                AgentScore.posting_id == posting_id, AgentScore.profile_id == profile_id
+            )
+        )
+        score = agent or pre
+        sources = s.scalars(
+            select(PostingSource)
+            .where(PostingSource.posting_id == posting_id)
+            .order_by(PostingSource.last_seen_at.desc(), PostingSource.id)
+        )
+        listings = {src.url: Listing(src.source, src.url, src.last_seen_at) for src in sources}
+        return JobCard(
+            job=RankedJob(
+                posting_id=posting.id,
+                title=posting.title,
+                company=posting.company_name,
+                locations=tuple(posting.locations),
+                work_mode=posting.work_mode,
+                experience_min=posting.experience_min,
+                experience_max=posting.experience_max,
+                apply_url=posting.apply_url,
+                posted_at=posting.posted_at or posting.first_seen_at,
+                score=score.total,
+                by_agent=agent is not None,
+            ),
+            closed=posting.status == "closed",
+            prescore=pre.total,
+            parts=tuple(_part(d, score, weights.get(d, 0)) for d in DIMENSIONS),
+            why=agent.why if agent else None,
+            model=agent.model if agent else None,
+            scored_at=score.scored_at,
+            matched_skills=tuple(score.matched_skills),
+            missing_skills=tuple(score.missing_skills),
+            listings=tuple(listings.values()),
+            description=posting.description_text or "",
+        )
+
+
+def _part(name: str, score: AgentScore | Prescore, weight: int) -> Part:
+    """Agent scores keep a rating and a note, pre-scores a 0-1 fraction and a reason."""
+    detail = score.details.get(name, {})
+    rating = detail.get("rating", round(detail.get("fraction", 0) * 100))
+    note = detail.get("note", detail.get("why", ""))
+    return Part(name, getattr(score, name), weight, rating, note)

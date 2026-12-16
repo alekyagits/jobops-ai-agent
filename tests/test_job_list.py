@@ -1,4 +1,4 @@
-"""The ranked job list (JOB-45): order, filters and what the page shows."""
+"""The ranked job list (JOB-45) and the job card (JOB-46)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 
-from jobops.db.models import AgentScore, Posting, Prescore, Profile
+from jobops.db.models import AgentScore, Posting, PostingSource, Prescore, Profile
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
@@ -21,7 +21,7 @@ from jobops.scoring import listed
 from jobops.scoring.prescore import score_stale
 from jobops.scoring.rules import is_role
 from jobops.web import jobs
-from jobops.web.jobs import jobs_router, posted_ago, web_link, years
+from jobops.web.jobs import days_ago, jobs_router, web_link, years
 
 EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
 NOW = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
@@ -90,7 +90,8 @@ def titles(html: str) -> list[str]:
 
 
 def agent_score(engine: Engine, title: str, total: float, profile: str = "example") -> None:
-    parts = dict.fromkeys(("role_fit", "skills", "experience", "location", "freshness"), 0.0)
+    names = ("role_fit", "skills", "experience", "location", "freshness")
+    parts = dict.fromkeys(names, 0.0) | {"role_fit": 27.0}
     with Session(engine) as s:
         s.add(
             AgentScore(
@@ -98,7 +99,11 @@ def agent_score(engine: Engine, title: str, total: float, profile: str = "exampl
                 profile_id=s.scalars(select(Profile.id).where(Profile.slug == profile)).one(),
                 total=total,
                 **parts,
-                why="because",
+                why="Close to <b>the</b> target.",
+                details={n: {"rating": 90, "note": f"note on {n}"} for n in names},
+                matched_skills=["Python"],
+                missing_skills=["Terraform"],
+                scored_at=NOW - timedelta(days=2),
                 agent="test-agent",
                 model="test-model",
                 inputs_sha256="0" * 64,
@@ -290,7 +295,7 @@ def test_is_role(title: str, role: str, expected: bool) -> None:
 
 
 def test_small_texts() -> None:
-    assert [posted_ago(NOW - timedelta(days=d), NOW) for d in (-1, 0, 1, 9)] == [
+    assert [days_ago(NOW - timedelta(days=d), NOW) for d in (-1, 0, 1, 9)] == [
         "today", "today", "1 day ago", "9 days ago"
     ]  # fmt: skip
     assert [years(*r) for r in ((None, None), (3, None), (None, 2), (2, 2), (1.5, 4))] == [
@@ -298,3 +303,87 @@ def test_small_texts() -> None:
     ]  # fmt: skip
     assert web_link("https://[bad") is None
     assert web_link("//example.com/job") is None
+
+
+# --- the job card (JOB-46) --------------------------------------------------------------
+
+
+def card_path(engine: Engine, title: str) -> str:
+    with Session(engine) as s:
+        return f"/jobs/{s.scalars(select(Posting.id).where(Posting.title == title)).one()}"
+
+
+def test_the_card_explains_an_agent_score(db: Engine, client: TestClient) -> None:
+    agent_score(db, SRE, 65.5)
+    html = client.get(card_path(db, SRE)).text
+    assert "<strong>65.5</strong>" in html
+    assert re.findall(r'class="by[^>]*>([^<]+)', html) == ["Agent"]
+    assert "Scored by test-model 2 days ago. The pre-score was 80.0." in html
+    assert "Close to &lt;b&gt;the&lt;/b&gt; target." in html  # written by a model: escaped
+    assert re.findall(r'class="name">([^<]+)', html) == [
+        "Role fit", "Skills", "Experience", "Location", "Freshness"
+    ]  # fmt: skip
+    assert "27.0 of 30" in html
+    assert 'aria-label="90 of 100"' in html
+    assert "note on role_fit" in html
+    assert re.findall(r"<li>(Python|Terraform)</li>", html) == ["Python", "Terraform"]
+
+
+def test_the_card_falls_back_to_the_pre_score(db: Engine, client: TestClient) -> None:
+    html = client.get(card_path(db, SRE)).text
+    assert "<strong>80.0</strong>" in html
+    assert re.findall(r'class="by[^>]*>([^<]+)', html) == ["Pre-score"]
+    assert "No agent has read the description yet" in html
+    assert "<h2>Why</h2>" not in html
+    assert "posted 0 days ago" in html or "posted today" in html  # the rule's own reason
+    assert len(re.findall('class="bar"', html)) == 5
+
+
+def test_the_card_links_every_listing_once(db: Engine, client: TestClient) -> None:
+    path = card_path(db, SRE)
+    with Session(db) as s:
+        for n, url in enumerate(("https://x.example.com/a", "https://x.example.com/a", "data:x")):
+            s.add(
+                PostingSource(
+                    posting_id=int(path.rsplit("/", 1)[1]),
+                    source="lever",
+                    external_id=f"extra-{n}",
+                    url=url,
+                    last_seen_at=NOW,
+                )
+            )
+        s.commit()
+    html = client.get(path).text
+    assert html.count('href="https://x.example.com/a"') == 1
+    assert "data:x" not in html
+
+
+def test_the_list_links_to_the_card_and_back_keeps_the_filters(
+    db: Engine, client: TestClient
+) -> None:
+    path = card_path(db, SRE)
+    query = "?profile=example&amp;city=Hyderabad&amp;score=60"
+    assert f'<a href="{path}{query}">{SRE}</a>' in client.get("/?city=Hyderabad&score=60").text
+    html = client.get(path + query.replace("&amp;", "&") + "&page=2&evil=1").text
+    assert f'<a href="/{query}&amp;page=2">Back to the list</a>' in html
+
+
+def test_a_closed_or_old_posting_still_has_a_card(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        values = {"status": "closed", "posted_at": NOW - timedelta(days=400)}
+        s.execute(update(Posting).where(Posting.title == SRE).values(**values))
+        s.commit()
+    resp = client.get(card_path(db, SRE))
+    assert resp.status_code == 200
+    assert "This posting is closed" in resp.text
+
+
+@pytest.mark.parametrize("key", ["0", "999999999", "abc", "-1", "9" * 30])
+def test_no_such_job(client: TestClient, key: str) -> None:
+    resp = client.get(f"/jobs/{key}")
+    assert resp.status_code == 404
+    assert "No such job" in resp.text
+
+
+def test_the_card_needs_a_known_profile(db: Engine, client: TestClient) -> None:
+    assert client.get(card_path(db, SRE) + "?profile=nobody").status_code == 404

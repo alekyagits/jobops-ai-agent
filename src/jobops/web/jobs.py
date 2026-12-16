@@ -1,4 +1,4 @@
-"""The ranked job list at ``/`` (R6.1, JOB-45).
+"""The ranked job list at ``/`` (R6.1, JOB-45) and the job card at ``/jobs/ID`` (JOB-46).
 
 The server renders everything. HTMX swaps the list when a filter changes; without
 JavaScript the same form works with its Apply button. Filters live in the URL, so a view
@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
+from jobops.scoring.card import job_card
 from jobops.scoring.ranking import (
     ANYWHERE_IN_INDIA,
     JobFilter,
@@ -39,6 +40,13 @@ MODE_LABELS = {
     "hybrid": "Hybrid",
     "remote": "Remote",
     "unknown": "Not stated",
+}
+PART_LABELS = {
+    "role_fit": "Role fit",
+    "skills": "Skills",
+    "experience": "Experience",
+    "location": "Location",
+    "freshness": "Freshness",
 }
 MIN_SCORES = (50, 60, 70, 80, 90)
 MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 weeks",
@@ -103,8 +111,8 @@ def _page_number(text: str) -> int:
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 6 else 1
 
 
-def posted_ago(posted_at: datetime, now: datetime) -> str:
-    days = max(0, (now - posted_at).days)
+def days_ago(when: datetime, now: datetime) -> str:
+    days = max(0, (now - when).days)
     if days == 0:
         return "today"
     return "1 day ago" if days == 1 else f"{days} days ago"
@@ -135,27 +143,49 @@ def local_only(request: Request) -> None:
         raise HTTPException(421, "JobOps answers only on 127.0.0.1 and localhost")
 
 
+def _posting_id(text: str) -> int | None:
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 18 else None
+
+
 def jobs_router(
     engine: Engine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 ) -> APIRouter:
     router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
     templates = Jinja2Templates(directory=HERE / "templates")
+    helpers = {
+        "days_ago": days_ago,
+        "years": years,
+        "web_link": web_link,
+        "mode_labels": MODE_LABELS,
+        "part_labels": PART_LABELS,
+    }
+
+    def find_profile(params: Mapping[str, str]) -> tuple[list[ProfileChoice], ProfileChoice | None]:
+        """Every profile, and the one asked for; without a name, the first."""
+        profiles = list_profiles(engine)
+        slug = params.get("profile") or (profiles[0].slug if profiles else "")
+        return profiles, next((p for p in profiles if p.slug == slug), None)
+
+    def no_profile(request: Request, profiles: list[ProfileChoice]) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "no_profile.html",
+            {"profiles": profiles, "profile": None},
+            status_code=404 if profiles else 200,
+            headers=HEADERS,
+        )
+
+    def address(path: str, profile: ProfileChoice, values: Mapping[str, str], page: int) -> str:
+        query = {"profile": profile.slug, **values}
+        return f"{path}?" + urlencode(query | ({"page": str(page)} if page > 1 else {}))
 
     @router.get("/", response_class=HTMLResponse)
     def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """The best open postings for one profile, with filters."""
         params = request.query_params
-        profiles = list_profiles(engine)
-        slug = params.get("profile") or (profiles[0].slug if profiles else "")
-        profile = next((p for p in profiles if p.slug == slug), None)
+        profiles, profile = find_profile(params)
         if profile is None:
-            return templates.TemplateResponse(
-                request,
-                "no_profile.html",
-                {"profiles": profiles, "profile": None},
-                status_code=404 if profiles else 200,
-                headers=HEADERS,
-            )
+            return no_profile(request, profiles)
 
         selects = _selects(profile, params)
         values = {s.name: s.selected for s in selects if s.selected}
@@ -170,28 +200,54 @@ def jobs_router(
         )
 
         def url(page: int) -> str:
-            query = {"profile": profile.slug, **values}
-            return "/?" + urlencode(query | ({"page": str(page)} if page > 1 else {}))
+            return address("/", profile, values, page)
+
+        def job_url(posting_id: int) -> str:
+            return address(f"/jobs/{posting_id}", profile, values, result.page)
 
         partial = request.headers.get("HX-Request") == "true"
         return templates.TemplateResponse(
             request,
             "_results.html" if partial else "jobs.html",
             {
+                **helpers,
                 "profiles": profiles,
                 "profile": profile,
                 "selects": selects,
-                "filtered": bool(values),
                 "result": result,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
+                "job_url": job_url,
                 "now": now,
-                "posted_ago": posted_ago,
-                "years": years,
-                "web_link": web_link,
-                "mode_labels": MODE_LABELS,
             },
             headers=HEADERS | ({"HX-Push-Url": url(result.page)} if partial else {}),
+        )
+
+    @router.get("/jobs/{posting_id}", response_class=HTMLResponse)
+    def job(request: Request, posting_id: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        """One posting with its score explained. The list's filters come along for Back."""
+        params = request.query_params
+        profiles, profile = find_profile(params)
+        if profile is None:
+            return no_profile(request, profiles)
+
+        values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        page = {
+            "profiles": profiles,
+            "profile": profile,
+            "back": address("/", profile, values, _page_number(params.get("page", ""))),
+        }
+        key = _posting_id(posting_id)
+        card = job_card(engine, profile.id, key) if key is not None else None
+        if card is None:
+            return templates.TemplateResponse(
+                request, "no_job.html", page, status_code=404, headers=HEADERS
+            )
+        return templates.TemplateResponse(
+            request,
+            "job.html",
+            {**helpers, **page, "card": card, "job": card.job, "now": clock()},
+            headers=HEADERS,
         )
 
     return router
