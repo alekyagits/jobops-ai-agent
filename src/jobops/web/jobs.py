@@ -1,0 +1,197 @@
+"""The ranked job list at ``/`` (R6.1, JOB-45).
+
+The server renders everything. HTMX swaps the list when a filter changes; without
+JavaScript the same form works with its Apply button. Filters live in the URL, so a view
+can be bookmarked. An unknown filter value counts as "any" rather than an error.
+
+The page shows personal data and has no login, so like ``/mcp`` it answers only to a local
+Host name: otherwise a web page could read it through DNS rebinding.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import Engine
+
+from jobops.scoring.ranking import (
+    ANYWHERE_IN_INDIA,
+    JobFilter,
+    ProfileChoice,
+    list_profiles,
+    ranked_jobs,
+)
+
+HERE = Path(__file__).parent
+STATIC_DIR = HERE / "static"
+PAGE_SIZE = 50
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+MODE_LABELS = {
+    "onsite": "On-site",
+    "hybrid": "Hybrid",
+    "remote": "Remote",
+    "unknown": "Not stated",
+}
+MIN_SCORES = (50, 60, 70, 80, 90)
+MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 weeks",
+            30: "Last 30 days"}  # fmt: skip
+
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'self'; object-src 'none'; base-uri 'none'; "
+        "form-action 'self'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "Vary": "HX-Request",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+@dataclass(frozen=True)
+class Select:
+    """One filter of the form. The empty value is "any"."""
+
+    name: str
+    label: str
+    any_label: str
+    options: Sequence[tuple[str, str]]
+    selected: str = ""
+
+
+def _city_label(city: str) -> str:
+    return "Remote in India" if city == ANYWHERE_IN_INDIA else city
+
+
+def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
+    specs = [
+        Select("role", "Role", "Any role", [(r, r) for r in profile.roles]),
+        Select("city", "City", "Any city", [(c, _city_label(c)) for c in profile.cities]),
+        Select("mode", "Work mode", "Any work mode", list(MODE_LABELS.items())),
+        Select("score", "Score", "Any score", [(str(n), f"{n} or more") for n in MIN_SCORES]),
+        Select("days", "Posted", "Any time", [(str(d), text) for d, text in MAX_AGES.items()]),
+    ]
+    chosen: list[Select] = []
+    for spec in specs:
+        value = params.get(spec.name, "")
+        known = value in {v for v, _ in spec.options}
+        chosen.append(
+            Select(spec.name, spec.label, spec.any_label, spec.options, value if known else "")
+        )
+    return chosen
+
+
+def _job_filter(values: Mapping[str, str]) -> JobFilter:
+    return JobFilter(
+        role=values.get("role"),
+        city=values.get("city"),
+        work_mode=values.get("mode"),
+        min_score=int(values["score"]) if "score" in values else None,
+        max_age_days=int(values["days"]) if "days" in values else None,
+    )
+
+
+def _page_number(text: str) -> int:
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 6 else 1
+
+
+def posted_ago(posted_at: datetime, now: datetime) -> str:
+    days = max(0, (now - posted_at).days)
+    if days == 0:
+        return "today"
+    return "1 day ago" if days == 1 else f"{days} days ago"
+
+
+def years(low: float | None, high: float | None) -> str:
+    """``2-4 yrs``, ``3+ yrs``, or nothing when the posting does not say."""
+    if low is None and high is None:
+        return ""
+    if high is None:
+        return f"{low:g}+ yrs"
+    if low is None:
+        return f"up to {high:g} yrs"
+    return f"{low:g} yrs" if low == high else f"{low:g}-{high:g} yrs"
+
+
+def web_link(url: str) -> str | None:
+    """The link if it is http(s). Links come from job boards, so ``javascript:`` is not."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return url if parts.scheme in ("http", "https") and parts.netloc else None
+
+
+def local_only(request: Request) -> None:
+    if request.url.hostname not in LOCAL_HOSTS:
+        raise HTTPException(421, "JobOps answers only on 127.0.0.1 and localhost")
+
+
+def jobs_router(
+    engine: Engine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+) -> APIRouter:
+    router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
+    templates = Jinja2Templates(directory=HERE / "templates")
+
+    @router.get("/", response_class=HTMLResponse)
+    def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        """The best open postings for one profile, with filters."""
+        params = request.query_params
+        profiles = list_profiles(engine)
+        slug = params.get("profile") or (profiles[0].slug if profiles else "")
+        profile = next((p for p in profiles if p.slug == slug), None)
+        if profile is None:
+            return templates.TemplateResponse(
+                request,
+                "no_profile.html",
+                {"profiles": profiles, "profile": None},
+                status_code=404 if profiles else 200,
+                headers=HEADERS,
+            )
+
+        selects = _selects(profile, params)
+        values = {s.name: s.selected for s in selects if s.selected}
+        now = clock()
+        result = ranked_jobs(
+            engine,
+            profile.id,
+            _job_filter(values),
+            now,
+            _page_number(params.get("page", "")),
+            PAGE_SIZE,
+        )
+
+        def url(page: int) -> str:
+            query = {"profile": profile.slug, **values}
+            return "/?" + urlencode(query | ({"page": str(page)} if page > 1 else {}))
+
+        partial = request.headers.get("HX-Request") == "true"
+        return templates.TemplateResponse(
+            request,
+            "_results.html" if partial else "jobs.html",
+            {
+                "profiles": profiles,
+                "profile": profile,
+                "selects": selects,
+                "filtered": bool(values),
+                "result": result,
+                "first_rank": (result.page - 1) * PAGE_SIZE + 1,
+                "url": url,
+                "now": now,
+                "posted_ago": posted_ago,
+                "years": years,
+                "web_link": web_link,
+                "mode_labels": MODE_LABELS,
+            },
+            headers=HEADERS | ({"HX-Push-Url": url(result.page)} if partial else {}),
+        )
+
+    return router

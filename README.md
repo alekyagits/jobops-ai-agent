@@ -30,7 +30,7 @@ make down                # stop (data volumes are kept)
 | Service | URL |
 | --- | --- |
 | Worker | no port; runs the schedule (`docker compose logs worker`) |
-| App | http://127.0.0.1:8000 (health: `/healthz`, demo trace: `/hello`) |
+| App | http://127.0.0.1:8000 (job list; health: `/healthz`, demo trace: `/hello`) |
 | MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, no login, off until you pick an agent) |
 | Grafana | http://127.0.0.1:3000 |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
@@ -255,6 +255,19 @@ stops halfway loses nothing, and the next one goes on from there.
 Your agent sends what it reads to its model provider. Failed tool calls count in the
 metric `jobops.mcp.tool_errors`, and the gauge `jobops.score.backlog` shows how many open
 postings wait for a score, per profile (counted every 5 minutes).
+
+## Job list
+
+http://127.0.0.1:8000 lists a profile's open postings, best first. The score is the agent
+score when there is one, else the pre-score, and each job says which. Filter by role, city,
+work mode, lowest score and how long ago it was posted; the filters are in the address, so
+a view can be bookmarked. Role matches the job title against one of your target roles, with
+the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
+between them at the top.
+
+The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript build step.
+HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. There
+is no login: the app answers only on this computer.
 
 ## Eval set
 

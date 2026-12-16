@@ -12,7 +12,11 @@ def test_healthz() -> None:
     assert resp.json() == {"status": "ok", "version": __version__}
 
 
-def test_index() -> None:
-    resp = client.get("/")
-    assert resp.status_code == 200
-    assert resp.json()["app"] == "jobops"
+def test_static_files_are_served_by_the_app() -> None:
+    for name in ("app.css", "icon.svg", "htmx-2.0.11.min.js"):
+        assert client.get(f"/static/{name}").status_code == 200
+
+
+def test_the_job_list_refuses_other_host_names() -> None:
+    resp = client.get("/", headers={"Host": "jobs.example.com"})  # DNS rebinding
+    assert resp.status_code == 421

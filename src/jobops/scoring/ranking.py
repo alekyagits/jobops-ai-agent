@@ -1,0 +1,162 @@
+"""A profile's open postings, best first (R6.1, JOB-45).
+
+The final score is the agent score when there is one, else the pre-score; both are 0-100
+with the same weights. Filters hide postings, they never change a score.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import ColumnElement, Engine, func, select
+from sqlalchemy.orm import Session
+
+from jobops.db.models import AgentScore, Posting, Prescore, Profile
+from jobops.scoring.rules import is_role
+
+#: A profile's place "India" means remote work within India, which postings write two ways.
+ANYWHERE_IN_INDIA = "India"
+INDIA_LABELS = ("Remote, India", "India")
+
+
+@dataclass(frozen=True)
+class ProfileChoice:
+    id: int
+    slug: str
+    roles: tuple[str, ...]
+    cities: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class JobFilter:
+    """``None`` means any. ``role`` is a target role, ``city`` a city of the profile."""
+
+    role: str | None = None
+    city: str | None = None
+    work_mode: str | None = None
+    min_score: int | None = None
+    max_age_days: int | None = None
+
+
+@dataclass(frozen=True)
+class RankedJob:
+    posting_id: int
+    title: str
+    company: str
+    locations: tuple[str, ...]
+    work_mode: str
+    experience_min: float | None
+    experience_max: float | None
+    apply_url: str
+    posted_at: datetime  # when we first saw it, if the source gives no date
+    score: float
+    by_agent: bool
+
+
+@dataclass(frozen=True)
+class JobPage:
+    jobs: tuple[RankedJob, ...]
+    page: int  # from 1; the last page when a later one was asked for
+    pages: int
+    matching: int
+    open_total: int  # open postings for the profile, before filters
+
+
+def list_profiles(engine: Engine) -> list[ProfileChoice]:
+    """Every profile by slug, with the fake ``example`` last."""
+    with Session(engine) as s:
+        rows = s.scalars(select(Profile).order_by(Profile.slug == "example", Profile.slug))
+        return [
+            ProfileChoice(
+                id=p.id,
+                slug=p.slug,
+                roles=tuple(p.target_roles),
+                cities=tuple(dict.fromkeys(str(loc["city"]) for loc in p.locations)),
+            )
+            for p in rows
+        ]
+
+
+def ranked_jobs(
+    engine: Engine, profile_id: int, wanted: JobFilter, now: datetime, page: int, size: int
+) -> JobPage:
+    """One page of a profile's open postings, highest final score first."""
+    score = func.coalesce(AgentScore.total, Prescore.total)
+    posted = func.coalesce(Posting.posted_at, Posting.first_seen_at)
+    is_open: list[ColumnElement[bool]] = [
+        Prescore.profile_id == profile_id,
+        Posting.status != "closed",
+    ]
+    where = list(is_open)
+    if wanted.city is not None:
+        labels = INDIA_LABELS if wanted.city == ANYWHERE_IN_INDIA else (f"{wanted.city}, India",)
+        where.append(Posting.locations.overlap(list(labels)))
+    if wanted.work_mode is not None:
+        where.append(Posting.work_mode == wanted.work_mode)
+    if wanted.min_score is not None:
+        where.append(score >= wanted.min_score)
+    if wanted.max_age_days is not None:
+        where.append(posted >= now - timedelta(days=wanted.max_age_days))
+
+    with Session(engine) as s:
+        open_total = s.scalar(
+            select(func.count())
+            .select_from(Prescore)
+            .join(Posting, Posting.id == Prescore.posting_id)
+            .where(*is_open)
+        )
+        rows: list[Any] = list(
+            s.execute(
+                select(
+                    Posting.id,
+                    Posting.title,
+                    Posting.company_name,
+                    Posting.locations,
+                    Posting.work_mode,
+                    Posting.experience_min,
+                    Posting.experience_max,
+                    Posting.apply_url,
+                    posted.label("posted"),
+                    score.label("score"),
+                    AgentScore.id.is_not(None).label("by_agent"),
+                )
+                .join(Prescore, Prescore.posting_id == Posting.id)
+                .outerjoin(
+                    AgentScore,
+                    (AgentScore.posting_id == Posting.id)
+                    & (AgentScore.profile_id == Prescore.profile_id),
+                )
+                .where(*where)
+                .order_by(score.desc(), posted.desc(), Posting.id)
+            )
+        )
+    # Roles are matched in Python, with the same title rules as the pre-score.
+    if wanted.role is not None:
+        rows = [r for r in rows if is_role(r.title, wanted.role)]
+
+    pages = max(1, -(-len(rows) // size))
+    page = min(max(1, page), pages)
+    return JobPage(
+        jobs=tuple(
+            RankedJob(
+                posting_id=r.id,
+                title=r.title,
+                company=r.company_name,
+                locations=tuple(r.locations),
+                work_mode=r.work_mode,
+                experience_min=r.experience_min,
+                experience_max=r.experience_max,
+                apply_url=r.apply_url,
+                posted_at=r.posted,
+                score=float(r.score),
+                by_agent=r.by_agent,
+            )
+            for r in rows[(page - 1) * size : page * size]
+        ),
+        page=page,
+        pages=pages,
+        matching=len(rows),
+        open_total=open_total or 0,
+    )
