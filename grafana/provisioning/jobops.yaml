@@ -1,0 +1,14 @@
+# Loads every dashboard in grafana/dashboards (compose mounts both). Change the files, not
+# the page: edits in the browser cannot be saved.
+apiVersion: 1
+
+providers:
+  - name: JobOps
+    folder: JobOps
+    type: file
+    allowUiUpdates: false
+    # Above 10, Grafana checks the folder itself. At 10 or less it waits for file events, which
+    # a folder mounted from Windows does not send.
+    updateIntervalSeconds: 30
+    options:
+      path: /otel-lgtm/jobops-dashboards

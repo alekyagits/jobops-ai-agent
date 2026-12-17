@@ -32,7 +32,7 @@ make down                # stop (data volumes are kept)
 | Worker | no port; runs the schedule (`docker compose logs worker`) |
 | App | http://127.0.0.1:8000 (job list; health: `/healthz`, demo trace: `/hello`) |
 | MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, no login, off until you pick an agent) |
-| Grafana | http://127.0.0.1:3000 |
+| Grafana | http://127.0.0.1:3000 (opens the pipeline health dashboard) |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
 | OTLP | gRPC `127.0.0.1:4317`, HTTP `127.0.0.1:4318` |
 

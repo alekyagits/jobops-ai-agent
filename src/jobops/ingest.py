@@ -21,19 +21,27 @@ import asyncio
 import hashlib
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx2 as httpx
 from opentelemetry import metrics, trace
+from opentelemetry.metrics import CallbackOptions, Observation
 from sqlalchemy import Connection, Engine, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from jobops.db.models import RawFetch, Run
 from jobops.posting_trace import Stage, trace_postings
 from jobops.sources import ADAPTERS, PoliteClient, collect_all
-from jobops.sources.base import CompanyTarget, RunReport, SourceAdapter, current_company
+from jobops.sources.base import (
+    CompanyTarget,
+    RunReport,
+    SourceAdapter,
+    contract_failures,
+    current_company,
+)
 from jobops.sources.http import redact_url
 from jobops.telemetry import log_context
 
@@ -65,8 +73,37 @@ def start_counters() -> None:
     as an increase, since there is nothing to compare it with."""
     for name, adapter in ADAPTERS.items():
         if adapter.enabled():
-            for counter in (fetched_postings, new_postings, source_errors):
+            for counter in (fetched_postings, new_postings, source_errors, contract_failures):
                 counter.add(0, {"source": name})
+
+
+def last_success(engine: Engine) -> datetime | None:
+    """When a run last ended with at least one source that worked."""
+    with Session(engine) as s:
+        good = Run.status.in_(("succeeded", "partial"))
+        return s.scalar(select(func.max(Run.finished_at)).where(good))
+
+
+def last_success_callback(engine: Engine) -> Callable[[CallbackOptions], Iterable[Observation]]:
+    def observe(_: CallbackOptions) -> Iterable[Observation]:
+        try:
+            at = last_success(engine)
+        except SQLAlchemyError as exc:  # database down
+            log.warning("last run not read: %s", type(exc).__name__)
+            return []
+        return [Observation(at.timestamp())] if at else []
+
+    return observe
+
+
+def report_last_success(engine: Engine) -> None:
+    """Only the app calls this. It reads the database, so a restart does not reset it."""
+    meter.create_observable_gauge(
+        "jobops.ingest.last_success",
+        callbacks=[last_success_callback(engine)],
+        unit="s",
+        description="When a run last succeeded, also in part (Unix time)",
+    )
 
 
 def _count(report: RunReport) -> None:

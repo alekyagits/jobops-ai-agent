@@ -3,6 +3,17 @@
 Grafana is at http://127.0.0.1:3000, under **Explore**. The app reports as service `jobops`,
 the scheduler as `jobops-worker`. Everything stays on this computer.
 
+## Dashboard
+
+**JobOps pipeline health** is Grafana's home page. The top row answers "is it working?": the
+last good run, failed runs, source errors, changed job boards, MCP errors and the scoring
+backlog. Below are the last runs (click one for its trace), numbers per source, and the
+warnings and errors. It shows the last 7 days unless you pick another range.
+
+It is `grafana/dashboards/jobops.json`, loaded when the container starts. Edit the file; Grafana
+picks it up within a minute. Counts come from metrics sent once a minute, so they can be off by
+a little; the `run` table is exact.
+
 ## Traces (Tempo)
 
 | Trace | Spans |
@@ -27,6 +38,7 @@ the scheduler as `jobops-worker`. Everything stays on this computer.
 | `jobops_ingest_new_total` | `source` | postings seen for the first time |
 | `jobops_ingest_errors_total` | `source` | companies that failed |
 | `jobops_ingest_run_duration_seconds` | `trigger`, `status` | how long runs took (histogram) |
+| `jobops_ingest_last_success_seconds` | | when a run last succeeded, also in part (Unix time) |
 | `jobops_source_contract_failures_total` | `source` | answers that changed shape |
 | `jobops_score_backlog` | `profile` | recent open postings that wait for an agent score |
 | `jobops_score_agent_scored` | `profile` | stored postings with an agent score |
