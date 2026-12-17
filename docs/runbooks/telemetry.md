@@ -14,6 +14,19 @@ It is `grafana/dashboards/jobops.json`, loaded when the container starts. Edit t
 picks it up within a minute. Counts come from metrics sent once a minute, so they can be off by
 a little; the `run` table is exact.
 
+## Alerts
+
+| Alert | When | Runbook |
+| --- | --- | --- |
+| Source keeps failing | a source had errors in its last 3 runs | [source-failures](source-failures.md) |
+| Job board changed its format | an answer of the latest run had an unexpected shape | [source-contract](source-contract.md) |
+| Scoring backlog is growing | over 100 more postings wait than at the week's lowest point | [scoring-backlog](scoring-backlog.md) |
+
+They show in the **Alerts** panel of the dashboard and under **Alerting**; each links to its
+runbook. Nothing is sent: to get a message, add a contact point in Grafana. The rules are in
+`grafana/provisioning/alerts.yaml`; after an edit, run `docker compose restart lgtm`. While the
+app is off there is no data, and no alert.
+
 ## Traces (Tempo)
 
 | Trace | Spans |
@@ -40,6 +53,8 @@ a little; the `run` table is exact.
 | `jobops_ingest_run_duration_seconds` | `trigger`, `status` | how long runs took (histogram) |
 | `jobops_ingest_last_success_seconds` | | when a run last succeeded, also in part (Unix time) |
 | `jobops_source_contract_failures_total` | `source` | answers that changed shape |
+| `jobops_source_failed_runs` | `source` | latest runs in a row with an error |
+| `jobops_source_changed_boards` | `source` | companies whose answer changed shape in the latest run |
 | `jobops_score_backlog` | `profile` | recent open postings that wait for an agent score |
 | `jobops_score_agent_scored` | `profile` | stored postings with an agent score |
 | `jobops_llm_results_total` | `kind`, `outcome` | agent results saved or rejected |

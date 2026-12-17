@@ -137,6 +137,7 @@ def test_a_run_stores_only_postings_in_the_area(clean: Engine) -> None:
         "new": 2,
         "closed": 0,
         "errors": 0,
+        "changed": 0,
         "calls": 0,
     }
 

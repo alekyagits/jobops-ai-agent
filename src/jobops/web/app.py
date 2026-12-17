@@ -14,6 +14,7 @@ from jobops.ingest import report_last_success
 from jobops.mcp_server import create_server, http_app, start_tool_errors
 from jobops.scoring.backlog import report_backlog
 from jobops.settings import get_settings
+from jobops.source_health import report_source_health
 from jobops.telemetry import configure_logging, setup_telemetry
 from jobops.web.jobs import STATIC_DIR, jobs_router
 
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     exporting = setup_telemetry(app)
     report_backlog(engine)
     report_last_success(engine)
+    report_source_health(engine)
     start_tool_errors()
     log.info("app created", extra={"telemetry_export": exporting})
 
