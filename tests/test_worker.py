@@ -359,3 +359,78 @@ async def test_one_trace_per_run(engine: Engine, monkeypatch: pytest.MonkeyPatch
         "source lever",
         "store postings",
     ]
+
+
+# --- cleanup on start (JOB-68) ---------------------------------------------------------
+
+
+def add_cleanup(
+    db: Engine, status: str, succeeded_at: datetime | None = None, task: str = "retention.purge"
+) -> None:
+    with Session(db) as s:
+        job_id = s.scalar(
+            text(
+                "INSERT INTO procrastinate_jobs (queue_name, task_name, args, status, "
+                "queueing_lock) VALUES ('default', :task, '{}', "
+                "CAST(:status AS procrastinate_job_status), NULL) RETURNING id"
+            ),
+            {"status": status, "task": task},
+        )
+        if succeeded_at is not None:
+            s.execute(
+                text(
+                    "INSERT INTO procrastinate_events (job_id, type, at) "
+                    "VALUES (:job, 'succeeded', :at)"
+                ),
+                {"job": job_id, "at": succeeded_at},
+            )
+        s.commit()
+
+
+def test_cleanup_when_it_never_ran(clean: Engine) -> None:
+    assert worker.needs_cleanup(clean, at(9, 10))
+
+
+@pytest.mark.parametrize("task", worker.CLEANUP_TASKS)
+def test_no_cleanup_within_a_day_of_the_last(clean: Engine, task: str) -> None:
+    add_cleanup(clean, "succeeded", at(8, 11), task)
+    assert not worker.needs_cleanup(clean, at(9, 10, 59))
+    assert worker.needs_cleanup(clean, at(9, 11))
+
+
+def test_a_failed_cleanup_does_not_count(clean: Engine) -> None:
+    add_cleanup(clean, "succeeded", at(7, 3))
+    add_cleanup(clean, "failed")
+    assert worker.needs_cleanup(clean, at(9, 10))
+
+
+@pytest.mark.parametrize("status", ["todo", "doing"])
+@pytest.mark.parametrize("task", worker.CLEANUP_TASKS)
+def test_no_second_cleanup_while_one_waits_or_runs(clean: Engine, status: str, task: str) -> None:
+    add_cleanup(clean, status, task=task)
+    assert not worker.needs_cleanup(clean, at(9, 10))
+
+
+async def test_exactly_one_cleanup_is_queued(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "engine", lambda: clean)
+    connector = InMemoryConnector()
+    with worker.app.replace_connector(connector):
+        results = [await worker.maybe_clean_up(at(9, 10)) for _ in range(3)]
+    assert results == [True, False, False]  # the queueing lock refuses the others
+    jobs = list(connector.jobs.values())
+    assert [(j["task_name"], j["queueing_lock"]) for j in jobs] == [
+        ("retention.catch_up", "retention")  # shared with the 03:00 run
+    ]
+
+
+async def test_the_catch_up_cleanup_purges(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jobops import retention
+
+    def fake_purge(_engine: object) -> retention.RetentionReport:
+        return retention.RetentionReport(at(9, 3), postings=1, raw_fetches=2, kept_tracked=0)
+
+    monkeypatch.setattr(retention, "purge", fake_purge)
+    monkeypatch.setattr(worker, "engine", lambda: "engine")
+    assert await worker.catch_up_retention() == 3
