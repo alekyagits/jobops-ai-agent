@@ -82,6 +82,10 @@ services:
       - "127.0.0.1:4318:4318"   # OTLP HTTP
     volumes:
       - lgtm-data:/data
+      - ./grafana/dashboards:/otel-lgtm/jobops-dashboards:ro
+      - ./grafana/provisioning/jobops.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/jobops.yaml:ro
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/jobops-dashboards/jobops.json
     healthcheck:
       test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
       interval: 10s

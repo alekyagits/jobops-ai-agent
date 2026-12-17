@@ -10,7 +10,8 @@ from opentelemetry import trace
 
 from jobops import __version__
 from jobops.db import make_engine
-from jobops.mcp_server import create_server, http_app
+from jobops.ingest import report_last_success
+from jobops.mcp_server import create_server, http_app, start_tool_errors
 from jobops.scoring.backlog import report_backlog
 from jobops.settings import get_settings
 from jobops.telemetry import configure_logging, setup_telemetry
@@ -37,6 +38,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="JobOps", version=__version__, lifespan=lifespan)
     exporting = setup_telemetry(app)
     report_backlog(engine)
+    report_last_success(engine)
+    start_tool_errors()
     log.info("app created", extra={"telemetry_export": exporting})
 
     @app.get("/healthz", tags=["ops"])

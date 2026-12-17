@@ -329,6 +329,12 @@ def only_agent(active: str) -> ServerMiddleware[Any]:
     return check
 
 
+def start_tool_errors() -> None:
+    """Report zero for every tool, so that the first error shows as an increase."""
+    for tool in (*sorted(TOOLS), "unknown"):
+        tool_errors.add(0, {"tool": tool})
+
+
 async def name_posting(ctx: ServerRequestContext[Any, Any], call_next: CallNext) -> HandlerResult:
     """Put the posting a tool call is about on every line it logs."""
     match (ctx.method, ctx.params):
