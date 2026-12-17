@@ -26,11 +26,21 @@ docker compose logs --tail=50 <service>
 | `set POSTGRES_PASSWORD in .env` | `.env` missing or incomplete | `cp .env.example .env` and set a real password |
 | `make` is not recognized | Terminal opened before make was installed | Open a new terminal |
 | app unhealthy | App crashed on start | `docker compose logs app`; fix and `make up` |
-| No new runs in the `run` table | Worker stopped or crashing | `docker compose logs worker`; fix and `make up` (a missed slot is caught up on start) |
-| Database keeps growing past ~4 GB | Retention not running (worker down at 03:00 for days) | `uv run python -m jobops.retention --dry-run`, then without `--dry-run` |
+| No new runs in the `run` table | Worker stopped or crashing | `docker compose logs worker`; fix and `make up`. See [catch-up](catch-up.md) |
+| Database keeps growing | Cleanup not running (computer off at 03:00) | See [retention](retention.md) |
 | `service "migrate" didn't complete successfully` | A migration failed | `docker compose logs migrate`; fix the migration and `make up` |
 | `make smoke` or CI `image-smoke` fails at `migrate` with a missing file | A data file or migration is not packaged into the wheel | Check `pyproject.toml` includes it, then `make smoke` |
 | `models and migrations differ` from `make migrations-check` or the CI `migrations` job | A model changed without a migration | `uv run python -m jobops.db revision -m "<what changed>"`, review the file, then `make migrations-check` |
+
+## Before `make up`
+
+`make up` recreates the worker, which stops a run that is going. Check first:
+
+```sh
+docker compose exec db psql -U jobops -d jobops -c "SELECT id, trigger, started_at FROM run WHERE status = 'running';"
+```
+
+No rows: go ahead. See [catch-up](catch-up.md).
 
 ## Before changing the Dockerfile or packaging
 

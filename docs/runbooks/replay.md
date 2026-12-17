@@ -1,7 +1,7 @@
 # Runbook: Re-parse stored responses after a parser fix
 
 - **Applies to:** `jobops.replay`, `raw_fetch`, `posting`
-- **Last checked:** 2026-12-08
+- **Last checked:** 2026-12-17
 
 ## Symptoms
 
@@ -59,7 +59,7 @@
 - It does not count misses, close postings, reopen closed ones, or change seen times.
   An old run says nothing about what is live now; real runs handle that.
 - It cannot go further back than `JOBOPS_RETENTION_DAYS` (14 by default): older raw
-  responses are deleted by the daily cleanup. Replaying such a run says
+  responses are deleted by the daily cleanup ([retention](retention.md)). Replaying such a run says
   `its raw responses are past retention`.
 - Replaying a run that is not the latest works, with a warning: content from that run
   can replace newer content only where the merge rules prefer it (a longer description,
