@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
 from contextvars import ContextVar
@@ -22,10 +23,12 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from opentelemetry import metrics, trace
 
+from jobops.posting_trace import Stage
 from jobops.sources.http import FetchError, PoliteClient
 
 if TYPE_CHECKING:
     from sqlalchemy import Engine
+from jobops.telemetry import log_context
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -142,6 +145,8 @@ class SourceResult:
     outside: int = 0
     #: Requests sent this run, retries included (the Adzuna call budget counts these).
     calls: int = 0
+    #: When each posting was fetched, by external id (for its trace).
+    fetches: dict[str, Stage] = field(default_factory=dict[str, Stage])
 
     @property
     def counts(self) -> dict[str, int]:
@@ -192,8 +197,10 @@ async def collect_source(
     with tracer.start_as_current_span(f"source {adapter.name}") as span:
         for company in companies:
             current_company.set(company)
+            started = time.time_ns()
             try:
-                postings = await adapter.fetch(client, company)
+                with log_context(source=adapter.name, company=company.name):
+                    postings = await adapter.fetch(client, company)
             except FetchError as exc:
                 msg = f"{company.name}: {exc}"
                 log.warning("source %s failed for %s", adapter.name, msg)
@@ -222,6 +229,8 @@ async def collect_source(
                 continue
             result.postings.extend(postings)
             result.fetched += len(postings)
+            fetch = Stage("fetch", started, time.time_ns())
+            result.fetches.update((p.external_id, fetch) for p in postings)
             if adapter.full_listing:
                 result.checked.add(company.name)
         current_company.set(None)

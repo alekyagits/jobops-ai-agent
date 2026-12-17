@@ -119,8 +119,8 @@ off in the watchlist close at once. Each run's counts include `closed`.
 The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
 periodic task). When it starts after a missed slot (the laptop was off), it queues
 exactly one catch-up run. If the worker was killed during a run, it marks that run failed
-at its next start and catches up, with at most 3 runs per slot. Each run is one trace in Grafana (service `jobops-worker`,
-span `ingest run`, one child span per source and one for `store postings`).
+at its next start and catches up, with at most 3 runs per slot. Each run is one trace in Grafana: see
+[Telemetry](docs/runbooks/telemetry.md).
 
 ```sh
 docker compose logs -f worker      # watch runs

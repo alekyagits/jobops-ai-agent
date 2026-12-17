@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db import make_engine
 from jobops.db.models import Run
-from jobops.ingest import fail_interrupted_runs, run_pipeline
+from jobops.ingest import fail_interrupted_runs, run_pipeline, start_counters
 from jobops.settings import IST, get_settings
 
 log = logging.getLogger(__name__)
@@ -168,6 +168,7 @@ def main() -> None:
 
     configure_logging()
     setup_telemetry()
+    start_counters()
     asyncio.run(main_async())
 
 

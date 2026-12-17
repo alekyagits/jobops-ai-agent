@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import ReturningInsert
 
 from jobops.db.models import Company, Posting, PostingSource
+from jobops.posting_trace import Touched
 from jobops.postings.schema import NormalizedPosting
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ class StoreReport:
     reposted: int = 0  # existing postings listed again under a new id
     changed: int = 0  # existing postings whose stored content changed
     new_by_source: Counter[str] = field(default_factory=Counter[str])
+    touched: list[Touched] = field(default_factory=list[Touched])  # new, reposted or changed
 
 
 def store_postings(
@@ -156,7 +158,23 @@ def store_postings(
             )
         report.reposted = len(reposted)
         after = _content_digests(s, list(before))
-        report.changed = sum(1 for fp, digest in before.items() if after.get(fp) != digest)
+        changed = {fp for fp, digest in before.items() if after.get(fp) != digest}
+        report.changed = len(changed)
+        for fp, posting_id in ids.items():
+            change = (
+                "new"
+                if posting_id in created
+                else "reposted"
+                if posting_id in reposted
+                else "updated"
+                if fp in changed
+                else None
+            )
+            if change:
+                best = _best(groups[fp])
+                report.touched.append(
+                    Touched(posting_id, fp, change, best.source, best.external_id)
+                )
         s.commit()
     log.info(
         "stored %d postings (%d new) from %d listings",
