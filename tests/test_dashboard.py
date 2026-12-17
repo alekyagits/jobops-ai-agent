@@ -32,11 +32,18 @@ def reported_metrics() -> set[str]:
     return {name.replace(".", "_") for name in created.findall(code)}
 
 
-@pytest.mark.parametrize("path", ["grafana/dashboards/jobops.json", "docs/runbooks/telemetry.md"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "grafana/dashboards/jobops.json",
+        "docs/runbooks/telemetry.md",
+        "grafana/provisioning/alerts.yaml",
+    ],
+)
 def test_only_metrics_that_exist_are_used(path: str) -> None:
     text = (ROOT / path).read_text(encoding="utf-8")
     used = {SUFFIX.sub("", name) for name in re.findall(r"\bjobops_[a-z_]+", text)}
-    assert len(used) > 5
+    assert len(used) > 2
     assert used <= reported_metrics()
 
 
@@ -49,7 +56,8 @@ def test_the_panels_the_pipeline_needs_are_there() -> None:
     } <= set(titles)  # fmt: skip
     for panel in DASHBOARD["panels"]:
         assert panel["description"]
-        assert panel["datasource"]["uid"] in ("prometheus", "tempo", "loki")  # fixed in the image
+        if panel["type"] != "alertlist":  # these uids are fixed in the image
+            assert panel["datasource"]["uid"] in ("prometheus", "tempo", "loki")
 
 
 def test_compose_loads_the_dashboard() -> None:

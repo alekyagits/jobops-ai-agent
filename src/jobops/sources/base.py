@@ -134,6 +134,8 @@ class SourceResult:
     postings: list[SourcePosting] = field(default_factory=list[SourcePosting])
     fetched: int = 0
     errors: list[str] = field(default_factory=list[str])
+    #: How many of the errors are an answer that changed shape (JOB-56).
+    changed: int = 0
     #: Companies whose board answered in full this run. Only their postings can count
     #: as missing; a company whose fetch failed tells us nothing (JOB-33).
     checked: set[str] = field(default_factory=set[str])
@@ -157,6 +159,7 @@ class SourceResult:
             "new": self.new,
             "closed": self.closed,
             "errors": len(self.errors),
+            "changed": self.changed,
             "calls": self.calls,
         }
 
@@ -218,6 +221,7 @@ async def collect_source(
                         "company": company.name,
                     },
                 )
+                result.changed += 1
                 contract_failures.add(1, {"source": adapter.name})
                 span.add_event("contract failure", {"company": company.name, "error": str(exc)})
                 result.errors.append(msg)

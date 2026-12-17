@@ -1,10 +1,12 @@
 # Runbook: A source changed its response shape
 
 - **Applies to:** `jobops.sources`, today the Keka adapter (`sources/keka.py`)
-- **Last checked:** 2026-12-15
+- **Last checked:** 2026-12-17
 
 ## Symptoms
 
+- The alert **Job board changed its format**. It stays until the source has a run without this
+  error.
 - An error log line starting `ALERT source contract`, with `alert=source_contract`,
   `source` and `company` fields. In Grafana (Explore, Loki, service `jobops-worker`),
   search for `ALERT source contract`.
@@ -12,7 +14,7 @@
 - The run is `partial` and counts an error for the source. Other companies and sources
   are not affected, and none of the company's postings are closed.
 
-There is no push notification: the alert is in the logs, the metrics and the run status.
+There is no push notification: the alert shows on the dashboard and in Grafana under Alerting.
 
 ## Check
 
@@ -34,7 +36,7 @@ There is no push notification: the alert is in the logs, the metrics and the run
 
 ## Verify
 
-`uv run python -m jobops.ingest keka` ends with 0 errors.
+`uv run python -m jobops.ingest keka` ends with 0 errors. The alert clears within a few minutes.
 
 ## Related
 

@@ -114,6 +114,7 @@ async def test_pipeline_run_stores_raw_and_counts(engine: Engine) -> None:
             "new": 2,
             "closed": 0,
             "errors": 1,
+            "changed": 0,
             "calls": 2,
         }
     }

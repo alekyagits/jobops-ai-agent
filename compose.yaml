@@ -84,6 +84,7 @@ services:
       - lgtm-data:/data
       - ./grafana/dashboards:/otel-lgtm/jobops-dashboards:ro
       - ./grafana/provisioning/jobops.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/jobops.yaml:ro
+      - ./grafana/provisioning/alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/jobops.yaml:ro
     environment:
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/jobops-dashboards/jobops.json
     healthcheck:

@@ -1,0 +1,107 @@
+# The alert rules (JOB-56). Grafana reads this file only when it starts: after an edit, run
+# `docker compose restart lgtm`.
+#
+# The rules look at gauges that the app always reports, so no data means that the app is off.
+# That is normal on a computer that sleeps, and not an alert.
+# `job="jobops"` is the app itself; a trial that reports under another name does not count.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: jobops
+    folder: JobOps
+    interval: 1m
+    rules:
+      - uid: jobops-source-failing
+        title: Source keeps failing
+        condition: B
+        for: 0s
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max by (source) (jobops_source_failed_runs{job="jobops"})
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [2]}
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          __dashboardUid__: jobops-health
+          __panelId__: "11"
+          summary: "{{ $labels.source }} had errors in the last {{ $values.A.Value }} runs in a row"
+          description: At least one company could not be read each time, so its postings are out of date.
+          runbook_url: https://gitlab.com/alekya-linga-group/ai-agents/jobops-ai-agent/-/blob/develop/docs/runbooks/source-failures.md
+
+      - uid: jobops-source-contract
+        title: Job board changed its format
+        condition: B
+        for: 0s
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max by (source) (jobops_source_changed_boards{job="jobops"})
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: critical}
+        annotations:
+          __dashboardUid__: jobops-health
+          __panelId__: "4"
+          summary: "{{ $labels.source }} answered in an unexpected format for {{ $values.A.Value }} companies"
+          description: Their postings are skipped until the adapter is fixed. It will not fix itself.
+          runbook_url: https://gitlab.com/alekya-linga-group/ai-agents/jobops-ai-agent/-/blob/develop/docs/runbooks/source-contract.md
+
+      - uid: jobops-backlog-growing
+        title: Scoring backlog is growing
+        condition: B
+        for: 10m
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Against the lowest point of the week: scoring some postings resets it. Nobody
+              # scores for the practice profile.
+              expr: >-
+                max by (profile) (jobops_score_backlog{job="jobops", profile!="example"})
+                - min by (profile) (min_over_time(jobops_score_backlog{job="jobops", profile!="example"}[7d]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [100]}
+        noDataState: OK
+        execErrState: OK
+        labels: {severity: warning}
+        annotations:
+          __dashboardUid__: jobops-health
+          __panelId__: "13"
+          summary: "{{ $values.A.Value }} more postings wait for a score than at the lowest point of the week"
+          description: "New postings for profile {{ $labels.profile }} arrive faster than an agent scores them."
+          runbook_url: https://gitlab.com/alekya-linga-group/ai-agents/jobops-ai-agent/-/blob/develop/docs/runbooks/scoring-backlog.md

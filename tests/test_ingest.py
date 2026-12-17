@@ -141,6 +141,7 @@ async def test_every_fetch_is_stored_with_its_details(engine: Engine) -> None:
             "new": 0,
             "closed": 0,
             "errors": 1,
+            "changed": 0,
             "calls": 2,
         }
         assert run.counts["down"] == {
@@ -149,6 +150,7 @@ async def test_every_fetch_is_stored_with_its_details(engine: Engine) -> None:
             "new": 0,
             "closed": 0,
             "errors": 1,
+            "changed": 0,
             "calls": 2,  # the 503 was retried once
         }
 

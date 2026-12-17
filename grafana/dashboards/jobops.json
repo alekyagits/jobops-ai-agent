@@ -445,7 +445,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 15,
         "w": 14,
         "h": 9
       },
@@ -587,7 +587,7 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 8,
+        "y": 15,
         "w": 10,
         "h": 9
       },
@@ -651,7 +651,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -720,7 +720,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 17,
+        "y": 24,
         "w": 12,
         "h": 8
       },
@@ -789,7 +789,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -858,7 +858,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 25,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -927,7 +927,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 33,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -992,7 +992,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 33,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -1057,7 +1057,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 48,
         "w": 24,
         "h": 9
       },
@@ -1100,6 +1100,56 @@
           "maxLines": 100
         }
       ]
+    },
+    {
+      "id": 16,
+      "title": "Alerts",
+      "type": "alertlist",
+      "description": "Alerts that fire now. Open one for its runbook.",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "viewMode": "list",
+        "groupMode": "default",
+        "groupBy": [],
+        "maxItems": 20,
+        "sortOrder": 1,
+        "dashboardAlerts": false,
+        "alertName": "",
+        "alertInstanceLabelFilter": "",
+        "stateFilter": {
+          "firing": true,
+          "pending": false,
+          "noData": false,
+          "normal": false,
+          "error": true
+        }
+      },
+      "targets": []
     }
   ]
 }
