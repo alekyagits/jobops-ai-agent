@@ -17,6 +17,9 @@ worker marks such runs failed (JOB-65). A failed run is caught up, but a slot ge
 ``MAX_RUNS_PER_SLOT`` runs, so one that keeps killing the worker does not hit the job
 boards over and over.
 
+The cleanup runs at 03:00 IST, when a computer is often off. So a starting worker also queues
+one cleanup when none has finished in the last ``CLEANUP_EVERY`` (JOB-68).
+
 Start it with ``python -m jobops.worker`` (compose runs it as the ``worker`` service).
 """
 
@@ -47,9 +50,11 @@ CRON = "0 8,13,19 * * *"
 QUEUEING_LOCK = "ingest"
 TASK_NAMES = ("ingest.scheduled", "ingest.catch_up")
 MAX_RUNS_PER_SLOT = 3
-#: Daily, well away from the ingest slots. A missed day needs no catch-up: the next
-#: cleanup deletes everything past retention anyway.
+#: Daily, well away from the ingest slots.
 RETENTION_CRON = "0 3 * * *"
+#: A starting worker queues a cleanup when none has finished for this long (JOB-68).
+CLEANUP_EVERY = timedelta(hours=24)
+CLEANUP_TASKS = ("retention.purge", "retention.catch_up")
 
 
 def _conninfo() -> str:
@@ -88,6 +93,12 @@ async def scheduled_retention(timestamp: int) -> int:
 
     report = await asyncio.to_thread(purge, engine())
     return report.postings + report.raw_fetches
+
+
+@app.task(name="retention.catch_up", queueing_lock="retention")
+async def catch_up_retention() -> int:
+    """The same cleanup, queued by a starting worker when the daily one was missed."""
+    return await scheduled_retention(0)
 
 
 def last_slot(now: datetime) -> datetime:
@@ -156,10 +167,46 @@ async def maybe_catch_up(now: datetime | None = None) -> bool:
     return True
 
 
+def needs_cleanup(db: Engine, now: datetime) -> bool:
+    """True when no cleanup finished within ``CLEANUP_EVERY`` and none is waiting or going."""
+    with Session(db) as s:
+        found = s.execute(
+            text(
+                "SELECT"
+                " bool_or(j.status IN ('todo', 'doing')),"
+                " max(e.at) FILTER (WHERE e.type = 'succeeded')"
+                " FROM procrastinate_jobs j"
+                " LEFT JOIN procrastinate_events e ON e.job_id = j.id"
+                " WHERE j.task_name = ANY(:names)"
+            ),
+            {"names": list(CLEANUP_TASKS)},
+        ).one()
+    waiting, last = found
+    if waiting:
+        return False
+    return last is None or now - last >= CLEANUP_EVERY
+
+
+async def maybe_clean_up(now: datetime | None = None) -> bool:
+    """Queue one cleanup if the daily one was missed. Returns True if queued."""
+    now = now or datetime.now(IST)
+    if not await asyncio.to_thread(needs_cleanup, engine(), now):
+        return False
+    from procrastinate.exceptions import AlreadyEnqueued
+
+    try:
+        await catch_up_retention.defer_async()
+    except AlreadyEnqueued:
+        return False
+    log.info("no cleanup in the last %d hours: queued one", CLEANUP_EVERY // timedelta(hours=1))
+    return True
+
+
 async def main_async() -> None:
     async with app.open_async():
         await recover()
         await maybe_catch_up()
+        await maybe_clean_up()
         await app.run_worker_async(install_signal_handlers=True)
 
 

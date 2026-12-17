@@ -1,7 +1,7 @@
 # Runbook: Old data is not cleaned up
 
 - **Applies to:** `jobops.retention`, the daily cleanup
-- **Last checked:** 2026-12-17
+- **Last checked:** 2026-12-17 (JOB-68)
 
 ## Symptoms
 
@@ -16,9 +16,10 @@ It deletes closed postings and stored answers older than the retention period. I
 deletes open postings, runs, or a posting that you saved, applied to or tailored a resume
 for. After it, replay cannot go back further than the retention period.
 
-The worker runs it at 03:00 IST. **A computer that is off at 03:00 skips it**, and a missed
-cleanup is not made up at the next start. On a laptop that sleeps at night, run it by hand
-about once a week.
+The worker runs it at 03:00 IST. A computer that is off at 03:00 skips it, so a starting
+worker also queues one when none has finished in the last 24 hours. A laptop that is off at
+night is cleaned up the next time Docker Desktop starts. A worker that stays up for days
+without a 03:00 run (the computer asleep with Docker running) is not, until it restarts.
 
 ## Check
 
@@ -31,12 +32,16 @@ about once a week.
 2. Whether the cleanup ran, and when:
 
    ```sh
-   docker compose exec db psql -U jobops -d jobops -c "SELECT id, status, scheduled_at FROM procrastinate_jobs WHERE task_name = 'retention.purge' ORDER BY id DESC LIMIT 5;"
+   docker compose exec db psql -U jobops -d jobops -c "SELECT id, status, scheduled_at FROM procrastinate_jobs WHERE task_name LIKE 'retention.%' ORDER BY id DESC LIMIT 5;"
    ```
 
-   No rows means it has never run.
+   No rows means it has never run. At start the worker logs `no cleanup in the last 24 hours:
+   queued one` when it queues one.
 
 ## Fix
+
+Usually a restart is enough: `docker compose restart worker`. Check first that no run is going
+(see [catch-up](catch-up.md)). Or run it by hand:
 
 1. See what it would delete:
 
