@@ -32,6 +32,7 @@ from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
 from jobops.scoring.prescore import score_stale
 from jobops.settings import Settings, get_settings
+from jobops.telemetry import ContextFilter
 from jobops.web import app as web_app
 
 pytestmark = pytest.mark.anyio
@@ -481,3 +482,18 @@ async def test_missing_contact_details_are_pointed_out(url: str, db: Engine) -> 
         s.execute(delete(TailoredOutput))
         s.commit()
     assert "has no phone, education" in answer
+
+
+async def test_log_lines_of_a_tool_call_name_the_posting(
+    url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.handler.addFilter(ContextFilter())
+    async with connect(url) as client:
+        await client.call_tool("get_posting", {"posting_id": 999999})
+        await client.call_tool("get_profile", {"profile": "nobody"})
+    found = {
+        r.getMessage(): getattr(r, "posting_id", None)
+        for r in caplog.records
+        if r.name == "jobops.mcp_server"
+    }
+    assert found == {"mcp tool get_posting failed": 999999, "mcp tool get_profile failed": None}

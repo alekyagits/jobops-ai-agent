@@ -9,6 +9,9 @@ After fetching, each run normalizes what it found, keeps the postings in the tar
 (``jobops.postings.dedupe``), so ``run.counts`` shows how many postings were outside the
 area and how many were new. New and changed postings are then pre-scored for every
 profile (``jobops.scoring``).
+
+Each run is one trace, every posting it added or changed has its own
+(``jobops.posting_trace``), and ``jobops.ingest.*`` counts what each source gave (JOB-54).
 """
 
 from __future__ import annotations
@@ -17,25 +20,60 @@ import argparse
 import asyncio
 import hashlib
 import logging
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx2 as httpx
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from sqlalchemy import Connection, Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import RawFetch, Run
+from jobops.posting_trace import Stage, trace_postings
 from jobops.sources import ADAPTERS, PoliteClient, collect_all
 from jobops.sources.base import CompanyTarget, RunReport, SourceAdapter, current_company
 from jobops.sources.http import redact_url
+from jobops.telemetry import log_context
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
+meter = metrics.get_meter(__name__)
+fetched_postings = meter.create_counter(
+    "jobops.ingest.fetched", unit="{posting}", description="Postings fetched, by source"
+)
+new_postings = meter.create_counter(
+    "jobops.ingest.new", unit="{posting}", description="Postings seen for the first time, by source"
+)
+source_errors = meter.create_counter(
+    "jobops.ingest.errors", unit="{error}", description="Companies that failed, by source"
+)
+run_duration = meter.create_histogram(
+    "jobops.ingest.run.duration",
+    unit="s",
+    description="How long a run took, by trigger and status",
+    explicit_bucket_boundaries_advisory=[10, 30, 60, 120, 300, 600, 1200, 1800, 3600],
+)
 
 #: Namespace of the advisory locks that show a run is alive ("JOB" in ASCII).
 RUN_LOCK = 0x4A4F42
+
+
+def start_counters() -> None:
+    """Report zero for every source. Without it the first run after a start would not show
+    as an increase, since there is nothing to compare it with."""
+    for name, adapter in ADAPTERS.items():
+        if adapter.enabled():
+            for counter in (fetched_postings, new_postings, source_errors):
+                counter.add(0, {"source": name})
+
+
+def _count(report: RunReport) -> None:
+    for name, result in report.results.items():
+        fetched_postings.add(result.fetched, {"source": name})
+        new_postings.add(result.new, {"source": name})
+        source_errors.add(len(result.errors), {"source": name})
 
 
 def start_run(engine: Engine, trigger: str = "scheduled", alive: Connection | None = None) -> int:
@@ -148,7 +186,14 @@ async def run_pipeline(
     with engine.connect() as alive:
         alive.detach()  # from the pool, so closing it releases the run's lock
         run_id = start_run(engine, trigger, alive)
-        report = await _run(engine, run_id, names, work, trigger, client)
+        started, status = time.monotonic(), "failed"
+        try:
+            with log_context(run_id=run_id):
+                report = await _run(engine, run_id, names, work, trigger, client)
+            status = report.status
+        finally:
+            run_duration.record(time.monotonic() - started, {"trigger": trigger, "status": status})
+        _count(report)
     return run_id, report
 
 
@@ -184,7 +229,6 @@ async def _run(
             ", ".join(
                 f"{k} {v['fetched']} fetched/{v['errors']} errors" for k, v in report.counts.items()
             ),
-            extra={"run_id": run_id},
         )
     return report
 
@@ -192,12 +236,17 @@ async def _run(
 def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
     """Keep the run's postings in the target area, upsert them, then close what is gone;
     record outside, new and closed counts."""
-    from jobops.postings import from_source  # local: postings imports sources
+    from jobops.postings import NormalizedPosting, from_source  # local: postings imports sources
     from jobops.postings.area import split_by_area, target_area
     from jobops.postings.dedupe import store_postings
     from jobops.postings.lifecycle import close_missing
 
-    normalized = [from_source(p) for r in report.results.values() for p in r.postings]
+    normalized: list[NormalizedPosting] = []
+    for name, r in report.results.items():
+        for p in r.postings:
+            with log_context(source=name, external_id=p.external_id):  # it has no id yet
+                normalized.append(from_source(p))
+    started = time.time_ns()
     with tracer.start_as_current_span("store postings") as span:
         postings, outside = split_by_area(normalized, target_area())
         stored = store_postings(engine, postings, run_id)
@@ -207,25 +256,32 @@ def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
         span.set_attribute("jobops.postings", stored.postings)
         span.set_attribute("jobops.new", stored.new)
         span.set_attribute("jobops.closed", sum(closed.values()))
+    stages = [Stage("store", started, time.time_ns())]
     for name, result in report.results.items():
         result.outside = outside.get(name, 0)
         result.new = stored.new_by_source.get(name, 0)
         result.closed = closed.get(name, 0)
-    score_after_run(engine, run_id)
+    stages.append(score_after_run(engine, run_id))
+    fetches = {(n, key): f for n, r in report.results.items() for key, f in r.fetches.items()}
+    trace_postings(stored.touched, stages, fetches, run_id)
 
 
-def score_after_run(engine: Engine, run_id: int) -> None:
+def score_after_run(engine: Engine, run_id: int) -> Stage:
     """Pre-score what the run added or changed (JOB-38), then measure the ranking against
     the labelled eval set (JOB-39). The postings are already stored,
-    so a scoring error is logged rather than failing the run; the next run retries it."""
+    so a scoring error is logged rather than failing the run; the next run retries it.
+    Returns when the pre-scoring ran and whether it worked."""
     from jobops.evals import record_all  # local: both import postings
     from jobops.scoring.prescore import score_stale
 
+    started, scored = time.time_ns(), None
     try:
         score_stale(engine)
+        scored = Stage("prescore", started, time.time_ns())
         record_all(engine, run_id)  # precision@10 per profile with labels (JOB-39)
     except Exception:  # scoring must not lose a stored run
-        log.exception("run %d: pre-scoring failed", run_id, extra={"run_id": run_id})
+        log.exception("run %d: pre-scoring failed", run_id)
+    return scored or Stage("prescore", started, time.time_ns(), ok=False)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -235,7 +291,10 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     from jobops.db import make_engine
+    from jobops.telemetry import setup_telemetry
 
+    setup_telemetry()  # only when OTEL_EXPORTER_OTLP_ENDPOINT is set
+    start_counters()
     engine = make_engine()
     try:
         run_id, report = asyncio.run(run_pipeline(engine, a.sources, trigger="manual"))

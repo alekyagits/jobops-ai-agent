@@ -1,7 +1,8 @@
 """Structured JSON logging and OpenTelemetry (traces, metrics, logs).
 
 Logs always go to stdout as one JSON object per line, carrying the active trace and
-span ids so a log line can be matched to its trace. When ``OTEL_EXPORTER_OTLP_ENDPOINT``
+span ids so a log line can be matched to its trace. ``log_context`` adds fields, such as
+``run_id`` and ``posting_id``, to every line logged inside it. When ``OTEL_EXPORTER_OTLP_ENDPOINT``
 is set (Compose sets it to the otel-lgtm container), traces, metrics and logs are also
 exported over OTLP/HTTP.
 """
@@ -13,6 +14,9 @@ import json
 import logging
 import os
 import sys
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -43,6 +47,29 @@ _RESERVED = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskN
 EXCLUDED_URLS = "healthz"
 
 
+_log_fields: ContextVar[Mapping[str, object] | None] = ContextVar("log_fields", default=None)
+
+
+@contextmanager
+def log_context(**fields: object) -> Generator[None]:
+    """Add fields to every line logged inside, also by other modules, tasks and threads."""
+    token = _log_fields.set({**(_log_fields.get() or {}), **fields})
+    try:
+        yield
+    finally:
+        _log_fields.reset(token)
+
+
+class ContextFilter(logging.Filter):
+    """Put the ``log_context`` fields on a record. A line's own ``extra=`` wins."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        for key, value in (_log_fields.get() or {}).items():
+            if not hasattr(record, key):
+                setattr(record, key, value)
+        return True
+
+
 class JsonFormatter(logging.Formatter):
     """Format a log record as a single-line JSON object."""
 
@@ -69,6 +96,7 @@ def configure_logging(level: str | None = None) -> None:
     """Send all logs, uvicorn's included, to stdout as JSON."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
+    handler.addFilter(ContextFilter())
     root = logging.getLogger()
     root.handlers = [h for h in root.handlers if isinstance(h, LoggingHandler)]
     root.addHandler(handler)
@@ -83,7 +111,9 @@ def build_tracer_provider(
     exporter: SpanExporter, resource: Resource | None = None
 ) -> TracerProvider:
     """Create a tracer provider that batches spans to ``exporter``."""
-    provider = TracerProvider(resource=resource or service_resource())
+    from jobops.posting_trace import PostingIds  # local: it imports this module
+
+    provider = TracerProvider(resource=resource or service_resource(), id_generator=PostingIds())
     provider.add_span_processor(BatchSpanProcessor(exporter))
     return provider
 
@@ -136,7 +166,9 @@ def setup_telemetry(app: FastAPI | None = None) -> bool:
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
     set_logger_provider(logger_provider)
-    logging.getLogger().addHandler(LoggingHandler(logger_provider=logger_provider))
+    log_handler = LoggingHandler(logger_provider=logger_provider)
+    log_handler.addFilter(ContextFilter())
+    logging.getLogger().addHandler(log_handler)
 
     if app is not None:
         instrument_app(app, tracer_provider, meter_provider)

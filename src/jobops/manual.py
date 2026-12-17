@@ -24,6 +24,7 @@ import socket
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
+from time import time_ns
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -33,6 +34,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Posting
+from jobops.posting_trace import Stage, trace_postings
 from jobops.postings import from_source
 from jobops.postings.dedupe import fingerprint, store_postings
 from jobops.postings.schema import clean_html, html_to_text
@@ -123,11 +125,15 @@ def add_job(engine: Engine, form: JobForm, now: datetime) -> int:
         )
     )
     key = fingerprint(posting)
-    store_postings(engine, [posting.model_copy(update={"external_id": key})])
+    started = time_ns()
+    stored = store_postings(engine, [posting.model_copy(update={"external_id": key})])
+    stages = [Stage("store", started, time_ns())]
     score_stale(engine, now=now)
+    stages.append(Stage("prescore", stages[0].end, time_ns()))
+    trace_postings(stored.touched, stages)
     with Session(engine) as s:
         posting_id = s.scalars(select(Posting.id).where(Posting.fingerprint == key)).one()
-    log.info("added by hand: posting %d", posting_id)
+    log.info("added by hand: posting %d", posting_id, extra={"posting_id": posting_id})
     return posting_id
 
 

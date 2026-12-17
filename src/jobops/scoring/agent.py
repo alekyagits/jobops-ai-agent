@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from jobops.db.models import AgentScore, ExperienceEntry, Posting, Prescore, Profile
 from jobops.decisions import is_skipped
 from jobops.llm import Author, LLMJob, UnknownTask
+from jobops.posting_trace import posting_span
 from jobops.scoring.listed import is_listed
 from jobops.scoring.rules import DIMENSIONS, freshness_fit
 
@@ -231,33 +232,47 @@ class ScoreJob(LLMJob[ScoreResult]):
         with Session(self._engine) as s:
             profile = find_profile(s, self._slug)
             posting = find_open_posting(s, key)
-            ratings: dict[str, Rating] = {d: getattr(result, d) for d in RATED}
-            fraction, note = freshness_fit(posting.posted_at or posting.first_seen_at, now)
-            ratings["freshness"] = Rating(rating=round(fraction * 100), note=note)
-            points = {
-                d: round(ratings[d].rating * profile.weights.get(d, 0) / 100, 1) for d in DIMENSIONS
-            }
-            values: dict[str, Any] = {
-                "total": round(sum(points.values()), 1),
-                **points,
-                "why": result.why,
-                "matched_skills": list(result.matched_skills),
-                "missing_skills": list(result.missing_skills),
-                "details": {d: ratings[d].model_dump() for d in DIMENSIONS},
-                "agent": author.agent,
-                "model": author.model,
-                "inputs_sha256": _digest(self._person(s, profile), profile.weights, posting),
-                "scored_at": now,
-            }
-            s.execute(
-                insert(AgentScore)
-                .values(posting_id=posting.id, profile_id=profile.id, **values)
-                .on_conflict_do_update(
-                    constraint="uq_agent_score_posting_id_profile_id", set_=values
-                )
-            )
-            s.commit()
-        log.info("agent score %s for posting %s: %s", self._slug, key, values["total"])
+            with posting_span("agent score", posting.id, posting.fingerprint) as span:
+                total = self._store(s, profile, posting, result, author, now)
+                span.set_attribute("jobops.profile", self._slug)
+                span.set_attribute("jobops.score.total", total)
+                span.set_attribute("jobops.llm.model", author.model)
+                log.info("agent score %s for posting %s: %s", self._slug, key, total)
+
+    def _store(
+        self,
+        s: Session,
+        profile: Profile,
+        posting: Posting,
+        result: ScoreResult,
+        author: Author,
+        now: datetime,
+    ) -> float:
+        ratings: dict[str, Rating] = {d: getattr(result, d) for d in RATED}
+        fraction, note = freshness_fit(posting.posted_at or posting.first_seen_at, now)
+        ratings["freshness"] = Rating(rating=round(fraction * 100), note=note)
+        points = {
+            d: round(ratings[d].rating * profile.weights.get(d, 0) / 100, 1) for d in DIMENSIONS
+        }
+        values: dict[str, Any] = {
+            "total": round(sum(points.values()), 1),
+            **points,
+            "why": result.why,
+            "matched_skills": list(result.matched_skills),
+            "missing_skills": list(result.missing_skills),
+            "details": {d: ratings[d].model_dump() for d in DIMENSIONS},
+            "agent": author.agent,
+            "model": author.model,
+            "inputs_sha256": _digest(self._person(s, profile), profile.weights, posting),
+            "scored_at": now,
+        }
+        s.execute(
+            insert(AgentScore)
+            .values(posting_id=posting.id, profile_id=profile.id, **values)
+            .on_conflict_do_update(constraint="uq_agent_score_posting_id_profile_id", set_=values)
+        )
+        s.commit()
+        return values["total"]
 
     def _person(self, s: Session, profile: Profile) -> dict[str, Any]:
         return {

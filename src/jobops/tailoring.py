@@ -255,4 +255,9 @@ class TailorJob(LLMJob[TailoredResult]):
                 )
             )
             s.commit()
-        log.info("tailored resume saved: %s, posting %s", self._slug, key)
+        log.info(
+            "tailored resume saved: %s, posting %s",
+            self._slug,
+            key,
+            extra={"posting_id": int(key)},
+        )
