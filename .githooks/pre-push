@@ -1,9 +1,24 @@
 #!/bin/sh
-# Never push straight to the long-lived branches; use a feature branch and an MR.
+# Never push straight to the long-lived branches: open a pull request on GitHub.
+#
+# One exception (JOB-69): copying a branch to another remote, such as GitLab, is allowed when
+# GitHub already has that exact commit on the same branch, so it was merged there. Fetch first:
+#   git fetch github && git push origin github/develop:develop
+remote_url=$2
 while read -r local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in
     refs/heads/main|refs/heads/develop)
-      echo "pre-push: direct pushes to ${remote_ref#refs/heads/} are blocked. Open an MR instead."
+      branch=${remote_ref#refs/heads/}
+      case "$remote_url" in
+        *github.com*) ;;
+        *)
+          merged=$(git rev-parse --verify --quiet "refs/remotes/github/$branch")
+          if [ -n "$merged" ] && [ "$merged" = "$local_sha" ]; then
+            continue
+          fi ;;
+      esac
+      echo "pre-push: direct pushes to $branch are blocked. Open a pull request on GitHub."
+      echo "pre-push: to copy merged work: git fetch github && git push origin github/$branch:$branch"
       exit 1 ;;
   esac
 done

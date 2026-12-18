@@ -14,7 +14,7 @@ creating it). Include:
 - steps to reproduce
 - the impact you expect
 
-You can expect a first reply within 7 days. Fixes land through the normal merge request
+You can expect a first reply within 7 days. Fixes land through the normal pull request
 flow into `develop`.
 
 ## Supported versions

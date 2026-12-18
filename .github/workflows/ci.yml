@@ -1,0 +1,206 @@
+# JobOps CI on GitHub Actions: the same checks as .gitlab-ci.yml (JOB-69).
+#
+# Pull requests run here and are merged here. The merged branches are then copied to GitLab,
+# where pipelines run only by hand. The slow jobs run only when what they check has changed,
+# and always on pull requests into main and on runs started by hand.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Same images as in .gitlab-ci.yml, pinned by digest. A job's `container:` cannot read
+  # these, so the uv image and the Postgres service name their image themselves.
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  POSTGRES_IMAGE: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+  UV_CACHE_DIR: /tmp/uv-cache
+  UV_LINK_MODE: copy
+
+jobs:
+  # Decides which slow jobs this run needs.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      data: ${{ steps.diff.outputs.data }}
+      migrations: ${{ steps.diff.outputs.migrations }}
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ] || [ "$BASE_REF" = main ]; then
+            for k in data migrations image; do echo "$k=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE...$HEAD")
+          echo "$files"
+          has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
+          ci='^\.github/workflows/'
+          {
+            echo "data=$(has "$ci|^profiles/|^src/jobops/data/|^src/jobops/profiles\.py$|^src/jobops/watchlist\.py$")"
+            echo "migrations=$(has "$ci|^pyproject\.toml$|^uv\.lock$|^src/jobops/db/")"
+            echo "image=$(has "$ci|^\.dockerignore$|^Dockerfile$|^compose\.yaml$|^pyproject\.toml$|^uv\.lock$|^scripts/ci/")"
+          } >> "$GITHUB_OUTPUT"
+
+  lint:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/uv-cache
+          key: uv-${{ hashFiles('uv.lock') }}
+      - run: uv sync --frozen
+      # `uv sync --frozen` trusts uv.lock blindly; this fails when pyproject.toml changed
+      # without `uv lock`.
+      - run: uv lock --check
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  typecheck:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/uv-cache
+          key: uv-${{ hashFiles('uv.lock') }}
+      # pyright downloads its own Node.js, which needs libatomic; the slim image lacks it.
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends libatomic1 >/dev/null
+      - run: uv sync --frozen
+      - run: uv run pyright
+
+  # Profiles (the fake example in CI) and the watchlist parse and validate. No database.
+  data:
+    needs: changes
+    if: needs.changes.outputs.data == 'true'
+    runs-on: ubuntu-24.04
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: uv sync --frozen
+      - run: uv run python -m jobops.profiles check
+      - run: uv run python -m jobops.watchlist check
+
+  test:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    services:
+      db:
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        env:
+          POSTGRES_USER: jobops
+          POSTGRES_PASSWORD: ci-only-throwaway  # gitleaks:allow - disposable CI service
+          POSTGRES_DB: jobops
+        options: >-
+          --health-cmd "pg_isready -U jobops" --health-interval 5s --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://jobops:ci-only-throwaway@db:5432/jobops  # gitleaks:allow
+      # Line + branch coverage floor (%). Raise it when coverage grows; never lower it.
+      # The floor lives here, not in pyproject: local runs without Postgres skip DB tests.
+      COVERAGE_FLOOR: "91"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/uv-cache
+          key: uv-${{ hashFiles('uv.lock') }}
+      - run: uv sync --frozen
+      - run: >-
+          uv run pytest --cov=jobops --cov-report=term --cov-report=xml:coverage.xml
+          --cov-fail-under="$COVERAGE_FLOOR" --junitxml=report.xml
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: |
+            coverage.xml
+            report.xml
+          retention-days: 7
+
+  # Fails when the models drift from the migrations, or a migration cannot be undone.
+  migrations:
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-24.04
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    services:
+      db:
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        env:
+          POSTGRES_USER: jobops
+          POSTGRES_PASSWORD: ci-only-throwaway  # gitleaks:allow - disposable CI service
+          POSTGRES_DB: jobops
+        options: >-
+          --health-cmd "pg_isready -U jobops" --health-interval 5s --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://jobops:ci-only-throwaway@db:5432/jobops  # gitleaks:allow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: uv sync --frozen
+      - run: uv run python -m jobops.db upgrade head
+      - run: uv run python -m jobops.db check
+      - run: uv run python -m jobops.db downgrade base
+      - run: uv run python -m jobops.db upgrade head
+
+  authorship:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check_commit_msg.py --range "$BASE..$HEAD"
+
+  # Secret scan of the whole git history (the pre-commit hook only sees staged changes).
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: >-
+          docker run --rm --volume "$PWD:/repo" --entrypoint sh "$GITLEAKS_IMAGE" -c
+          'git config --global --add safe.directory /repo &&
+          gitleaks git --redact --verbose --no-banner /repo'
+
+  # Build the production image, run it the way `make up` does, and fail on HIGH or
+  # CRITICAL vulnerabilities that already have a fix. The runner has Docker itself.
+  image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: jobops:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --pull --tag "$IMAGE" .
+      - run: sh scripts/ci/smoke.sh
+      - run: docker save --output jobops-image.tar "$IMAGE"
+      - run: >-
+          docker run --rm --volume "$PWD:/work" --workdir /work "$TRIVY_IMAGE" image
+          --input jobops-image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress
