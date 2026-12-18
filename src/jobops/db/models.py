@@ -421,6 +421,55 @@ class TailoredOutput(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class BaseResume(Base):
+    """A person's base resume for one role, as text read from their .docx (JOB-71).
+
+    Read by ``make profiles`` on the person's computer, where the file is; the app never
+    sees the file. ``content_sha256`` is the .docx's digest.
+    """
+
+    __tablename__ = "base_resume"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "role", name="uq_base_resume_profile_id_role"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    source_file: Mapped[str] = mapped_column(Text)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RoleResume(Base):
+    """A resume tailored to one posting with a role's prompt pack (JOB-71).
+
+    ``resume`` is the checked ``resume`` object of the model's answer, with the locked facts
+    put back; ``extras`` the rest (match report, warnings, questions, change log) plus
+    ``restored``, the fields JobOps put back. ``status`` is the model's: ``error`` means it
+    made no resume. One per posting and profile; tailoring again replaces it.
+    """
+
+    __tablename__ = "role_resume"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "posting_id", name="uq_role_resume_profile_id_posting_id"),
+        Index("ix_role_resume_posting_id", "posting_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="RESTRICT"))
+    role: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    resume: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    extras: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    pages: Mapped[int | None] = mapped_column(Integer)
+    agent: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 

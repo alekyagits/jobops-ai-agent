@@ -43,6 +43,11 @@ resume:
       end: 2025-05
       note: "CGPA 8.2 of 10"
 
+# Base resumes (.docx) per role, for role tailoring, beside this file and git-ignored.
+# Roles: sre, devops, developer, software_engineer, dba, automation_engineer.
+# base_resumes:
+#   devops: asha-devops.docx
+
 # The experience bank is the single source of truth for scoring and tailoring.
 # Every entry has a stable id; tailored resume lines must trace back to one.
 experience_bank:

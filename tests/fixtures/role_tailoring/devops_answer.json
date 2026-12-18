@@ -1,0 +1,84 @@
+{
+  "status": "ok",
+  "role": "devops",
+  "target_job_title": "DevOps Engineer",
+  "resume": {
+    "header": {
+      "name": "Asha Example",
+      "email": "",
+      "phone": "",
+      "location": "Hyderabad",
+      "linkedin": "",
+      "github": "",
+      "portfolio": "",
+      "notice_period": ""
+    },
+    "summary": "DevOps Engineer with CI/CD and Kubernetes work from an internship and a homelab. Cut CI time from 14 to 6 minutes with dependency caching and split test jobs, and runs a 3-node k3s cluster managed with Terraform.",
+    "skills": [
+      { "category": "CI/CD", "items": ["GitLab CI", "Docker"] },
+      { "category": "Containers and Orchestration", "items": ["Kubernetes", "Argo CD"] },
+      { "category": "Infrastructure as Code and Configuration", "items": ["Terraform"] },
+      { "category": "Monitoring and Logging", "items": ["Prometheus"] },
+      { "category": "Scripting", "items": ["Python"] }
+    ],
+    "experience": [
+      {
+        "company": "Acme Widgets",
+        "title": "Software Engineering Intern",
+        "location": "",
+        "start_date": "Feb 2025",
+        "end_date": "Present",
+        "bullets": [
+          "Cut CI time from 14 to 6 minutes (57%) by caching dependencies and splitting test jobs in GitLab CI.",
+          "Built a FastAPI service with PostgreSQL for internal inventory lookups, used by 3 teams."
+        ]
+      }
+    ],
+    "projects": [
+      {
+        "name": "Homelab Kubernetes cluster",
+        "tech": ["Kubernetes", "Terraform", "Argo CD", "Prometheus"],
+        "link": "",
+        "bullets": [
+          "Ran a 3-node k3s cluster provisioned with Terraform, deployed with Argo CD and watched with Prometheus alerting."
+        ]
+      }
+    ],
+    "education": [
+      {
+        "degree": "B.Tech",
+        "field": "Computer Science",
+        "institution": "Example University (fictional)",
+        "location": "",
+        "start_date": "Aug 2021",
+        "end_date": "May 2025",
+        "score": "CGPA 8.2 of 10"
+      }
+    ],
+    "certifications": [],
+    "achievements": []
+  },
+  "match_report": {
+    "keyword_coverage_percent": 67,
+    "requirements": [
+      { "requirement": "CI/CD pipelines", "type": "must_have", "status": "covered", "evidence": "Experience, Acme Widgets, bullet 1" },
+      { "requirement": "Kubernetes", "type": "must_have", "status": "covered", "evidence": "Projects, Homelab Kubernetes cluster" },
+      { "requirement": "AWS", "type": "must_have", "status": "missing", "evidence": "" }
+    ]
+  },
+  "keywords_added": [
+    { "keyword": "CI/CD", "placed_in": "summary" },
+    { "keyword": "GitLab CI", "placed_in": "experience" }
+  ],
+  "knockout_warnings": [
+    { "issue": "Experience", "severity": "low", "detail": "The job asks for 0 to 2 years; the internship is 6 months." }
+  ],
+  "questions_for_candidate": [
+    { "question": "Have you used AWS, in a project or a course?", "why": "AWS is a must-have for this job and the resume does not show it." }
+  ],
+  "change_log": [
+    { "section": "role", "change": "JD classified as DevOps", "reason": "Pipelines, IaC and Kubernetes", "source": "data_bank" },
+    { "section": "summary", "change": "Led with the CI time result", "reason": "Strongest DevOps proof", "source": "data_bank" }
+  ],
+  "warnings": []
+}

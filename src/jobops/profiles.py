@@ -47,8 +47,9 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import ExperienceEntry, Profile
+from jobops.db.models import BaseResume, ExperienceEntry, Profile
 from jobops.postings.location import canonical_city
+from jobops.role_tailoring.prompts import Role as TailorRole
 
 log = logging.getLogger(__name__)
 
@@ -215,7 +216,14 @@ class ResumeDetails(_Strict):
 class ProfileFile(_Strict):
     profile: ProfileSpec
     resume: ResumeDetails = ResumeDetails()
+    #: Role to the base resume (.docx) for it, relative to the profile file (JOB-71).
+    base_resumes: dict[TailorRole, str] = {}
     experience_bank: ExperienceBank
+
+
+def base_resume_files(path: Path, pf: ProfileFile) -> dict[TailorRole, Path]:
+    """Each role's base resume, as a path from the working directory."""
+    return {role: path.parent / name for role, name in pf.base_resumes.items()}
 
 
 def _no_duplicates(values: list[str], what: str) -> list[str]:
@@ -252,6 +260,15 @@ def load_profile(path: Path) -> ProfileFile:
         raise ProfileError(
             path, [f"profile.id is {loaded.profile.id!r}; name the file {loaded.profile.id}.yaml"]
         )
+    missing = [
+        f"base_resumes.{role}: {file} is not a .docx file"
+        if file.suffix.lower() != ".docx"
+        else f"base_resumes.{role}: {file} not found"
+        for role, file in base_resume_files(path, loaded).items()
+        if file.suffix.lower() != ".docx" or not file.is_file()
+    ]
+    if missing:
+        raise ProfileError(path, missing)
     return loaded
 
 
@@ -266,6 +283,7 @@ class SyncReport:
     added: int = 0
     updated: int = 0
     removed: int = 0
+    base_resumes: int = 0
     unchanged_profiles: list[str] = field(default_factory=list[str])
 
 
@@ -341,6 +359,7 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, report: SyncReport) -> No
     if current == digest:
         report.unchanged_profiles.append(spec.id)
 
+    _sync_base_resumes(s, path, pf, profile_id, report)
     wanted = {row["entry_id"]: row for row in entries(pf.experience_bank)}
     existing = {
         e.entry_id: e
@@ -363,6 +382,42 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, report: SyncReport) -> No
             for k, v in row.items():
                 setattr(old, k, v)
             report.updated += 1
+
+
+def _sync_base_resumes(
+    s: Session, path: Path, pf: ProfileFile, profile_id: int, report: SyncReport
+) -> None:
+    """Read each base resume's text here, where the file is, and store it for the app."""
+    from jobops.role_tailoring.inputs import docx_text  # local: python-docx is slow to import
+
+    files = base_resume_files(path, pf)
+    s.execute(
+        delete(BaseResume).where(
+            BaseResume.profile_id == profile_id, BaseResume.role.not_in(list(files))
+        )
+    )
+    for role, file in files.items():
+        data = file.read_bytes()
+        try:
+            text = docx_text(data)
+        except Exception as exc:  # python-docx raises several types for a broken file
+            raise ProfileError(path, [f"base_resumes.{role}: cannot read {file}: {exc}"]) from exc
+        if not text.strip():
+            raise ProfileError(path, [f"base_resumes.{role}: {file} has no text"])
+        values = {
+            "text": text,
+            "source_file": file.name,
+            "content_sha256": hashlib.sha256(data).hexdigest(),
+        }
+        s.execute(
+            insert(BaseResume)
+            .values(profile_id=profile_id, role=role, **values)
+            .on_conflict_do_update(
+                constraint="uq_base_resume_profile_id_role",
+                set_={**values, "synced_at": func.now()},
+            )
+        )
+        report.base_resumes += 1
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -392,7 +447,8 @@ def main(argv: list[str] | None = None) -> None:
                     print(f"  - {problem}")
                 continue
             n = len(entries(pf.experience_bank))
-            print(f"{path}: ok ({pf.profile.id}, {n} bank entries)")
+            roles = ", ".join(str(r) for r in pf.base_resumes) or "none"
+            print(f"{path}: ok ({pf.profile.id}, {n} bank entries, base resumes: {roles})")
         if bad:
             raise SystemExit(1)
         return
@@ -404,7 +460,8 @@ def main(argv: list[str] | None = None) -> None:
         report = sync_profiles(engine, paths)
         print(
             f"synced {', '.join(report.profiles)}: {report.added} entries added, "
-            f"{report.updated} updated, {report.removed} removed"
+            f"{report.updated} updated, {report.removed} removed; "
+            f"{report.base_resumes} base resumes read"
         )
         from jobops.scoring.prescore import score_stale  # local: scoring imports this
 

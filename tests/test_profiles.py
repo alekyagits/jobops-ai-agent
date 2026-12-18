@@ -212,7 +212,7 @@ def test_profiles_are_separate(clean: Engine, tmp_path: Path) -> None:
 def test_check_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(tmp_path, variant())
     main(["check", "--dir", str(tmp_path)])
-    assert "asha.yaml: ok (asha, 8 bank entries)" in capsys.readouterr().out
+    assert "asha.yaml: ok (asha, 8 bank entries, base resumes: none)" in capsys.readouterr().out
 
     broken = variant("ravi")
     broken["profile"]["weights"]["skills"] = 0

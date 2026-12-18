@@ -32,3 +32,6 @@ Thumbs.db
 
 # CI cache
 .uv-cache/
+
+# Base resumes (personal)
+*.docx
