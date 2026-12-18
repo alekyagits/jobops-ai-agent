@@ -250,7 +250,7 @@ make agent NAME=my-agent    # stored in .env as JOBOPS_AGENT; restarts the app
 make agent NAME=off         # no agent (the default)
 ```
 
-It has seven tools:
+It has nine tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -261,6 +261,8 @@ It has seven tools:
 | `submit_score` | checks and saves a score |
 | `get_tailoring_task` | how to tailor, with one posting and the experience bank |
 | `submit_tailored_output` | checks and saves resume content for one posting |
+| `get_role_tailoring_task` | a role's instructions, with your base resume, one posting and the bank |
+| `submit_role_tailored_output` | checks and saves a resume tailored for a role |
 
 To score, use the server's `score-jobs` prompt with your profile, or ask your agent to
 "score my jobs with jobops". A session takes the best 30 unscored postings; name another
@@ -293,6 +295,37 @@ name, contact details and education come from your profile file.
 
 The PDF is made when you open it and is not stored. The check runs again each time, so when
 your bank no longer supports a line, there is no PDF until you tailor again.
+
+### Resumes tailored for a role
+
+This second way starts from your own resume for a kind of job rather than from the bank
+alone. JobOps has instructions for six roles in `src/jobops/data/prompts/`: SRE, DevOps,
+Developer, Software Engineer, DBA and Automation Engineer. Name your base resume (.docx) for
+each role you apply for in your profile file, next to it:
+
+```yaml
+base_resumes:
+  devops: asha-devops.docx
+  sre: asha-sre.docx
+```
+
+`make profiles` reads their text into the database; a missing file stops it with an error.
+Then use the server's `tailor-for-role` prompt with your profile, a job and, if you like, the
+role. Without one, JobOps guesses it from the job title.
+
+The model gets the role's instructions word for word, your base resume without your name or
+contact lines, the posting and your experience bank, and answers with one JSON object
+(`resume_output.schema.json`). JobOps then:
+
+- sends back an answer that is not valid JSON for the schema, once, with its problems; a
+  second bad answer is not saved and goes to the log;
+- puts back your name, contact details, employers, dates and education, and notes each field
+  it put back;
+- sends back a resume with a number or skill that is not in your base resume or bank;
+- sends back, once, a resume that does not fit on two pages.
+
+The PDF has one column and standard headings. The match report, possible knockouts,
+questions for you and the change log are on the job's card, never in the PDF.
 
 ## Job list
 

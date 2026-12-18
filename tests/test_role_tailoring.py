@@ -1,0 +1,435 @@
+"""Role-based tailoring (JOB-71): prompts, inputs, answer checks, guards, PDF and card."""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import logging
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from docx import Document
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from sqlalchemy import Engine, delete, func, select
+from sqlalchemy.orm import Session
+
+from jobops.db.models import BaseResume, ExperienceEntry, Posting, Profile, RoleResume
+from jobops.llm import Author, ResultRejected, UnknownTask, make_backend
+from jobops.postings import NormalizedPosting
+from jobops.postings.dedupe import store_postings
+from jobops.profiles import ProfileError, ResumeDetails, load_profile, sync_profiles
+from jobops.role_tailoring.guards import Locked, guard
+from jobops.role_tailoring.inputs import docx_text, strip_contacts, user_message
+from jobops.role_tailoring.job import RoleAnswer, RoleTailorJob, task_key
+from jobops.role_tailoring.prompts import (
+    FILES,
+    ROLES,
+    UnknownRole,
+    guess_role,
+    instructions,
+    output_schema,
+    role_of,
+)
+from jobops.role_tailoring.render import layout, page_count, render_role
+from jobops.role_tailoring.result import OutputInvalid, parse_output, strip_fences
+from jobops.scoring.prescore import score_stale
+from jobops.web.jobs import jobs_router
+
+ROOT = Path(__file__).parents[1]
+EXAMPLE = ROOT / "profiles" / "example.yaml"
+FIXTURES = ROOT / "tests" / "fixtures" / "role_tailoring"
+NOW = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+AUTHOR = Author("test-agent", "test-model")
+
+#: A base resume as a person writes one: contact details at the top, facts below.
+BASE_LINES = [
+    "Asha Example",
+    "asha@example.com | +91 00000 00000 | linkedin.com/in/example | Hyderabad",
+    "Summary",
+    "Engineer who automates builds and runs Kubernetes.",
+    "Experience",
+    "Software Engineering Intern, Acme Widgets (fictional), Jan 2025 - Jun 2025",
+    "Cut CI time from 14 to 6 minutes by caching dependencies and splitting test jobs.",
+    "Built a FastAPI service for internal inventory lookups used by 3 teams.",
+    "Projects",
+    "Homelab Kubernetes cluster: a 3-node k3s cluster with Terraform, Argo CD and Prometheus.",
+    "Skills",
+    "Python, GitLab CI, Docker, Kubernetes, Terraform, PostgreSQL",
+]
+
+
+def answer() -> dict[str, Any]:
+    return json.loads((FIXTURES / "devops_answer.json").read_text(encoding="utf-8"))
+
+
+def docx_bytes(lines: list[str], table: list[str] | None = None) -> bytes:
+    doc = Document()
+    for text in lines:
+        doc.add_paragraph(text)
+    if table:
+        row = doc.add_table(rows=1, cols=len(table)).rows[0]
+        for cell, text in zip(row.cells, table, strict=True):
+            cell.text = text
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+# --- prompts ----------------------------------------------------------------------------
+
+
+def test_each_role_has_its_prompt_file_word_for_word() -> None:
+    folder = files("jobops.data").joinpath("prompts")
+    for role in ROLES:
+        assert instructions(role) == folder.joinpath(FILES[role]).read_text(encoding="utf-8")
+    assert output_schema()["properties"]["role"]["enum"] == list(ROLES)
+
+
+@pytest.mark.parametrize(
+    ("name", "role"),
+    [("devops", "devops"), ("DevOps", "devops"), ("software-engineer", "software_engineer"),
+     ("Software Engineer", "software_engineer"), ("Automation Engineer", "automation_engineer")],
+)  # fmt: skip
+def test_roles_are_found_by_value_or_label(name: str, role: str) -> None:
+    assert role_of(name) == role
+
+
+def test_an_unknown_role_names_the_known_ones() -> None:
+    with pytest.raises(UnknownRole, match=r"no prompt for role 'AI Engineer'.*devops"):
+        role_of("AI Engineer")
+
+
+@pytest.mark.parametrize(
+    ("title", "role"),
+    [("Site Reliability Engineer", "sre"), ("Senior DBA", "dba"),
+     ("Platform Engineer", "devops"), ("QA Automation Engineer", "automation_engineer"),
+     ("Backend Developer", "developer"), ("Software Engineer II", "software_engineer"),
+     ("Account Executive", None)],
+)  # fmt: skip
+def test_the_role_is_guessed_from_the_title(title: str, role: str | None) -> None:
+    assert guess_role(title) == role
+
+
+# --- inputs -----------------------------------------------------------------------------
+
+
+def test_docx_text_keeps_paragraphs_and_tables_in_order() -> None:
+    text = docx_text(docx_bytes(["Summary", "Builds things."], ["Acme", "Jan 2025", "Acme"]))
+    assert text == "Summary\nBuilds things.\nAcme | Jan 2025"
+
+
+def test_contact_details_never_reach_the_model() -> None:
+    text = strip_contacts("\n".join([*BASE_LINES, "B.Tech 2021 - 2025"]), "Asha Example")
+    for private in ("Asha Example", "asha@example.com", "00000", "linkedin"):
+        assert private not in text
+    assert text.splitlines()[0] == "Hyderabad"
+    assert "14 to 6 minutes" in text and "B.Tech 2021 - 2025" in text
+
+
+def test_the_user_message_has_the_three_tags() -> None:
+    message = user_message("BASE", "JOB", [{"id": "s-python"}])
+    assert message.startswith("<base_resume>\nBASE\n</base_resume>\n\n<job_description>\nJOB\n")
+    assert '<data_bank>\n[\n {\n  "id": "s-python"\n }\n]\n</data_bank>' in message
+    assert message.endswith("Tailor the resume for this job. Return only the JSON object.")
+
+
+# --- reading the answer -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fence", ["```json\n{}\n```", "```\n{}\n```", "  ```JSON\n{}```  ", "{}"])
+def test_code_fences_are_stripped(fence: str) -> None:
+    assert strip_fences(fence) == "{}"
+
+
+def test_a_valid_answer_parses_from_text_or_object() -> None:
+    raw = (FIXTURES / "devops_answer.json").read_text(encoding="utf-8")
+    assert parse_output(f"```json\n{raw}\n```") == parse_output(answer()) == answer()
+
+
+BROKEN: dict[str, tuple[str, Any]] = {
+    "no warnings": ("", None),
+    "unknown role": ("role", "ai_engineer"),
+    "extra field": ("extra", 1),
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "problem"),
+    [
+        ("no warnings", "output: 'warnings' is a required property"),
+        ("unknown role", "role: 'ai_engineer' is not one of"),
+        ("number as name", "resume.header.name: 7 is not of type"),
+        ("extra field", "Additional properties are not allowed"),
+    ],
+)
+def test_an_answer_that_breaks_the_schema_lists_its_problems(case: str, problem: str) -> None:
+    data = answer()
+    if case == "no warnings":
+        del data["warnings"]
+    elif case == "number as name":
+        data["resume"]["header"]["name"] = 7
+    else:
+        field, value = BROKEN[case]
+        data[field] = value
+    with pytest.raises(OutputInvalid) as caught:
+        parse_output(data)
+    assert any(p.startswith(problem) or problem in p for p in caught.value.problems)
+
+
+@pytest.mark.parametrize("raw", ["not json", "[1, 2]", '{"status": "ok"'])
+def test_text_that_is_not_one_object_is_refused(raw: str) -> None:
+    with pytest.raises(OutputInvalid):
+        parse_output(raw)
+
+
+# --- guards -----------------------------------------------------------------------------
+
+
+def locked() -> Locked:
+    pf = load_profile(EXAMPLE)
+    bank = [ExperienceEntry(**e) for e in _entries(pf)]
+    return Locked(
+        pf.profile.name, pf.resume, bank, strip_contacts("\n".join(BASE_LINES), pf.profile.name)
+    )
+
+
+def _entries(pf: Any) -> list[dict[str, Any]]:
+    from jobops.profiles import entries
+
+    return [
+        {k: v for k, v in e.items() if k in {"entry_id", "kind", "parent_entry_id", "text",
+                                              "skills", "metric", "details"}}
+        for e in entries(pf.experience_bank)
+    ]  # fmt: skip
+
+
+def test_locked_fields_are_put_back_and_reported() -> None:
+    data = answer()
+    data["resume"]["header"]["email"] = "made-up@example.org"
+    data["resume"]["education"][0]["institution"] = "Example University (fictional)"
+    checked = guard(data, locked())
+    assert not checked.problems
+    header, [job] = data["resume"]["header"], data["resume"]["experience"]
+    assert (header["name"], header["email"], header["phone"]) == (
+        "Asha Example", "asha@example.com", "+91 00000 00000")  # fmt: skip
+    assert header["linkedin"] == "https://www.linkedin.com/in/example"
+    assert (job["company"], job["start_date"], job["end_date"]) == (
+        "Acme Widgets (fictional)", "Jan 2025", "Jun 2025")  # fmt: skip
+    assert data["resume"]["education"][0]["degree"] == "B.Tech, Computer Science"
+    assert data["resume"]["education"][0]["field"] == ""
+    assert {"header.email", "experience.0.company", "experience.0.start_date",
+            "experience.0.end_date"} <= set(checked.restored)  # fmt: skip
+
+
+def test_an_employer_from_nowhere_is_refused() -> None:
+    data = answer()
+    data["resume"]["experience"][0]["company"] = "Globex"
+    assert any("'Globex' is not an employer" in p for p in guard(data, locked()).problems)
+
+
+@pytest.mark.parametrize("problem", ["40%", "'Jenkins'", "'CKA'"])
+def test_numbers_and_skills_must_come_from_the_sources(problem: str) -> None:
+    data = answer()
+    resume = data["resume"]
+    if problem == "40%":
+        resume["experience"][0]["bullets"].append("Saved 40% of cloud spend.")
+    elif problem == "'Jenkins'":
+        resume["skills"][0]["items"].append("Jenkins")
+    else:
+        resume["certifications"].append(
+            {"name": "CKA", "issuer": "CNCF", "date": "", "credential_id": ""}
+        )
+    assert any(problem in p for p in guard(data, locked()).problems)
+
+
+# --- PDF --------------------------------------------------------------------------------
+
+
+def test_the_pdf_has_the_resume_and_never_the_report() -> None:
+    data = answer()
+    guard(data, locked())
+    pdf = render_role(data["resume"])
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    assert page_count(pdf) == 1 and pdf == render_role(data["resume"])
+    for heading in ("Summary", "Skills", "Experience", "Projects", "Education"):
+        assert heading in text
+    assert "Cut CI time from 14 to 6 minutes" in text and "asha@example.com" in text
+    for report in ("AWS", "coverage", "Have you used"):
+        assert report not in text
+    assert [s.title for s in layout(data["resume"]).sections] == [
+        "Experience", "Projects", "Education"]  # fmt: skip
+
+
+# --- end to end -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def profile_file(tmp_path: Path) -> Path:
+    """The example profile with a DevOps base resume beside it."""
+    (tmp_path / "devops.docx").write_bytes(docx_bytes(BASE_LINES))
+    data = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    data["base_resumes"] = {"devops": "devops.docx"}
+    path = tmp_path / "example.yaml"
+    text: str = yaml.safe_dump(data)  # pyright: ignore[reportUnknownMemberType]
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def db(engine: Engine, profile_file: Path) -> Iterator[Engine]:
+    def wipe() -> None:
+        with Session(engine) as s:
+            for table in (RoleResume, Posting, Profile):
+                s.execute(delete(table))
+            s.commit()
+
+    wipe()
+    sync_profiles(engine, [profile_file])
+    store_postings(
+        engine,
+        [
+            NormalizedPosting(
+                source="greenhouse",
+                external_id="1",
+                company="Example Corp",
+                title="DevOps Engineer",
+                locations=("Hyderabad, India",),
+                apply_url="https://boards.example.com/1",
+                description_text="Build CI/CD pipelines on Kubernetes and AWS.",
+                posted_at=NOW,
+            )
+        ],
+    )
+    score_stale(engine, now=NOW)
+    yield engine
+    wipe()
+    RoleTailorJob._invalid.clear()  # pyright: ignore[reportPrivateUsage]
+    RoleTailorJob._too_long.clear()  # pyright: ignore[reportPrivateUsage]
+
+
+def posting_id(engine: Engine) -> int:
+    with Session(engine) as s:
+        return s.scalars(select(Posting.id)).one()
+
+
+def backend(engine: Engine) -> Any:
+    return make_backend([RoleTailorJob(engine, "example", clock=lambda: NOW)])
+
+
+def test_base_resumes_are_read_at_sync(db: Engine, profile_file: Path) -> None:
+    with Session(db) as s:
+        base = s.scalars(select(BaseResume)).one()
+    assert (base.role, base.source_file, len(base.content_sha256)) == ("devops", "devops.docx", 64)
+    assert base.text.splitlines()[0] == "Asha Example"  # stored whole; stripped when sent
+
+
+def test_a_missing_base_resume_fails_the_profile_check(profile_file: Path) -> None:
+    (profile_file.parent / "devops.docx").unlink()
+    with pytest.raises(ProfileError) as caught:
+        load_profile(profile_file)
+    assert caught.value.problems == [
+        f"base_resumes.devops: {profile_file.parent / 'devops.docx'} not found"
+    ]
+
+
+def test_a_role_without_a_base_resume_fails_before_any_model_work(db: Engine) -> None:
+    with pytest.raises(UnknownTask, match=r"no base resume for role 'sre'.*make profiles"):
+        backend(db).task(RoleTailorJob.kind, task_key(posting_id(db), "sre"))
+
+
+def test_a_mocked_answer_becomes_a_checked_resume_pdf_and_card(
+    db: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    key = task_key(posting_id(db), "devops")
+    task = backend(db).task(RoleTailorJob.kind, key)
+    assert task.instructions == instructions("devops")
+    assert task.result_schema == output_schema()
+    message = task.context["message"]
+    assert "<base_resume>" in message and "Build CI/CD pipelines" in message
+    for private in ("asha@example.com", "00000", "linkedin"):
+        assert private not in message
+
+    raw = (FIXTURES / "devops_answer.json").read_text(encoding="utf-8")
+    with caplog.at_level(logging.INFO, logger="jobops.role_tailoring.job"):
+        backend(db).accept(RoleTailorJob.kind, key, f"```json\n{raw}\n```", AUTHOR)
+    with Session(db) as s:
+        saved = s.scalars(select(RoleResume)).one()
+    job = saved.resume["experience"][0]
+    assert (job["company"], job["start_date"]) == ("Acme Widgets (fictional)", "Jan 2025")
+    assert saved.extras["questions_for_candidate"][0]["question"].startswith("Have you used AWS")
+    assert "experience.0.start_date" in saved.extras["restored"]
+    assert (saved.status, saved.pages, saved.model) == ("ok", 1, "test-model")
+    assert any("put back experience.0.start_date" in r.getMessage() for r in caplog.records)
+
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    client = TestClient(app, base_url="http://127.0.0.1")
+    card = client.get(f"/jobs/{posting_id(db)}", params={"profile": "example"})
+    for shown in ("DevOps resume", "keyword coverage 67%", "Have you used AWS",
+                  "Possible knockouts", "role-resume.pdf"):  # fmt: skip
+        assert shown in card.text
+    pdf = client.get(f"/jobs/{posting_id(db)}/role-resume.pdf", params={"profile": "example"})
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert 'filename="Asha-Example-Example-Corp-devops.pdf"' in pdf.headers["content-disposition"]
+    assert page_count(pdf.content) == 1
+
+
+def test_a_broken_answer_is_sent_back_once_then_logged(
+    db: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    key = task_key(posting_id(db), "devops")
+    backend(db).task(RoleTailorJob.kind, key)
+    with pytest.raises(ResultRejected, match=r"submit it once more.*not valid JSON"):
+        backend(db).accept(RoleTailorJob.kind, key, "Here is your resume!", AUTHOR)
+    with caplog.at_level(logging.WARNING), pytest.raises(ResultRejected, match="after one retry"):
+        backend(db).accept(RoleTailorJob.kind, key, "Here is your resume!", AUTHOR)
+    assert any("raw answer: Here is your resume!" in r.getMessage() for r in caplog.records)
+    with Session(db) as s:
+        assert s.scalar(select(func.count()).select_from(RoleResume)) == 0
+
+
+def test_a_made_up_fact_is_sent_back(db: Engine) -> None:
+    key = task_key(posting_id(db), "devops")
+    data = answer()
+    data["resume"]["experience"][0]["bullets"].append("Cut cloud spend by 40%.")
+    with pytest.raises(ResultRejected, match="40%"):
+        backend(db).accept(RoleTailorJob.kind, key, data, AUTHOR)
+
+
+def test_a_resume_over_two_pages_is_sent_back_to_cut(db: Engine) -> None:
+    key = task_key(posting_id(db), "devops")
+    data = answer()
+    bullet = data["resume"]["experience"][0]["bullets"][0]
+    data["resume"]["experience"][0]["bullets"] = [bullet] * 200
+    with pytest.raises(ResultRejected, match=r"rendered to \d pages; cut to 2"):
+        backend(db).accept(RoleTailorJob.kind, key, copy.deepcopy(data), AUTHOR)
+    with pytest.raises(ResultRejected, match=r"still .* pages after one cut"):
+        backend(db).accept(RoleTailorJob.kind, key, data, AUTHOR)
+
+
+def test_an_error_answer_keeps_only_its_warnings(db: Engine) -> None:
+    data = answer()
+    data["status"] = "error"
+    data["warnings"] = ["The base resume is empty."]
+    backend(db).accept(RoleTailorJob.kind, task_key(posting_id(db), "devops"), data, AUTHOR)
+    with Session(db) as s:
+        saved = s.scalars(select(RoleResume)).one()
+    assert (saved.status, saved.resume, saved.pages) == ("error", {}, None)
+    assert saved.extras["warnings"] == ["The base resume is empty."]
+
+
+def test_the_answer_wrapper_takes_text_or_an_object() -> None:
+    assert RoleAnswer.model_validate("```{}```").raw == "```{}```"
+    assert json.loads(RoleAnswer.model_validate({"status": "ok"}).raw) == {"status": "ok"}
+
+
+def test_resume_details_type_is_shared() -> None:
+    assert ResumeDetails().links == []

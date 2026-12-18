@@ -26,7 +26,7 @@ from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops import mcp_server
-from jobops.db.models import AgentScore, Posting, Profile, TailoredOutput
+from jobops.db.models import AgentScore, BaseResume, Posting, Profile, RoleResume, TailoredOutput
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
@@ -208,6 +208,7 @@ async def test_the_score_jobs_prompt_starts_a_session(url: str, mode: ConnectMod
         assert [p.name for p in (await client.list_prompts()).prompts] == [
             "score-jobs",
             "tailor",
+            "tailor-for-role",
         ]
         default = await ask(client, profile="example")
         assert "'example'" in default and "limit" not in default
@@ -218,6 +219,8 @@ async def test_the_score_jobs_prompt_starts_a_session(url: str, mode: ConnectMod
             "submit_score",
             "get_tailoring_task",
             "submit_tailored_output",
+            "get_role_tailoring_task",
+            "submit_role_tailored_output",
         }
 
 
@@ -497,3 +500,57 @@ async def test_log_lines_of_a_tool_call_name_the_posting(
         if r.name == "jobops.mcp_server"
     }
     assert found == {"mcp tool get_posting failed": 999999, "mcp tool get_profile failed": None}
+
+
+async def test_a_role_resume_is_tailored_over_mcp(url: str, db: Engine) -> None:
+    fixture = ROOT / "tests" / "fixtures" / "role_tailoring" / "devops_answer.json"
+    with Session(db) as s:
+        profile_id = s.scalars(select(Profile.id)).one()
+        s.add(
+            BaseResume(
+                profile_id=profile_id,
+                role="devops",
+                text="Asha Example\nasha@example.com\nAcme Widgets (fictional)\n"
+                "Cut CI time from 14 to 6 minutes.\nPython, GitLab CI, Docker",
+                source_file="devops.docx",
+                content_sha256="0" * 64,
+            )
+        )
+        s.commit()
+    async with connect(url) as client:
+        work = await call(client, "list_unscored_postings", profile="example", limit=2)
+        ids = {p["title"]: p["posting_id"] for p in work["postings"]}
+        sre = ids["Site Reliability Engineer"]
+        guessed = await client.call_tool(
+            "get_role_tailoring_task", {"profile": "example", "posting_id": sre}
+        )
+        assert guessed.is_error and "no base resume for role 'sre'" in text(guessed)
+        unknown = await client.call_tool(
+            "get_role_tailoring_task",
+            {"profile": "example", "posting_id": ids["Account Executive"]},
+        )
+        assert unknown.is_error and "cannot tell the role" in text(unknown)
+
+        task = await call(
+            client, "get_role_tailoring_task", profile="example", posting_id=sre, role="DevOps"
+        )
+        assert (task["role"], task["role_guessed_from_title"]) == ("devops", False)
+        assert task["system_prompt"].startswith("# ") and "<base_resume>" in task["user_message"]
+        assert "asha@example.com" not in task["user_message"]
+
+        answer = await call(
+            client,
+            "submit_role_tailored_output",
+            profile="example",
+            posting_id=sre,
+            role="devops",
+            result="```json\n" + fixture.read_text(encoding="utf-8") + "\n```",
+            agent="test-agent",
+            model="test-model",
+        )
+    with Session(db) as s:
+        s.execute(delete(RoleResume))
+        s.execute(delete(BaseResume))
+        s.commit()
+    assert f"PDF: http://127.0.0.1:8000/jobs/{sre}/role-resume.pdf?profile=example" in answer
+    assert "keyword coverage 67%" in answer and "put back" in answer
