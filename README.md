@@ -5,18 +5,86 @@ Hyderabad, Bangalore and remote India, ranks them per profile with explained sco
 applications and drafts tailored resumes. Runs locally; LLM work happens in an agent session
 over MCP.
 
-> Work in progress. Architecture, setup and screenshots land with M6.
+![The job list: ten fake postings from Example Corp and other made-up companies, ranked by score, with Save, Skip and Applied buttons](docs/images/job-list.png)
 
-## Development
+*Screenshots show fake data only: made-up companies and the example profile.*
 
-Requires Python 3.12+, [uv](https://docs.astral.sh/uv/), Docker and GNU make.
+## What it does
+
+- **Collects** jobs three times a day from public job boards (Greenhouse, Lever, Ashby,
+  Keka, and Adzuna when switched on) for a watchlist of companies, politely: robots.txt,
+  rate limits and a named user agent.
+- **Cleans them up:** one posting per job across boards, skills read from the text, and a
+  life cycle (new, updated, reposted, closed). Raw responses are kept for replay.
+- **Ranks them per profile**, first with explained rules (role, skills, experience,
+  location, freshness), then with an AI agent of your choice that reads the description,
+  through a local MCP server.
+- **Tailors your resume** to one job. Every line must trace back to your experience bank,
+  or the result is rejected; the PDF is made with Typst.
+- **Tracks** saved and applied jobs through six stages, and measures ranking quality on
+  your own labels (precision@10).
+- **Shows its health** in Grafana: one trace per run, metrics, logs and alerts, with
+  runbooks for each alert.
+
+![A job card: a score of 90.5 from the agent, the reasons, a breakdown of the five parts, and the skills matched and missing](docs/images/job-card.png)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    boards["Job boards<br/>Greenhouse, Lever, Ashby,<br/>Keka, Adzuna"]
+    agent["Your AI agent<br/>(any MCP client)"]
+    you(["You, in the browser"])
+
+    subgraph stack["Docker Compose, on your computer"]
+        worker["worker<br/>schedule, ingest,<br/>pre-score, cleanup"]
+        app["app<br/>job list, tracker,<br/>MCP server"]
+        db[("Postgres<br/>postings, scores,<br/>queue")]
+        lgtm["otel-lgtm<br/>Grafana, Tempo,<br/>Loki, Prometheus"]
+    end
+
+    boards -- "HTTPS, polite client" --> worker
+    worker --> db
+    app <--> db
+    you -- "127.0.0.1:8000" --> app
+    agent -- "/mcp: score, tailor" --> app
+    worker -. "traces, metrics, logs" .-> lgtm
+    app -. "traces, metrics, logs" .-> lgtm
+```
+
+- **worker** runs the schedule with Procrastinate (a Postgres-backed job queue): fetch at
+  08:00, 13:00 and 19:00 IST, catch up after missed slots, clean up daily.
+- **app** is FastAPI with server-rendered Jinja2 and HTMX pages, and the MCP server the agent
+  uses. JobOps calls no model itself: scoring and tailoring happen in your agent's session,
+  and every result is checked before it is saved
+  ([ADR 0005](docs/adr/0005-one-interface-for-llm-work.md)).
+- **Postgres** holds everything, including the job queue. Schema changes are Alembic
+  migrations, applied on `make up`.
+- **otel-lgtm** receives OpenTelemetry data and serves the Grafana dashboard and alerts
+  ([ADR 0003](docs/adr/0003-local-observability-with-otel-lgtm.md)).
+
+Everything binds to 127.0.0.1 and there is no login: it is a personal tool for one computer.
+Design decisions are in [`docs/adr/`](docs/adr/).
+
+## Quick start
+
+You need Docker, GNU make, and Python 3.12+ with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv sync                                  # create .venv and install dev tools
-git config core.hooksPath .githooks      # enable repo hooks (once per clone)
-uv run pre-commit run --all-files
-make test
+git clone https://github.com/alekyagits/jobops-ai-agent.git && cd jobops-ai-agent
+uv sync                                    # tools for the make targets
+cp .env.example .env                       # then set POSTGRES_PASSWORD
+make up                                    # build and start; waits until healthy
+cp profiles/example.yaml profiles/you.yaml # set profile.id: you, then your roles and bank
+make profiles                              # validate and load your profile
 ```
+
+Open http://127.0.0.1:8000. The first jobs arrive at the next scheduled slot; to fetch now,
+run `uv run python -m jobops.ingest`. Grafana is at http://127.0.0.1:3000.
+
+To add agent scores and tailored resumes, connect an MCP client to
+`http://127.0.0.1:8000/mcp` and switch it on with `make agent NAME=<name>`
+(see [Agent score](#agent-score)).
 
 ## Running the stack
 
@@ -361,6 +429,17 @@ make eval-export PROFILE=you              # 200 postings to label in a spreadshe
 make eval-import PROFILE=you FILE=profiles/labels/you-2026-12-12.csv
 make eval-label PROFILE=you               # or 20 at a time in the terminal (g/m/b/s/q)
 make eval PROFILE=you                     # precision@10 now, history, worst misses
+```
+
+## Development
+
+Requires Python 3.12+, [uv](https://docs.astral.sh/uv/), Docker and GNU make.
+
+```sh
+uv sync                                  # create .venv and install dev tools
+git config core.hooksPath .githooks      # enable repo hooks (once per clone)
+uv run pre-commit run --all-files
+make test
 ```
 
 ## Project docs
