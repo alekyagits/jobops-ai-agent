@@ -1,5 +1,5 @@
-> GitHub is a read-only mirror of `develop`. Pull requests here are not merged; changes go
-> through merge requests on GitLab. See CONTRIBUTING.md.
+> Title: `JOB-<n>: what changes`, into `develop`. The CI checks must pass before merging.
+> See CONTRIBUTING.md.
 
 ## What
 

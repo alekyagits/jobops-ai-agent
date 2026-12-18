@@ -2,7 +2,7 @@
 
 JobOps is a personal project. The code is public so it can be read, but it has **no
 license**: nobody else may reuse, copy or redistribute it. Issues and suggestions are
-welcome; outside merge requests are unlikely to be accepted.
+welcome; outside pull requests are unlikely to be accepted.
 
 These notes are mainly the working rules for the project itself.
 
@@ -17,15 +17,25 @@ cp .env.example .env                     # then fill in real values
 make up                                  # start app, Postgres and otel-lgtm
 ```
 
-## Branches and merge requests
+## Branches and pull requests
 
-- **GitLab is the primary repo.** GitHub is a read-only mirror of `develop`.
+- **Work is merged on GitHub** (`alekyagits/jobops-ai-agent`) and then copied to GitLab, which
+  keeps the same branches. See [ADR 0007](docs/adr/0007-ci-on-github-actions.md).
 - Branch from `develop` as `feature/JOB-<n>-<short-slug>`, where `JOB-<n>` is the Jira key.
-- Open a merge request into `develop`. It needs a green pipeline to merge. The pipeline runs
-  ruff, pyright, a gitleaks scan of the full history and the commit-message check, then the
-  tests, then builds the Docker image and scans it with Trivy (it fails on HIGH or CRITICAL
-  vulnerabilities that already have a fix).
-- Never push directly to `develop` or `main`; the pre-push hook blocks it.
+- Push it to GitHub and open a pull request into `develop`. It needs green checks to merge.
+  GitHub Actions runs ruff, pyright, a gitleaks scan of the full history and the
+  commit-message check, then the tests, then builds the Docker image, runs it and scans it
+  with Trivy (it fails on HIGH or CRITICAL vulnerabilities that already have a fix).
+- After merging, copy the branch to GitLab. No pipeline starts there:
+
+  ```sh
+  git remote add github https://github.com/alekyagits/jobops-ai-agent.git   # once
+  git fetch github
+  git push origin github/develop:develop
+  ```
+
+- Never push directly to `develop` or `main`. The pre-push hook blocks it, except the copy
+  above: a commit that GitHub already has on that branch.
 
 ## Commits
 
@@ -50,12 +60,12 @@ CI adds three gates on top:
 
 - **Lockfile:** `uv lock --check` in the `lint` job. After changing dependencies in
   `pyproject.toml`, run `uv lock` and commit `uv.lock` with it.
-- **Data:** the `data` job runs both validators on merge requests that touch
-  `profiles/`, `src/jobops/data/`, `profiles.py` or `watchlist.py`, and on every push
-  to `develop` and `main`. Neither needs a database.
+- **Data:** the `data` job runs both validators on pull requests that touch
+  `profiles/`, `src/jobops/data/`, `profiles.py` or `watchlist.py`, and on every
+  pull request into `main`. Neither needs a database.
 - **Coverage:** the `test` job fails below `COVERAGE_FLOOR` (line and branch coverage
-  combined, set in `.gitlab-ci.yml`), and publishes a Cobertura report, so merge
-  request diffs mark covered and uncovered lines. Raise the floor as coverage grows;
+  combined, set in `.github/workflows/ci.yml`), and keeps the coverage and test reports
+  for 7 days. Raise the floor as coverage grows;
   never lower it. Local `make test` has no floor, since tests that need Postgres skip
   without it.
 

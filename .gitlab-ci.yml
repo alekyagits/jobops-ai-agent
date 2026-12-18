@@ -1,8 +1,8 @@
-# JobOps CI: runs on GitLab.com shared runners (Docker executor).
+# JobOps CI on GitLab.com shared runners (Docker executor).
 #
-# CI minutes are limited, so a ticket runs one pipeline, on its merge request, and the slow
-# jobs run only when what they check has changed. Everything runs on merge requests into
-# main and on pipelines started by hand (Build > Pipelines > New pipeline).
+# Pull requests run their checks on GitHub Actions (.github/workflows/ci.yml) and are merged
+# there; the merged branches are then copied here (JOB-69, ADR 0007). So this pipeline runs
+# only when started by hand (Build > Pipelines > New pipeline), and then runs every job.
 stages:
   - check
   - test
@@ -36,7 +36,6 @@ variables:
 
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "web"
 
 # Rules shared by the jobs that do not run every time.
