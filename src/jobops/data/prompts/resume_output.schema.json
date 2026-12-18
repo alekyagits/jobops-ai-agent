@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JobOps tailored resume output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status","role","target_job_title","resume","match_report","keywords_added","knockout_warnings","questions_for_candidate","change_log","warnings"],
+  "$defs": {
+    "str": {"type": "string"},
+    "strList": {"type": "array", "items": {"type": "string"}}
+  },
+  "properties": {
+    "status": {"enum": ["ok","error"]},
+    "role": {"enum": ["sre","devops","developer","software_engineer","dba","automation_engineer"]},
+    "target_job_title": {"type": "string"},
+    "resume": {
+      "type": "object", "additionalProperties": false,
+      "required": ["header","summary","skills","experience","projects","education","certifications","achievements"],
+      "properties": {
+        "header": {
+          "type": "object", "additionalProperties": false,
+          "required": ["name","email","phone","location","linkedin","github","portfolio","notice_period"],
+          "properties": {"name":{"type":"string"},"email":{"type":"string"},"phone":{"type":"string"},"location":{"type":"string"},"linkedin":{"type":"string"},"github":{"type":"string"},"portfolio":{"type":"string"},"notice_period":{"type":"string"}}
+        },
+        "summary": {"type": "string"},
+        "skills": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["category","items"],"properties":{"category":{"type":"string"},"items":{"$ref":"#/$defs/strList"}}}},
+        "experience": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["company","title","location","start_date","end_date","bullets"],"properties":{"company":{"type":"string"},"title":{"type":"string"},"location":{"type":"string"},"start_date":{"type":"string"},"end_date":{"type":"string"},"bullets":{"$ref":"#/$defs/strList"}}}},
+        "projects": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["name","tech","link","bullets"],"properties":{"name":{"type":"string"},"tech":{"$ref":"#/$defs/strList"},"link":{"type":"string"},"bullets":{"$ref":"#/$defs/strList"}}}},
+        "education": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["degree","field","institution","location","start_date","end_date","score"],"properties":{"degree":{"type":"string"},"field":{"type":"string"},"institution":{"type":"string"},"location":{"type":"string"},"start_date":{"type":"string"},"end_date":{"type":"string"},"score":{"type":"string"}}}},
+        "certifications": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["name","issuer","date","credential_id"],"properties":{"name":{"type":"string"},"issuer":{"type":"string"},"date":{"type":"string"},"credential_id":{"type":"string"}}}},
+        "achievements": {"$ref": "#/$defs/strList"}
+      }
+    },
+    "match_report": {
+      "type": "object", "additionalProperties": false,
+      "required": ["keyword_coverage_percent","requirements"],
+      "properties": {
+        "keyword_coverage_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "requirements": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["requirement","type","status","evidence"],"properties":{"requirement":{"type":"string"},"type":{"enum":["must_have","nice_to_have"]},"status":{"enum":["covered","implied","missing"]},"evidence":{"type":"string"}}}}
+      }
+    },
+    "keywords_added": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["keyword","placed_in"],"properties":{"keyword":{"type":"string"},"placed_in":{"enum":["summary","skills","experience","projects"]}}}},
+    "knockout_warnings": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["issue","severity","detail"],"properties":{"issue":{"type":"string"},"severity":{"enum":["high","medium","low"]},"detail":{"type":"string"}}}},
+    "questions_for_candidate": {"type": "array", "maxItems": 5, "items": {"type":"object","additionalProperties":false,"required":["question","why"],"properties":{"question":{"type":"string"},"why":{"type":"string"}}}},
+    "change_log": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["section","change","reason","source"],"properties":{"section":{"type":"string"},"change":{"type":"string"},"reason":{"type":"string"},"source":{"enum":["base_resume","data_bank"]}}}},
+    "warnings": {"$ref": "#/$defs/strList"}
+  }
+}

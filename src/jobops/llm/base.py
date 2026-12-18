@@ -74,6 +74,15 @@ class LLMJob[R: BaseModel](ABC):
     def result_type(self) -> type[R]:
         """The shape every result must have."""
 
+    def instructions_for(self, key: str) -> str:
+        """The instructions for one task: ``instructions``, unless a job's tasks differ."""
+        return self.instructions
+
+    @property
+    def result_schema(self) -> Mapping[str, Any]:
+        """The JSON Schema a model is shown: by default, ``result_type``'s."""
+        return self.result_type.model_json_schema()
+
     @abstractmethod
     def pending(self, limit: int) -> list[str]:
         """Keys of tasks still to do, most valuable first."""
@@ -126,9 +135,9 @@ class LLMBackend(ABC):
         return Task(
             kind=kind,
             key=key,
-            instructions=job.instructions,
+            instructions=job.instructions_for(key),
             context=job.context(key),
-            result_schema=job.result_type.model_json_schema(),
+            result_schema=job.result_schema,
         )
 
     def accept(self, kind: str, key: str, payload: object, author: Author) -> None:

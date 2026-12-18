@@ -72,7 +72,7 @@ def find_tailored(engine: Engine, profile_id: int, posting_id: int) -> Tailored 
             missing=tuple(f for f in ("email", "phone", "education") if not getattr(details, f)),
             model=output.model,
             created_at=output.created_at,
-            filename=f"{_ascii(profile.name)}-{_ascii(company)}.pdf",
+            filename=f"{ascii_name(profile.name)}-{ascii_name(company)}.pdf",
         )
 
 
@@ -89,7 +89,7 @@ def _resume(
     )
 
 
-def _ascii(text: str) -> str:
+def ascii_name(text: str) -> str:
     """Safe in a file name and a header: ``José & Co.`` -> ``Jose-Co``."""
     plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     return re.sub(r"[^A-Za-z0-9]+", "-", plain).strip("-")[:60] or "resume"
