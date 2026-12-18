@@ -11,7 +11,7 @@ fake `example` profile. Each row says what was done and what showed it worked.
 
 | Step | What was done | Evidence | Result |
 | --- | --- | --- | --- |
-| Ingest | Scheduled runs on their own: the morning catch-up and 08:00 | `run` 26 and 27 succeeded; see below | Pass |
+| Ingest | Scheduled runs on their own: the morning catch-up, 08:00 and 13:00 | `run` 26, 27 and 28 succeeded; see below | Pass |
 | Pre-score | Rules scored every open posting for each profile; `make profiles` re-scored the stale ones | 1325 pre-scores per profile; "pre-scored 7 postings (1128 unchanged)" | Pass |
 | Agent scoring | An agent session read three postings and scored them through the MCP server | `submit_score` saved totals 75.0, 56.5 and 31.5; the job card shows "Agent" | Pass |
 | Web UI | Job list, a role filter, a job card, the tracker and a resume PDF | All 200, the PDF as `application/pdf`; `/healthz` 200 | Pass |
@@ -26,8 +26,9 @@ fake `example` profile. Each row says what was done and what showed it worked.
 | --- | --- | --- | --- | --- |
 | 26 | catch-up | 06:26 | 3 min 6 s | succeeded |
 | 27 | scheduled | 08:00 | 2 min 1 s | succeeded |
+| 28 | scheduled | 13:06 | 1 min 47 s | succeeded |
 
-Postings after run 27: 1325 in all, 1135 open. No source reported an error.
+Postings after run 27: 1325 in all, 1135 open. Run 28 added 11 new postings. No source reported an error in any run.
 
 ## Found on the way
 
