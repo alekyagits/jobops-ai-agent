@@ -27,6 +27,8 @@ from sqlalchemy import Engine
 
 from jobops.decisions import ACTIONS, Action, decide
 from jobops.resume import render
+from jobops.role_tailoring.render import render_role
+from jobops.role_tailoring.stored import find_role_resume
 from jobops.scoring.card import job_card
 from jobops.scoring.ranking import (
     ANYWHERE_IN_INDIA,
@@ -265,6 +267,10 @@ def jobs_router(
                 "job": card.job,
                 "tailored": find_tailored(engine, profile.id, card.job.posting_id),
                 "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
+                "role_resume": find_role_resume(engine, profile.id, card.job.posting_id),
+                "role_pdf_url": address(
+                    f"/jobs/{card.job.posting_id}/role-resume.pdf", profile, {}, 1
+                ),
                 "now": clock(),
             },
             headers=HEADERS,
@@ -286,6 +292,20 @@ def jobs_router(
             )
         return Response(
             render(found.resume),
+            media_type="application/pdf",
+            headers=HEADERS | {"Content-Disposition": f'inline; filename="{found.filename}"'},
+        )
+
+    @router.get("/jobs/{posting_id}/role-resume.pdf")
+    def role_resume_pdf(request: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """The resume tailored to this job with a role's prompt pack (JOB-71)."""
+        _, profile = find_profile(request.query_params)
+        key = _posting_id(posting_id)
+        found = find_role_resume(engine, profile.id, key) if profile and key is not None else None
+        if found is None or not found.ok:
+            raise HTTPException(404, "no role-tailored resume for this job")
+        return Response(
+            render_role(found.resume),
             media_type="application/pdf",
             headers=HEADERS | {"Content-Disposition": f'inline; filename="{found.filename}"'},
         )

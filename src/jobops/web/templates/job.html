@@ -36,6 +36,44 @@
   {% endif %}
 </section>
 
+{% if role_resume %}
+<section class="tailored" aria-labelledby="role-resume-heading">
+  {% set x = role_resume.extras %}
+  <h2 id="role-resume-heading">{{ role_resume.role }} resume</h2>
+  {% if role_resume.ok %}
+  <p><a class="open" href="{{ role_pdf_url }}" target="_blank" rel="noopener">Open the PDF</a> <span class="meta">{{ role_resume.pages }} page{{ "s" if role_resume.pages != 1 }}, keyword coverage {{ x.match_report.keyword_coverage_percent }}%</span></p>
+  {% else %}
+  <p class="notice">The model made no resume for this job. See its warnings below.</p>
+  {% endif %}
+  <p class="meta">Written by {{ role_resume.model }} {{ days_ago(role_resume.created_at, now) }} from your base resume and experience bank. Read the whole resume before you send it.</p>
+  {% if x.restored %}<p class="notice">JobOps put back what the model changed in: {{ x.restored | join(", ") }}.</p>{% endif %}
+  {% if x.knockout_warnings %}
+  <h3>Possible knockouts</h3>
+  <ul>{% for k in x.knockout_warnings %}<li><strong>{{ k.issue }}</strong> ({{ k.severity }}): {{ k.detail }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if x.questions_for_candidate %}
+  <h3>Questions for you</h3>
+  <ul>{% for q in x.questions_for_candidate %}<li>{{ q.question }}<span class="meta">{{ q.why }}</span></li>{% endfor %}</ul>
+  {% endif %}
+  {% if x.warnings %}
+  <h3>Warnings</h3>
+  <ul>{% for w in x.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if x.match_report.requirements %}
+  <details>
+    <summary>What the job asks for, and where the resume shows it</summary>
+    <ul>{% for q in x.match_report.requirements %}<li>{{ q.requirement }} ({{ q.type | replace("_", "-") }}): {{ q.status }}{% if q.evidence %}<span class="meta">{{ q.evidence }}</span>{% endif %}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% if x.change_log %}
+  <details>
+    <summary>What the model changed</summary>
+    <ul>{% for c in x.change_log %}<li>{{ c.section }}: {{ c.change }}<span class="meta">{{ c.reason }} (from {{ c.source | replace("_", " ") }})</span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="total" aria-label="Score">
   <p><strong>{{ "%.1f" | format(job.score) }}</strong> of 100 <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span></p>
   {% if job.by_agent %}
