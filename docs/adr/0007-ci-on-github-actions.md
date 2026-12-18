@@ -18,6 +18,10 @@ Pull requests are opened and merged on GitHub, where `.github/workflows/ci.yml` 
 checks as the GitLab pipeline. After a merge, the branch is copied to GitLab with
 `git push origin github/develop:develop`. GitLab runs its pipeline only when started by hand.
 
+Since JOB-70 the copy is automatic: the Copy to GitLab workflow pushes `develop` and `main` after
+every merge, with a deploy key that can write to the GitLab project only. It never
+force-pushes.
+
 The pre-push hook still blocks direct pushes to `develop` and `main`, except a push of the
 commit that GitHub already has on that branch.
 
@@ -25,7 +29,9 @@ commit that GitHub already has on that branch.
 
 - Checks run on every pull request again, at no cost.
 - Two CI files describe the same checks and must be kept in step.
-- GitLab keeps every branch and commit, but its merge requests are no longer used.
+- GitLab keeps `develop` and `main` in step, but its merge requests are no longer used.
+- The deploy key is a credential: it lives only as a GitHub secret, and rotating it means
+  replacing both halves (GitLab deploy key and GitHub secret).
 - GitLab still copies its protected branches to GitHub. After a copy the two are the same,
   so that copy changes nothing.
 

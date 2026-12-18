@@ -26,7 +26,8 @@ make up                                  # start app, Postgres and otel-lgtm
   GitHub Actions runs ruff, pyright, a gitleaks scan of the full history and the
   commit-message check, then the tests, then builds the Docker image, runs it and scans it
   with Trivy (it fails on HIGH or CRITICAL vulnerabilities that already have a fix).
-- After merging, copy the branch to GitLab. No pipeline starts there:
+- After a merge, the **Copy to GitLab** workflow pushes `develop` or `main` to GitLab within a
+  few minutes. No pipeline starts there. To copy by hand (if the workflow failed):
 
   ```sh
   git remote add github https://github.com/alekyagits/jobops-ai-agent.git   # once
@@ -36,6 +37,25 @@ make up                                  # start app, Postgres and otel-lgtm
 
 - Never push directly to `develop` or `main`. The pre-push hook blocks it, except the copy
   above: a commit that GitHub already has on that branch.
+
+### Copy to GitLab: one-time setup
+
+The workflow pushes with an SSH deploy key that can write to the GitLab project only.
+
+1. Make a key pair: `ssh-keygen -t ed25519 -N "" -C copy-to-gitlab -f gitlab-deploy-key`.
+2. GitLab, **Settings > Repository > Deploy keys > Add new key**: paste
+   `gitlab-deploy-key.pub`, tick **Grant write permissions to this key**.
+3. GitLab, **Settings > Repository > Protected branches**: for `develop` and `main`, add the
+   deploy key to **Allowed to push and merge**.
+4. GitHub, **Settings > Secrets and variables > Actions > New repository secret**: name
+   `GITLAB_DEPLOY_KEY`, value the whole private key file `gitlab-deploy-key`.
+5. Delete both files.
+
+### GitLab is behind or ahead
+
+The workflow never force-pushes. If it fails because GitLab has a commit GitHub does not
+(someone merged on GitLab), bring that commit to GitHub through a pull request, then run the
+workflow again from **Actions > Copy to GitLab > Run workflow**.
 
 ## Commits
 

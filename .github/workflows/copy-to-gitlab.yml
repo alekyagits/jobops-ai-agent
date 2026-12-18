@@ -1,0 +1,55 @@
+# Copies develop and main to GitLab after every merge here (JOB-70, ADR 0007).
+#
+# Uses an SSH deploy key that can write to the GitLab project and nothing else. Its private
+# half is the GITLAB_DEPLOY_KEY secret. It never force-pushes: if GitLab has commits that are
+# not here, the job fails, and the fix is in CONTRIBUTING.md. GitLab starts no pipeline,
+# because .gitlab-ci.yml runs only by hand.
+name: Copy to GitLab
+
+on:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+# One copy per branch at a time, never cancelled half way.
+concurrency:
+  group: copy-to-gitlab-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GITLAB_REPO: git@gitlab.com:alekya-linga-group/ai-agents/jobops-ai-agent.git
+  # gitlab.com's published ED25519 host key (SHA256:eUXGGm1YGsMAS7vkcx6JOJdOGHPem5gQp4taiCfCLB8).
+  GITLAB_HOST_KEY: gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+
+jobs:
+  copy:
+    if: github.repository == 'alekyagits/jobops-ai-agent'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Push ${{ github.ref_name }} to GitLab
+        env:
+          DEPLOY_KEY: ${{ secrets.GITLAB_DEPLOY_KEY }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::The GITLAB_DEPLOY_KEY secret is not set. See CONTRIBUTING.md."
+            exit 1
+          fi
+          ssh_dir="$RUNNER_TEMP/ssh"
+          mkdir -m 700 "$ssh_dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          chmod 600 "$ssh_dir/key"
+          printf '%s\n' "$GITLAB_HOST_KEY" > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+          if ! git push "$GITLAB_REPO" "HEAD:refs/heads/$BRANCH"; then
+            echo "::error::GitLab refused $BRANCH. If it has commits that are not on GitHub, see 'GitLab is behind or ahead' in CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "GitLab $BRANCH is now at $(git rev-parse --short HEAD)."
