@@ -21,6 +21,9 @@ over MCP.
   through a local MCP server.
 - **Tailors your resume** to one job. Every line must trace back to your experience bank,
   or the result is rejected; the PDF is made with Typst.
+- **Or tailors your own base resume** for a role (SRE, DevOps, Developer, Software Engineer,
+  DBA, Automation Engineer). Your name, employers, dates and education are put back as they
+  were, and every number and skill must come from your resume or bank.
 - **Tracks** saved and applied jobs through six stages, and measures ranking quality on
   your own labels (precision@10).
 - **Shows its health** in Grafana: one trace per run, metrics, logs and alerts, with
