@@ -17,19 +17,20 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Annotated, cast
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.decisions import ACTIONS, Action, decide
+from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
-from jobops.scoring.card import job_card, score_parts
+from jobops.scoring.card import JobCard, job_card, score_parts
 from jobops.scoring.ranking import (
     ANYWHERE_IN_INDIA,
     JobFilter,
@@ -76,6 +77,13 @@ TILES = (
     ("applied", "Applied", {"show": "applied"}),
     ("interviewing", "Interviews", {"show": "interviewing"}),
 )
+#: Years a person has. A job is shown when the range it asks for includes them.
+EXPERIENCE_LABELS = {
+    "0": "Fresher",
+    "1": "1 year",
+    **{str(n): f"{n} years" for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15)},
+    "unknown": "Not stated",
+}
 MIN_SCORES = (50, 60, 70, 80, 90)
 #: Lowest score of each colour tier, best first. Anything lower is "low".
 SCORE_TIERS = ((88.0, "high"), (70.0, "mid"))
@@ -116,6 +124,10 @@ def _chip_text(name: str, value: str, label: str) -> str:
             return f"Score {value}+"
         case "mode" if value == "unknown":
             return "Work mode not stated"
+        case "experience" if value == "unknown":
+            return "Experience not stated"
+        case "experience":
+            return f"Experience: {label.lower()}"
         case "days":
             return f"Posted: {label.lower()}"
         case _:
@@ -131,6 +143,7 @@ def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
         Select("role", "Role", "Any role", [(r, r) for r in profile.roles]),
         Select("city", "City", "Any city", [(c, _city_label(c)) for c in profile.cities]),
         Select("mode", "Work mode", "Any work mode", list(MODE_LABELS.items())),
+        Select("experience", "Experience", "Any experience", list(EXPERIENCE_LABELS.items())),
         Select("score", "Score", "Any score", [(str(n), f"{n} or more") for n in MIN_SCORES]),
         Select("days", "Posted", "Any time", [(str(d), text) for d, text in MAX_AGES.items()]),
         Select("show", "Show", "All but skipped", list(SHOW_LABELS.items())),
@@ -147,10 +160,14 @@ def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
 
 
 def _job_filter(values: Mapping[str, str]) -> JobFilter:
+    experience = values.get("experience")
     return JobFilter(
         role=values.get("role"),
         city=values.get("city"),
         work_mode=values.get("mode"),
+        experience=int(experience)
+        if experience and experience != "unknown"
+        else ("unknown" if experience else None),
         min_score=int(values["score"]) if "score" in values else None,
         max_age_days=int(values["days"]) if "days" in values else None,
         show=cast("Show | None", values.get("show")),
@@ -243,6 +260,9 @@ def jobs_router(
         return {
             "job_url": job_url,
             "action_url": action_url,
+            "drawer_url": lambda posting_id: address(  # pyright: ignore[reportUnknownLambdaType]
+                f"/jobs/{posting_id}/drawer", profile, values, page
+            ),
             "show": values.get("show"),
             "tracker_url": address("/tracker", profile, {}, 1),
         }
@@ -262,9 +282,23 @@ def jobs_router(
             for name, label, wanted in TILES
         ]
 
+    def find_card(profile: ProfileChoice | None, posting_id: str) -> JobCard | None:
+        key = _posting_id(posting_id)
+        return job_card(engine, profile.id, key) if profile and key is not None else None
+
+    def drawer(profile: ProfileChoice, card: JobCard) -> dict[str, object]:
+        posting_id = card.job.posting_id
+        return {
+            "card": card,
+            "job": card.job,
+            "note": find_note(engine, profile.id, posting_id),
+            "note_url": address(f"/jobs/{posting_id}/note", profile, {}, 1),
+            "note_length": MAX_LENGTH,
+        }
+
     @router.get("/", response_class=HTMLResponse)
     def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
-        """The best open postings for one profile, with filters."""
+        """The best open postings for one profile, with filters. ``job`` opens its drawer."""
         params = request.query_params
         profiles, profile = find_profile(params)
         if profile is None:
@@ -294,6 +328,7 @@ def jobs_router(
             return address("/", profile, values, page)
 
         partial = request.headers.get("HX-Request") == "true"
+        opened = None if partial else find_card(profile, params.get("job", ""))
         return templates.TemplateResponse(
             request,
             "_results.html" if partial else "jobs.html",
@@ -307,6 +342,7 @@ def jobs_router(
                 "tiles": tiles(profile, values, now),
                 "parts": score_parts(engine, profile.id, [j.posting_id for j in result.jobs]),
                 "result": result,
+                "drawer": drawer(profile, opened) if opened else None,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
                 **links(profile, values, result.page),
@@ -355,6 +391,45 @@ def jobs_router(
             },
             headers=HEADERS,
         )
+
+    @router.get("/jobs/{posting_id}/drawer", response_class=HTMLResponse)
+    def job_drawer(request: Request, posting_id: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        """What the list shows beside itself when a job is clicked."""
+        params = request.query_params
+        _, profile = find_profile(params)
+        card = find_card(profile, posting_id)
+        if profile is None or card is None:
+            raise HTTPException(404)
+        values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        return templates.TemplateResponse(
+            request,
+            "_drawer.html",
+            {
+                **helpers,
+                **links(profile, values, _page_number(params.get("page", ""))),
+                **drawer(profile, card),
+                "now": clock(),
+            },
+            headers=HEADERS,
+        )
+
+    @router.post("/jobs/{posting_id}/note", dependencies=[Depends(own_page_only)])
+    def note(  # pyright: ignore[reportUnusedFunction]
+        request: Request, posting_id: str, text: Annotated[str, Form()] = ""
+    ) -> Response:
+        """Save the person's own note on a job."""
+        _, profile = find_profile(request.query_params)
+        card = find_card(profile, posting_id)
+        if profile is None or card is None:
+            raise HTTPException(404)
+        try:
+            save_note(engine, profile.id, card.job.posting_id, text, clock())
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+        if request.headers.get("HX-Request") != "true":  # no JavaScript: load the page again
+            back = address("/", profile, {"job": str(card.job.posting_id)}, 1)
+            return RedirectResponse(back, 303, HEADERS)
+        return HTMLResponse("Saved", headers=HEADERS)
 
     @router.get("/jobs/{posting_id}/resume.pdf")
     def resume_pdf(request: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -406,16 +481,18 @@ def jobs_router(
 
         values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
         number = _page_number(params.get("page", ""))
-        in_list = params.get("view") == "row"
+        view = params.get("view")
+        in_list = view in ("row", "drawer")
         if request.headers.get("HX-Request") != "true":  # no JavaScript: load the page again
             path = "/" if in_list else f"/jobs/{key}"
-            return RedirectResponse(address(path, profile, values, number), 303, HEADERS)
+            opened = {"job": str(key)} if view == "drawer" else {}
+            return RedirectResponse(address(path, profile, values | opened, number), 303, HEADERS)
         card = job_card(engine, profile.id, key)
         if card is None:
             raise HTTPException(404)
         return templates.TemplateResponse(
             request,
-            "_row.html" if in_list else "_decision.html",
+            {"row": "_row.html", "drawer": "_drawer_row.html"}.get(view or "", "_decision.html"),
             {
                 **helpers,
                 **links(profile, values, number),

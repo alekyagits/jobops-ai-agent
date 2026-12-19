@@ -137,6 +137,7 @@ def test_tracking_tables_are_found_in_the_catalog(tracker: Engine) -> None:
     assert refs == [
         ("application", "posting_id"),
         ("eval_label", "posting_id"),
+        ("job_note", "posting_id"),
         ("role_resume", "posting_id"),
         ("tailored_output", "posting_id"),
         ("test_application", "posting_id"),

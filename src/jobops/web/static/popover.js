@@ -7,7 +7,7 @@
   let pointer = ""; // what was last pressed: mouse, touch or pen
 
   const badge = (score) => score.querySelector(".badge");
-  const scoreAt = (target) => (target instanceof Element ? target.closest(".score") : null);
+  const scoreAt = (target) => (target instanceof Element ? target.closest(".job .score") : null);
 
   const hide = () => {
     if (open) badge(open).setAttribute("aria-expanded", "false");

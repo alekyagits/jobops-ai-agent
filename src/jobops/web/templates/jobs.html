@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "_icon.html" import icon %}
 {% block title %}Jobs for {{ profile.slug }} - JobOps{% endblock %}
-{% block head %}<script src="/static/popover.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/popover.js" defer></script>
+  <script src="/static/drawer.js" defer></script>{% endblock %}
 {% block main %}
 <div class="columns">
   <aside aria-label="Filters">
@@ -32,4 +33,7 @@
     </section>
   </div>
 </div>
+<dialog class="drawer" id="drawer" aria-labelledby="drawer-title"{% if drawer %} open{% endif %}>
+  {% if drawer %}{% with card = drawer.card, job = drawer.job, note = drawer.note, note_url = drawer.note_url, note_length = drawer.note_length %}{% include "_drawer.html" %}{% endwith %}{% endif %}
+</dialog>
 {% endblock %}

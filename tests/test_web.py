@@ -20,6 +20,7 @@ def test_static_files_are_served_by_the_app() -> None:
         "htmx-2.0.11.min.js",
         "theme.js",
         "popover.js",
+        "drawer.js",
     ):
         assert client.get(f"/static/{name}").status_code == 200
 
