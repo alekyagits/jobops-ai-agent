@@ -21,7 +21,7 @@ from jobops.scoring import listed
 from jobops.scoring.prescore import score_stale
 from jobops.scoring.rules import is_role
 from jobops.web import jobs
-from jobops.web.jobs import days_ago, jobs_router, web_link, years
+from jobops.web.jobs import days_ago, jobs_router, score_tier, web_link, years
 
 EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
 NOW = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
@@ -116,7 +116,7 @@ def test_jobs_are_ranked_by_pre_score(client: TestClient) -> None:
     resp = client.get("/")
     assert resp.status_code == 200
     assert titles(resp.text) == [SRE, BACKEND, QA, SALES]
-    assert "4 of 4 open jobs" in resp.text
+    assert "<b>4</b> open jobs" in resp.text
 
 
 def test_the_agent_score_replaces_the_pre_score_up_or_down(db: Engine, client: TestClient) -> None:
@@ -162,7 +162,7 @@ def test_closed_postings_are_hidden(db: Engine, client: TestClient) -> None:
         s.commit()
     html = client.get("/").text
     assert SRE not in titles(html)
-    assert "3 of 3 open jobs" in html
+    assert "<b>3</b> open jobs" in html
 
 
 @pytest.mark.parametrize(
@@ -198,7 +198,7 @@ def test_old_postings_are_hidden_but_kept(
         s.commit()
     html = client.get("/").text
     assert titles(html) == [BACKEND, QA, SALES]
-    assert "3 of 3 open jobs from the last 60 days" in html
+    assert "<b>3</b> open jobs from the last 60 days" in html
 
     monkeypatch.setattr(listed, "max_age_days", lambda: 90)  # nothing was deleted
     assert titles(client.get("/").text) == [SRE, BACKEND, QA, SALES]
@@ -303,6 +303,36 @@ def test_small_texts() -> None:
     ]  # fmt: skip
     assert web_link("https://[bad") is None
     assert web_link("//example.com/job") is None
+
+
+@pytest.mark.parametrize(
+    ("score", "tier"),
+    [(100, "high"), (88, "high"), (87.96, "high"), (87.9, "mid"), (70, "mid"), (69.9, "low")],
+)
+def test_score_tiers_follow_the_number_shown(score: float, tier: str) -> None:
+    assert score_tier(score) == tier
+
+
+def test_a_filtered_count_also_says_how_many_there_are(client: TestClient) -> None:
+    assert "<b>3</b> of 4 open jobs" in client.get("/?score=60").text
+
+
+def test_facts_that_are_not_known_are_left_out(db: Engine, client: TestClient) -> None:
+    places = [f"City {n}, India" for n in range(1, 6)]
+    with Session(db) as s:
+        s.execute(
+            update(Posting)
+            .where(Posting.title == SRE)
+            .values(work_mode="unknown", locations=places, experience_min=None, experience_max=None)
+        )
+        s.commit()
+    html = client.get("/?role=DevOps/SRE").text
+    chips = re.search(r'<ul class="chips">(.*?)</ul>', html, re.S)
+    assert chips is not None
+    texts = re.sub(r"<[^>]+>", "\n", chips[1]).split("\n")
+    assert [t.strip() for t in texts if t.strip()] == [*places[:3], "+2 more", "Posted today"]
+    assert 'title="City 4, India; City 5, India"' in html
+    assert "not stated" not in client.get(card_path(db, SRE)).text.lower()
 
 
 # --- the job card (JOB-46) --------------------------------------------------------------

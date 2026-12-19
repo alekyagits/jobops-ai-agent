@@ -1,3 +1,4 @@
+{% from "_icon.html" import icon %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -5,29 +6,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   {# No eval and no injected styles, so the content security policy can stay strict. No
-     history cache: Back reloads the page, and no job data is kept in browser storage. #}
+     history cache: Back reloads the page, and no job data is kept in browser storage (only the colour theme). #}
   <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
   <title>{% block title %}JobOps{% endblock %}</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx-2.0.11.min.js" defer></script>
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/">JobOps</a>
-    {% if profiles | length > 1 %}
-    <nav aria-label="Profile">
-      {% for p in profiles %}
-      <a href="/?{{ {'profile': p.slug} | urlencode }}"{% if profile and p.id == profile.id %} aria-current="page"{% endif %}>{{ p.slug }}</a>
-      {% endfor %}
-    </nav>
-    {% endif %}
-    {% if profile %}
-    <nav class="pages-nav" aria-label="Pages">
-      <a href="/tracker?{{ {'profile': profile.slug} | urlencode }}">Tracker</a>
-      <a href="/add?{{ {'profile': profile.slug} | urlencode }}">Add a job</a>
-    </nav>
-    {% endif %}
+    <div class="top-row">
+      <a class="brand" href="/"><span aria-hidden="true">J</span>JobOps</a>
+      {% if profiles | length > 1 %}
+      <nav class="switch" aria-label="Profile">
+        {% for p in profiles %}
+        <a href="/?{{ {'profile': p.slug} | urlencode }}"{% if profile and p.id == profile.id %} aria-current="page"{% endif %}>{{ p.slug }}</a>
+        {% endfor %}
+      </nav>
+      {% endif %}
+      <button class="theme" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode">{{ icon("moon") }}{{ icon("sun") }}</button>
+      {% if profile %}
+      <nav class="pages-nav" aria-label="Pages">
+        <a href="/tracker?{{ {'profile': profile.slug} | urlencode }}">Tracker</a>
+        <a class="add-job" href="/add?{{ {'profile': profile.slug} | urlencode }}">{{ icon("plus") }}Add a job</a>
+      </nav>
+      {% endif %}
+    </div>
   </header>
   <main>
     {% block main %}{% endblock %}

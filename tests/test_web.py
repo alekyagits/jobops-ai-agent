@@ -13,7 +13,7 @@ def test_healthz() -> None:
 
 
 def test_static_files_are_served_by_the_app() -> None:
-    for name in ("app.css", "icon.svg", "htmx-2.0.11.min.js"):
+    for name in ("app.css", "icon.svg", "inter-latin.woff2", "htmx-2.0.11.min.js", "theme.js"):
         assert client.get(f"/static/{name}").status_code == 200
 
 
