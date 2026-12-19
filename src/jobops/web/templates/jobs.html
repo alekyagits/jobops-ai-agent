@@ -1,24 +1,34 @@
 {% extends "base.html" %}
+{% from "_icon.html" import icon %}
 {% block title %}Jobs for {{ profile.slug }} - JobOps{% endblock %}
 {% block main %}
-<h1>Jobs for {{ profile.slug }}</h1>
-<form class="filters" action="/" method="get" autocomplete="off"
-      hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
-  <input type="hidden" name="profile" value="{{ profile.slug }}">
-  {% for s in selects %}
-  <label>{{ s.label }}
-    <select name="{{ s.name }}">
-      <option value="">{{ s.any_label }}</option>
-      {% for value, text in s.options %}
-      <option value="{{ value }}"{% if value == s.selected %} selected{% endif %}>{{ text }}</option>
+<div class="columns">
+  <aside aria-label="Filters">
+    <form class="filters" action="/" method="get" autocomplete="off"
+          hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
+      <div class="filters-top">
+        <h2>{{ icon("filter") }}Filters</h2>
+        <a href="/?{{ {'profile': profile.slug} | urlencode }}">Clear all</a>
+      </div>
+      <input type="hidden" name="profile" value="{{ profile.slug }}">
+      {% for s in selects %}
+      <label><span>{{ s.label }}</span>
+        <select name="{{ s.name }}">
+          <option value="">{{ s.any_label }}</option>
+          {% for value, text in s.options %}
+          <option value="{{ value }}"{% if value == s.selected %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      </label>
       {% endfor %}
-    </select>
-  </label>
-  {% endfor %}
-  <noscript><button>Apply</button></noscript>
-  <a class="clear" href="/?{{ {'profile': profile.slug} | urlencode }}">Clear filters</a>
-</form>
-<section id="results" aria-live="polite">
-  {% include "_results.html" %}
-</section>
+      <noscript><button>Apply</button></noscript>
+    </form>
+  </aside>
+  <div class="list">
+    <h1>Jobs for {{ profile.slug }}</h1>
+    <section id="results" aria-live="polite">
+      {% include "_results.html" %}
+    </section>
+  </div>
+</div>
 {% endblock %}

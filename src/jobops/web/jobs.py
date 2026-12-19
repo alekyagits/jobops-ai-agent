@@ -62,6 +62,8 @@ PART_LABELS = {
 }
 SHOW_LABELS = {"saved": "Saved", "applied": "Applied", "skipped": "Skipped"}
 MIN_SCORES = (50, 60, 70, 80, 90)
+#: Lowest score of each colour tier, best first. Anything lower is "low".
+SCORE_TIERS = ((88.0, "high"), (70.0, "mid"))
 MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 weeks",
             30: "Last 30 days"}  # fmt: skip
 
@@ -115,6 +117,11 @@ def _page_number(text: str) -> int:
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 6 else 1
 
 
+def score_tier(score: float) -> str:
+    """The colour tier of a score, judged by the number shown (one decimal)."""
+    return next((name for low, name in SCORE_TIERS if round(score, 1) >= low), "low")
+
+
 def days_ago(when: datetime, now: datetime) -> str:
     days = max(0, (now - when).days)
     if days == 0:
@@ -153,6 +160,7 @@ def jobs_router(
     templates = Jinja2Templates(directory=HERE / "templates")
     helpers = {
         "days_ago": days_ago,
+        "score_tier": score_tier,
         "years": years,
         "web_link": web_link,
         "mode_labels": MODE_LABELS,

@@ -98,7 +98,7 @@ def titles(html: str) -> list[str]:
 
 
 def buttons(html: str) -> list[str]:
-    return re.findall(r"<button [^>]*>([^<]+)</button>", html)
+    return re.findall(r'<button formaction[^>]*aria-label="([^":]+)', html)
 
 
 @pytest.mark.parametrize(
@@ -185,18 +185,18 @@ def test_a_tracked_posting_is_never_deleted(db: Engine) -> None:
 
 def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) -> None:
     _, posting = ids(db)
-    assert buttons(client.get("/").text) == ["Save", "Skip", "Applied"] * 2
+    assert buttons(client.get("/").text) == ["Save", "Mark applied", "Skip this job"] * 2
     resp = client.post(f"/jobs/{posting}/skip?view=row", headers=HTMX)
     assert resp.status_code == 200
     assert resp.text.strip().startswith('<li class="skipped">')
     assert buttons(resp.text) == ["Undo"]
     html = client.get("/").text
     assert titles(html) == [BACKEND]
-    assert "1 of 1 open jobs" in html
+    assert "<b>1</b> open job " in html
     assert titles(client.get("/?show=skipped").text) == [SRE]
     back = client.post(f"/jobs/{posting}/undo?view=row", headers=HTMX)
     assert titles(back.text) == [SRE]
-    assert buttons(back.text) == ["Save", "Skip", "Applied"]
+    assert buttons(back.text) == ["Save", "Mark applied", "Skip this job"]
 
 
 def test_the_card_shows_the_decision(db: Engine, client: TestClient) -> None:
@@ -205,7 +205,7 @@ def test_the_card_shows_the_decision(db: Engine, client: TestClient) -> None:
     assert '<div id="decision"' in resp.text
     assert "<html" not in resp.text
     assert "Saved today" in resp.text
-    assert buttons(resp.text) == ["Applied", "Skip", "Undo"]
+    assert buttons(resp.text) == ["Mark applied", "Skip this job", "Undo"]
     client.post(f"/jobs/{posting}/applied?view=card", headers=HTMX)
     html = client.get(f"/jobs/{posting}").text
     assert "Applied today" in html
@@ -226,7 +226,7 @@ def test_tracked_jobs_stay_listed_when_old_or_closed(db: Engine, client: TestCli
         s.commit()
     html = client.get("/?show=saved").text
     assert titles(html) == [SRE]
-    assert "1 of 1 saved jobs" in html
+    assert "<b>1</b> saved job " in html
     assert "<li>Closed</li>" in html
     assert titles(client.get("/").text) == [BACKEND]
     assert titles(client.get("/?show=applied").text) == []

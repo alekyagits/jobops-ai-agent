@@ -1,5 +1,5 @@
-<li>{{ job.locations | join("; ") or "Location not stated" }}</li>
-<li>{{ "Work mode not stated" if job.work_mode == "unknown" else mode_labels[job.work_mode] }}</li>
+{% if job.locations %}<li>{{ job.locations | join("; ") }}</li>{% endif %}
+{% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
 {% with asked = years(job.experience_min, job.experience_max) %}{% if asked %}<li>{{ asked }}</li>{% endif %}{% endwith %}
 <li><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ days_ago(job.posted_at, now) }}</time></li>
 {% if job.manual %}<li>Added by you</li>{% endif %}

@@ -1,5 +1,5 @@
 {% if result.jobs %}
-<p class="count">{{ result.matching }} of {{ result.total }} {% if show %}{{ show }} jobs{% else %}open jobs from the last {{ result.max_age_days }} days{% endif %}, best score first</p>
+<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %} · best score first</p>
 <ol class="jobs" start="{{ first_rank }}">
   {% for job in result.jobs %}
   {% include "_job.html" %}

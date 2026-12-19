@@ -1,17 +1,21 @@
 {# Buttons for one job. `view` says what a click redraws: the list row or the card's part. #}
-{% macro button(action, text, quiet=false) -%}
-<button formaction="{{ action_url(job.posting_id, action, view) }}" hx-post="{{ action_url(job.posting_id, action, view) }}"{% if quiet %} class="quiet"{% endif %} aria-label="{{ text }}: {{ job.title }}">{{ text }}</button>
+{% from "_icon.html" import icon %}
+{% macro button(action, text, style="") -%}
+<button formaction="{{ action_url(job.posting_id, action, view) }}" hx-post="{{ action_url(job.posting_id, action, view) }}"{% if style %} class="{{ style }}"{% endif %} aria-label="{{ text }}: {{ job.title }}">{{ text }}</button>
+{%- endmacro %}
+{% macro skip() -%}
+<button formaction="{{ action_url(job.posting_id, 'skip', view) }}" hx-post="{{ action_url(job.posting_id, 'skip', view) }}" class="skip" aria-label="Skip this job" title="Skip this job">{{ icon("close") }}</button>
 {%- endmacro %}
 <form class="actions" method="post" hx-target="{{ 'closest li' if view == 'row' else '#decision' }}" hx-swap="outerHTML">
   {% if job.decision %}<strong class="decision">{{ job.decision | capitalize }}{% if job.decided_at %} {{ days_ago(job.decided_at, now) }}{% endif %}</strong>{% endif %}
   {% if job.decision is none %}
-  {{ button("save", "Save") }} {{ button("skip", "Skip") }} {{ button("applied", "Applied") }}
+  {{ button("save", "Save", "primary") }} {{ button("applied", "Mark applied") }} {{ skip() }}
   {% elif job.decision == "saved" %}
-  {{ button("applied", "Applied") }} {{ button("skip", "Skip") }} {{ button("undo", "Undo", true) }}
+  {{ button("applied", "Mark applied") }} {{ skip() }} {{ button("undo", "Undo", "quiet") }}
   {% elif job.decision == "applied" %}
-  {{ button("save", "Not applied yet", true) }} <a href="{{ tracker_url }}">Tracker</a>
+  {{ button("save", "Not applied yet", "quiet") }} <a href="{{ tracker_url }}">Tracker</a>
   {% elif job.decision == "skipped" %}
-  {{ button("undo", "Undo", true) }}
+  {{ button("undo", "Undo", "quiet") }}
   {% else %}
   <a href="{{ tracker_url }}">Tracker</a>
   {% endif %}

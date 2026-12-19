@@ -1,3 +1,4 @@
+{% from "_icon.html" import icon %}
 {% set view = "row" %}
 {% set link = web_link(job.apply_url) %}
 {% if job.decision == "skipped" and show != "skipped" %}
@@ -6,20 +7,30 @@
   {% include "_actions.html" %}
 </li>
 {% else %}
+{% set asked = years(job.experience_min, job.experience_max) %}
 <li>
-  <div class="score">
-    <strong>{{ "%.1f" | format(job.score) }}</strong>
-    <span class="by{% if job.by_agent %} agent{% endif %}">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
-  </div>
-  <div class="job">
-    <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
-    <p class="company">{{ job.company }}</p>
-    <ul class="facts">
-      {% include "_facts.html" %}
-      {% if job.closed %}<li>Closed</li>{% endif %}
-      {% if link %}<li><a href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Original posting: {{ job.title }}">Original posting</a></li>{% endif %}
-    </ul>
+  <article class="job">
+    <div class="score {{ score_tier(job.score) }}">
+      <strong>{{ "%.1f" | format(job.score) }}</strong>
+      <span class="by">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
+    </div>
+    <div class="info">
+      <div class="title">
+        <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
+        {% if link %}<a class="original" href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Open original posting" title="Open original posting">{{ icon("out") }}</a>{% endif %}
+      </div>
+      <p class="company"><span class="initial" aria-hidden="true">{{ job.company | trim | first | upper }}</span>{{ job.company }}</p>
+      <ul class="chips">
+        {% for place in job.locations[:3] %}<li>{{ place }}</li>{% endfor %}
+        {% if job.locations | length > 3 %}<li title="{{ job.locations[3:] | join('; ') }}">+{{ job.locations | length - 3 }} more</li>{% endif %}
+        {% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
+        {% if asked %}<li>{{ asked }}</li>{% endif %}
+        {% if job.closed %}<li>Closed</li>{% endif %}
+        {% if job.manual %}<li>Added by you</li>{% endif %}
+        <li class="posted"><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ days_ago(job.posted_at, now) }}</time></li>
+      </ul>
+    </div>
     {% include "_actions.html" %}
-  </div>
+  </article>
 </li>
 {% endif %}
