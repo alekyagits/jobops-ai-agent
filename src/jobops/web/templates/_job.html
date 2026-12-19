@@ -11,8 +11,16 @@
 <li>
   <article class="job">
     <div class="score {{ score_tier(job.score) }}">
-      <strong>{{ "%.1f" | format(job.score) }}</strong>
+      <button class="badge" type="button" aria-expanded="false" aria-controls="why-{{ job.posting_id }}" aria-label="{{ "%.1f" | format(job.score) }}: why this score?"><strong>{{ "%.1f" | format(job.score) }}</strong></button>
       <span class="by">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
+      <div class="popover" id="why-{{ job.posting_id }}">
+        <p>Why {{ "%.1f" | format(job.score) }}?</p>
+        <ul>
+          {% for part in parts[job.posting_id] %}
+          <li><span>{{ part_labels[part.name] }}</span> <span>{{ "%.1f" | format(part.points) }} of {{ part.weight }}</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{ part.rating }}" height="10"/></svg></li>
+          {% endfor %}
+        </ul>
+      </div>
     </div>
     <div class="info">
       <div class="title">

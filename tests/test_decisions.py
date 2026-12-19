@@ -265,6 +265,7 @@ def test_a_click_in_the_list_also_updates_the_tiles(db: Engine, client: TestClie
     row = client.post(f"/jobs/{posting}/save?view=row", headers=HTMX).text
     assert 'id="stats" aria-label="Quick filters" hx-swap-oob="true"' in row
     assert tile_counts(row)["Saved"] == 1
+    assert f'id="why-{posting}"' in row
     assert 'id="stats"' not in client.post(f"/jobs/{posting}/undo?view=card", headers=HTMX).text
 
 

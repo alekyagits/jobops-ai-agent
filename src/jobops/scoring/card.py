@@ -6,6 +6,7 @@ and old postings still have a card, so a bookmark keeps working.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -109,6 +110,27 @@ def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None
             listings=tuple(listings.values()),
             description=posting.description_text or "",
         )
+
+
+def score_parts(
+    engine: Engine, profile_id: int, posting_ids: Sequence[int]
+) -> dict[int, tuple[Part, ...]]:
+    """The parts of each job's score, as on its card, for a whole list at once."""
+    with Session(engine) as s:
+        rows = s.execute(
+            select(Prescore, AgentScore, Profile.weights)
+            .join(Profile, Profile.id == Prescore.profile_id)
+            .outerjoin(
+                AgentScore,
+                (AgentScore.posting_id == Prescore.posting_id)
+                & (AgentScore.profile_id == Prescore.profile_id),
+            )
+            .where(Prescore.profile_id == profile_id, Prescore.posting_id.in_(posting_ids))
+        )
+        return {
+            pre.posting_id: tuple(_part(d, agent or pre, weights.get(d, 0)) for d in DIMENSIONS)
+            for pre, agent, weights in rows
+        }
 
 
 def _part(name: str, score: AgentScore | Prescore, weight: int) -> Part:

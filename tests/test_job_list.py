@@ -323,6 +323,24 @@ def test_is_role(title: str, role: str, expected: bool) -> None:
     assert is_role(title, role) is expected
 
 
+def test_the_list_explains_each_score_like_the_card(db: Engine, client: TestClient) -> None:
+    agent_score(db, SRE, 88.5)
+    html = client.get("/").text
+    popovers = re.findall(r'<div class="popover" id="why-(\d+)">(.*?)</div>', html, re.S)
+    assert len(popovers) == len(re.findall('aria-expanded="false"', html)) == 4
+    for posting_id, popover in popovers:
+        rows = re.findall(r"<span>([^<]+)</span> <span>([\d.]+ of \d+)</span>", popover)
+        assert [label for label, _ in rows] == [
+            "Role fit", "Skills", "Experience", "Location", "Freshness"
+        ]  # fmt: skip
+        card = client.get(f"/jobs/{posting_id}").text
+        assert [points for _, points in rows] == re.findall(r'class="points">([^<]+)', card)
+        bars = r'<rect width="(\d+)"'
+        assert re.findall(bars, popover) == re.findall(bars, card)
+    assert "Why 88.5?" in popovers[0][1]
+    assert "27.0 of 30" in popovers[0][1]  # the agent's, not the pre-score's
+
+
 def test_small_texts() -> None:
     assert [days_ago(NOW - timedelta(days=d), NOW) for d in (-1, 0, 1, 9)] == [
         "today", "today", "1 day ago", "9 days ago"
