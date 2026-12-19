@@ -1,6 +1,8 @@
-"""The prompt pack: which instructions a model gets for which role (JOB-71).
+"""Which instructions a model gets for which role (JOB-71).
 
-The files in ``jobops/data/prompts`` are sent word for word; nothing here edits them.
+The prompt files are the person's own and stay on their computer (JOB-73): one Markdown file
+per role in ``JOBOPS_PROMPTS_DIR``, git-ignored and not in the image. They are sent word for
+word; nothing here edits them.
 """
 
 from __future__ import annotations
@@ -9,7 +11,10 @@ import json
 import re
 from functools import cache
 from importlib.resources import files
+from pathlib import Path
 from typing import Any, Literal, get_args
+
+from jobops.settings import get_settings
 
 type Role = Literal["sre", "devops", "developer", "software_engineer", "dba", "automation_engineer"]
 ROLES: tuple[Role, ...] = get_args(Role.__value__)
@@ -54,6 +59,16 @@ class UnknownRole(ValueError):
         super().__init__(f"no prompt for role {name!r}; known roles: {', '.join(ROLES)}")
 
 
+class MissingPrompt(ValueError):
+    """A known role whose prompt file is not on this computer."""
+
+    def __init__(self, role: Role, path: Path) -> None:
+        super().__init__(
+            f"no prompt file for role {role!r}: put {path.name} in the {path.parent.name} folder "
+            "(JOBOPS_PROMPTS_DIR)"
+        )
+
+
 def role_of(name: str) -> Role:
     """``"DevOps"``, ``"devops"`` and ``"software-engineer"`` all name a role."""
     key = re.sub(r"[\s-]+", "_", name.strip()).casefold()
@@ -68,17 +83,26 @@ def guess_role(title: str) -> Role | None:
     return next((role for pattern, role in GUESSES if pattern.search(title)), None)
 
 
+def prompts_dir() -> Path:
+    return get_settings().jobops_prompts_dir
+
+
 def instructions(role: Role) -> str:
-    """The role's prompt file, word for word."""
-    return _read(FILES[role])
+    """The role's prompt file, word for word. Read each time, so an edit counts at once."""
+    path = prompts_dir() / FILES[role]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise MissingPrompt(role, path) from exc
+    if not text.strip():
+        raise MissingPrompt(role, path)
+    return text
 
 
 @cache
 def output_schema() -> dict[str, Any]:
     """The JSON Schema every answer must fit."""
-    schema: dict[str, Any] = json.loads(_read(SCHEMA_FILE))
+    schema: dict[str, Any] = json.loads(
+        files("jobops.data").joinpath(SCHEMA_FILE).read_text(encoding="utf-8")
+    )
     return schema
-
-
-def _read(name: str) -> str:
-    return files("jobops.data").joinpath("prompts", name).read_text(encoding="utf-8")

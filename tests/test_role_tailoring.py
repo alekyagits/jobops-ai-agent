@@ -8,7 +8,6 @@ import json
 import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +31,7 @@ from jobops.role_tailoring.job import RoleAnswer, RoleTailorJob, task_key
 from jobops.role_tailoring.prompts import (
     FILES,
     ROLES,
+    MissingPrompt,
     UnknownRole,
     guess_role,
     instructions,
@@ -87,9 +87,9 @@ def docx_bytes(lines: list[str], table: list[str] | None = None) -> bytes:
 
 
 def test_each_role_has_its_prompt_file_word_for_word() -> None:
-    folder = files("jobops.data").joinpath("prompts")
     for role in ROLES:
-        assert instructions(role) == folder.joinpath(FILES[role]).read_text(encoding="utf-8")
+        text = (FIXTURES / "prompts" / FILES[role]).read_text(encoding="utf-8")
+        assert instructions(role) == text
     assert output_schema()["properties"]["role"]["enum"] == list(ROLES)
 
 
@@ -100,6 +100,24 @@ def test_each_role_has_its_prompt_file_word_for_word() -> None:
 )  # fmt: skip
 def test_roles_are_found_by_value_or_label(name: str, role: str) -> None:
     assert role_of(name) == role
+
+
+@pytest.mark.parametrize("content", [None, "  \n"])
+def test_a_missing_or_empty_prompt_file_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str | None
+) -> None:
+    monkeypatch.setattr("jobops.role_tailoring.prompts.prompts_dir", lambda: tmp_path)
+    if content is not None:
+        (tmp_path / "devops.md").write_text(content, encoding="utf-8")
+    with pytest.raises(MissingPrompt, match=r"role 'devops': put devops\.md"):
+        instructions("devops")
+
+
+def test_role_prompts_are_never_committed() -> None:
+    """Only the made-up ones under tests may be in the repository (JOB-73)."""
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "/prompts/" in ignored
+    assert not list((ROOT / "src").rglob("*.md"))
 
 
 def test_an_unknown_role_names_the_known_ones() -> None:
@@ -394,6 +412,14 @@ def test_a_broken_answer_is_sent_back_once_then_logged(
     assert any("raw answer: Here is your resume!" in r.getMessage() for r in caplog.records)
     with Session(db) as s:
         assert s.scalar(select(func.count()).select_from(RoleResume)) == 0
+
+
+def test_a_missing_prompt_file_stops_the_task(
+    db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("jobops.role_tailoring.prompts.prompts_dir", lambda: tmp_path)
+    with pytest.raises(UnknownTask, match=r"no prompt file for role 'devops'"):
+        backend(db).task(RoleTailorJob.kind, task_key(posting_id(db), "devops"))
 
 
 def test_a_made_up_fact_is_sent_back(db: Engine) -> None:

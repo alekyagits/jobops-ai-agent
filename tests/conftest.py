@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
@@ -12,6 +13,14 @@ from sqlalchemy.exc import OperationalError
 
 from jobops.db import upgrade
 from jobops.settings import get_settings
+
+PROMPTS = Path(__file__).parent / "fixtures" / "role_tailoring" / "prompts"
+
+
+@pytest.fixture(autouse=True)
+def made_up_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Short made-up role prompts: the real ones are only on their owner's computer."""
+    monkeypatch.setattr("jobops.role_tailoring.prompts.prompts_dir", lambda: PROMPTS)
 
 
 @pytest.fixture(scope="module")
