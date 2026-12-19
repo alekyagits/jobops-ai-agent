@@ -234,6 +234,44 @@ def test_tracked_jobs_stay_listed_when_old_or_closed(db: Engine, client: TestCli
     assert titles(client.get("/?show=applied").text) == [SRE]
 
 
+def tile_counts(html: str) -> dict[str, int]:
+    found = re.findall(r"<span>([^<]+)</span> <b>(\d+)</b>", html)
+    return {label: int(count) for label, count in found}
+
+
+def test_the_tiles_count_what_their_filter_shows(db: Engine, client: TestClient) -> None:
+    profile, posting = ids(db)
+    other = next(
+        int(n) for n in re.findall(r"/jobs/(\d+)\?", client.get("/").text) if int(n) != posting
+    )
+    decide(db, profile, posting, "applied", NOW)
+    set_stage(db, "interviewing")
+    decide(db, profile, other, "save", NOW)
+    html = client.get("/?sort=newest&city=Hyderabad").text
+    counts = tile_counts(html)
+    assert (counts["Saved"], counts["Applied"], counts["Interviews"]) == (1, 1, 1)
+    stats = html[html.index('id="stats"') : html.index("</nav>", html.index('id="stats"'))]
+    urls = re.findall(r'<a href="([^"]+)"', stats)
+    for url, count in zip(urls, counts.values(), strict=True):
+        assert "sort=newest" in url
+        assert "city=" not in url  # a tile replaces the other filters
+        page = client.get(url.replace("&amp;", "&")).text
+        assert len(titles(page)) == count
+        assert page.count('aria-current="true"') == 1
+
+
+def test_a_click_in_the_list_also_updates_the_tiles(db: Engine, client: TestClient) -> None:
+    _, posting = ids(db)
+    row = client.post(f"/jobs/{posting}/save?view=row", headers=HTMX).text
+    assert 'id="stats" aria-label="Quick filters" hx-swap-oob="true"' in row
+    assert tile_counts(row)["Saved"] == 1
+    assert 'id="stats"' not in client.post(f"/jobs/{posting}/undo?view=card", headers=HTMX).text
+
+
+def test_no_interviews_points_to_the_tracker(client: TestClient) -> None:
+    assert "No interviews yet" in client.get("/?show=interviewing").text
+
+
 def test_without_javascript_the_page_loads_again(db: Engine, client: TestClient) -> None:
     _, posting = ids(db)
     path = f"/jobs/{posting}/save?profile=example&city=Hyderabad"

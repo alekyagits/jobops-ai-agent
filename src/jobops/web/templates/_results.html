@@ -1,5 +1,25 @@
+{% from "_icon.html" import icon %}
+<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %} · {{ {"": "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
+{% include "_stats.html" %}
+<div class="toolbar">
+  {% if chips %}
+  <div class="active">
+    <span>Active:</span>
+    {% for chip in chips %}
+    <a href="{{ chip.url }}" aria-label="{{ chip.text }}: remove this filter">{{ chip.text }}{{ icon("close") }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <label class="sort">{{ sort.label }}
+    <select id="sort" name="sort" form="filters" hx-get="/" hx-trigger="change" hx-include="#filters" hx-target="#results" hx-indicator="#results" hx-sync="#filters:replace">
+      <option value="">{{ sort.any_label }}</option>
+      {% for value, text in sort.options %}
+      <option value="{{ value }}"{% if value == sort.selected %} selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</div>
 {% if result.jobs %}
-<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %} · best score first</p>
 <ol class="jobs" start="{{ first_rank }}">
   {% for job in result.jobs %}
   {% include "_job.html" %}
@@ -14,6 +34,8 @@
 {% endif %}
 {% elif result.total %}
 <p class="empty">None of the {{ result.total }} {{ show or 'open' }} jobs match these filters. Set one of them back to any, or clear them all.</p>
+{% elif show == "interviewing" %}
+<p class="empty">No interviews yet. When a company replies, move the job to interviewing in the <a href="{{ tracker_url }}">Tracker</a>.</p>
 {% elif show %}
 <p class="empty">No {{ show }} jobs yet. Use the buttons on a job to add one.</p>
 {% else %}

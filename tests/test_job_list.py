@@ -188,6 +188,35 @@ def test_filters(client: TestClient, query: str, expected: list[str]) -> None:
     assert titles(client.get(f"/?{query}").text) == expected
 
 
+def test_sorting(db: Engine, client: TestClient) -> None:
+    for title, company, days in ((SRE, "zeta", 5), (BACKEND, "Beta", 1), (QA, "alpha", 9)):
+        with Session(db) as s:
+            s.execute(
+                update(Posting)
+                .where(Posting.title == title)
+                .values(company_name=company, posted_at=NOW - timedelta(days=days))
+            )
+            s.execute(update(Posting).where(Posting.title == SALES).values(status="closed"))
+            s.commit()
+    assert titles(client.get("/?sort=newest").text) == [BACKEND, SRE, QA]
+    assert titles(client.get("/?sort=company").text) == [QA, BACKEND, SRE]  # in any case
+    assert titles(client.get("/?sort=company&score=70").text) == [BACKEND, SRE]
+    best = titles(client.get("/").text)
+    assert titles(client.get("/?sort=nonsense").text) == best == [SRE, BACKEND, QA]
+
+
+def test_each_filter_in_use_can_be_taken_off(client: TestClient) -> None:
+    html = client.get("/?mode=unknown&score=60&days=3&sort=company&page=2").text
+    chips = re.findall(r'<a href="([^"]+)" aria-label="([^"]+): remove this filter"', html)
+    start = "/?profile=example&amp;"
+    assert chips == [
+        (f"{start}score=60&amp;days=3&amp;sort=company", "Work mode not stated"),
+        (f"{start}mode=unknown&amp;days=3&amp;sort=company", "Score 60+"),
+        (f"{start}mode=unknown&amp;score=60&amp;sort=company", "Posted: last 3 days"),
+    ]
+    assert "Active:" not in client.get("/?sort=company").text
+
+
 def test_old_postings_are_hidden_but_kept(
     db: Engine, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
