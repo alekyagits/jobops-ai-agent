@@ -89,8 +89,8 @@ uv run python -m jobops.ingest               # every source that is switched on
 uv run python -m jobops.ingest greenhouse    # one source
 ```
 
-Greenhouse, Lever, Ashby and Keka need no key. Keka's job list is undocumented, so every
-response is checked against a contract; when the shape changes, that company is skipped
+Greenhouse, Lever, Ashby, Keka and Workable need no key. The job lists of Keka and Workable
+are undocumented, so every response is checked against a contract; when the shape changes, that company is skipped
 with an `ALERT source contract` error and the run carries on
 ([runbook](docs/runbooks/source-contract.md)). **Adzuna** (keyword search, one search per
 profile role and city) is off by default, because every call is metered: the free key

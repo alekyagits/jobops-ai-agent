@@ -87,7 +87,15 @@ smartrecruiters:
   - {name: ServiceNow, board_slug: ServiceNow, enabled: false, note: "API blocked by robots.txt"}
 
 workable:
-  # Accounts exist but listed no open jobs on 2026-12-08 (several moved to another ATS).
+  # added 2026-12-19 (JOB-23): each had a tech job in the target area that day
+  - {name: Awesome Motive, board_slug: awesomemotive}
+  - {name: Digitals AI, board_slug: digitals}
+  - {name: Fulfillment IQ, board_slug: fiq}
+  - {name: JoVE, board_slug: jove}
+  - {name: Proximity Works, board_slug: prox-works}
+  - {name: Stadium, board_slug: bystadium}
+  - {name: Zyte, board_slug: zyte}
+  # Accounts exist but listed no open jobs on 2026-12-08 and 2026-12-19.
   - {name: Quantiphi, board_slug: quantiphi, enabled: false, note: "0 open jobs on Workable"}
   - {name: Facilio, board_slug: facilio, enabled: false, note: "0 open jobs on Workable"}
   - {name: Wingify, board_slug: wingify, enabled: false, note: "0 open jobs on Workable"}

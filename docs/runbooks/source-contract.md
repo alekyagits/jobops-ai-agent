@@ -1,6 +1,7 @@
 # Runbook: A source changed its response shape
 
-- **Applies to:** `jobops.sources`, today the Keka adapter (`sources/keka.py`)
+- **Applies to:** `jobops.sources`, today the Keka and Workable adapters (`sources/keka.py`,
+  `sources/workable.py`)
 - **Last checked:** 2026-12-17
 
 ## Symptoms
@@ -19,7 +20,7 @@ There is no push notification: the alert shows on the dashboard and in Grafana u
 ## Check
 
 1. The message names the fields that broke, for example `publishedOn: Field required (x12)`.
-   One company failing points at that company; all of them failing at a change in Keka.
+   One company failing points at that company; all of them failing at a change in the source.
 2. Look at what was stored (responses are saved before parsing):
 
    ```sh
