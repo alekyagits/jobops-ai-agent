@@ -35,3 +35,6 @@ Thumbs.db
 
 # Base resumes (personal)
 *.docx
+
+# Role prompts (personal)
+/prompts/

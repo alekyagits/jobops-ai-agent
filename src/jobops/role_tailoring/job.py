@@ -32,6 +32,7 @@ from jobops.profiles import ResumeDetails
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import data_bank, job_description, strip_contacts, user_message
 from jobops.role_tailoring.prompts import (
+    MissingPrompt,
     Role,
     UnknownRole,
     instructions,
@@ -117,7 +118,11 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
         return output_schema()
 
     def instructions_for(self, key: str) -> str:
-        return instructions(split_key(key)[1])
+        role = split_key(key)[1]
+        try:
+            return instructions(role)
+        except MissingPrompt as exc:
+            raise UnknownTask(str(exc)) from exc
 
     def pending(self, limit: int) -> list[str]:
         """Always empty: the person picks the job and the role."""

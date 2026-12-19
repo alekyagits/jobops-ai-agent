@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -48,6 +49,8 @@ class Settings(BaseSettings):
     jobops_retention_days: int = Field(default=14, ge=1)
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    #: Folder with one prompt file per role for role tailoring (JOB-73). Git-ignored.
+    jobops_prompts_dir: Path = Path("prompts")
     #: How many postings a scoring session takes when the user names no number (JOB-44).
     jobops_score_limit: int = Field(default=30, ge=1, le=100)
     #: Open postings older than this are kept, but not listed or scored by an agent (JOB-67).

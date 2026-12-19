@@ -299,9 +299,15 @@ your bank no longer supports a line, there is no PDF until you tailor again.
 ### Resumes tailored for a role
 
 This second way starts from your own resume for a kind of job rather than from the bank
-alone. JobOps has instructions for six roles in `src/jobops/data/prompts/`: SRE, DevOps,
-Developer, Software Engineer, DBA and Automation Engineer. Name your base resume (.docx) for
-each role you apply for in your profile file, next to it:
+alone. It works for six roles, each with your own instructions for the model: SRE, DevOps,
+Developer, Software Engineer, DBA and Automation Engineer.
+
+Put your instructions in `prompts/`, one Markdown file per role: `sre.md`, `devops.md`,
+`developer.md`, `software-engineer.md`, `dba.md` and `automation-engineer.md`. The folder is
+git-ignored and not in the image, so keep your own backup. The app reads a file each time it
+needs it, so an edit counts at once. Another folder can be set with `JOBOPS_PROMPTS_DIR`.
+
+Name your base resume (.docx) for each role you apply for in your profile file, next to it:
 
 ```yaml
 base_resumes:

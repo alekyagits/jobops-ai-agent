@@ -8,6 +8,9 @@ services:
     image: jobops:dev
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      # Your own role prompts: git-ignored and not in the image
+      - ${JOBOPS_PROMPTS_DIR:-./prompts}:/app/prompts:ro
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobops}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-jobops}
       JOBOPS_AGENT: ${JOBOPS_AGENT:-off}
