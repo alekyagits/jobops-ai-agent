@@ -537,17 +537,19 @@ async def test_a_role_resume_is_tailored_over_mcp(url: str, db: Engine) -> None:
         assert (task["role"], task["role_guessed_from_title"]) == ("devops", False)
         assert task["system_prompt"].startswith("# ") and "<base_resume>" in task["user_message"]
         assert "asha@example.com" not in task["user_message"]
+        assert task["pages"] == 2 and "never estimate" in task["how_to_work"]
 
-        answer = await call(
-            client,
-            "submit_role_tailored_output",
-            profile="example",
-            posting_id=sre,
-            role="devops",
-            result="```json\n" + fixture.read_text(encoding="utf-8") + "\n```",
-            agent="test-agent",
-            model="test-model",
-        )
+        arguments = {
+            "profile": "example",
+            "posting_id": sre,
+            "role": "devops",
+            "result": "```json\n" + fixture.read_text(encoding="utf-8") + "\n```",
+            "agent": "test-agent",
+            "model": "test-model",
+        }
+        short = await client.call_tool("submit_role_tailored_output", arguments)
+        assert short.is_error and "Add true facts" in text(short)
+        answer = await call(client, "submit_role_tailored_output", **arguments)
     with Session(db) as s:
         s.execute(delete(RoleResume))
         s.execute(delete(BaseResume))

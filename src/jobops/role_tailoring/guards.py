@@ -1,8 +1,9 @@
 """What JobOps enforces itself instead of trusting the model (JOB-71).
 
 * **Locked fields.** The name, contact details, employers, employment dates and education
-  come from the profile and the experience bank. Whatever the model wrote there is replaced
-  with the original, and each replacement is reported (by field, never by value).
+  come from the profile and the experience bank, and so do certifications.
+  Whatever the model wrote there is replaced with the original, and each replacement is
+  reported (by field, never by value).
 * **Facts.** Every number and skill in the resume must appear in the base resume or the
   bank. One that does not rejects the answer: the model has to drop it or say it plainly.
 """
@@ -41,6 +42,8 @@ class Locked:
             parts += [e.text, e.metric or "", *e.skills, *(str(v) for v in e.details.values())]
         for d in self.details.education:
             parts += [d.degree, d.school, d.note or "", d.start or "", d.end or ""]
+        for c in self.details.certifications:
+            parts += [c.name, c.issuer or "", c.date or ""]
         return "\n".join(parts)
 
 
@@ -58,6 +61,7 @@ def guard(data: dict[str, Any], locked: Locked) -> Guarded:
     _header(resume["header"], locked, out)
     _experience(resume["experience"], locked, out)
     _education(resume, locked, out)
+    _certifications(resume, locked, out)
     out.problems += fact_problems(resume, locked)
     return out
 
@@ -157,6 +161,21 @@ def _education(resume: dict[str, Any], locked: Locked, out: Guarded) -> None:
     if rebuilt != resume["education"]:
         resume["education"] = rebuilt
         out.restored.append("education")
+
+
+def _certifications(resume: dict[str, Any], locked: Locked, out: Guarded) -> None:
+    mine = [
+        {
+            "name": c.name,
+            "issuer": c.issuer or "",
+            "date": month(c.date) if c.date else "",
+            "credential_id": c.credential_id or "",
+        }
+        for c in locked.details.certifications
+    ]
+    if mine and mine != resume["certifications"]:  # none in the profile: see fact_problems
+        resume["certifications"] = mine
+        out.restored.append("certifications")
 
 
 def _field(degree: str, field: str) -> str:

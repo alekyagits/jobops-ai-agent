@@ -305,7 +305,7 @@ def jobs_router(
         if found is None or not found.ok:
             raise HTTPException(404, "no role-tailored resume for this job")
         return Response(
-            render_role(found.resume),
+            render_role(found.resume, found.pages or 2),
             media_type="application/pdf",
             headers=HEADERS | {"Content-Disposition": f'inline; filename="{found.filename}"'},
         )

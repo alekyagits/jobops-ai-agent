@@ -5,10 +5,12 @@ from ``inputs`` as context. ``save`` then:
 
 1. strips a code fence, parses the JSON and checks it against the schema;
 2. puts back the locked facts and checks every number and skill (``guards``);
-3. makes the PDF and checks it fits on two pages.
+3. makes the PDF and checks it fills the pages the profile asks for (``resume.pages``).
 
 A broken answer (steps 1 and 2) is sent back once with its problems; a second one is not
-saved, and the raw answer goes to the log. A resume over two pages is sent back once to cut.
+saved, and the raw answer goes to the log. A resume that is too long is sent back once to cut.
+One that is too short is sent back once for more facts; if there are none, it is saved with
+a warning, because a short true resume is better than a padded one.
 The counts live on the class, since the MCP server makes a new job for every call.
 """
 
@@ -39,7 +41,7 @@ from jobops.role_tailoring.prompts import (
     output_schema,
     role_of,
 )
-from jobops.role_tailoring.render import MAX_PAGES, page_count, render_role
+from jobops.role_tailoring.render import MIN_FILL, Fitted, fit
 from jobops.role_tailoring.result import OutputInvalid, parse_output
 from jobops.scoring.agent import find_open_posting, find_profile
 
@@ -98,6 +100,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
     _lock: ClassVar[threading.Lock] = threading.Lock()
     _invalid: ClassVar[set[tuple[str, str]]] = set()  # (profile, key) sent back once
     _too_long: ClassVar[set[tuple[str, str]]] = set()
+    _too_short: ClassVar[set[tuple[str, str]]] = set()
 
     def __init__(
         self,
@@ -141,8 +144,9 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             message = user_message(
                 strip_contacts(base.text, profile.name), job_description(posting), data_bank(bank)
             )
+            pages = ResumeDetails.model_validate(profile.resume).pages
         self._forget(key)  # a new task starts with its retries unused
-        return {"role": role, "message": message}
+        return {"role": role, "message": message, "pages": pages}
 
     def save(self, key: str, result: RoleAnswer, author: Author) -> None:
         posting_id, role = split_key(key)
@@ -164,9 +168,10 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 bank = s.scalars(
                     select(ExperienceEntry).where(ExperienceEntry.profile_id == profile.id)
                 ).all()
+                details = ResumeDetails.model_validate(profile.resume)
                 locked = Locked(
                     profile.name,
-                    ResumeDetails.model_validate(profile.resume),
+                    details,
                     bank,
                     strip_contacts(base.text, profile.name),
                 )
@@ -174,9 +179,12 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 if checked.problems:
                     self._send_back(key, result.raw, checked.problems)
                 restored = checked.restored
-                pages = page_count(render_role(data["resume"]))
-                if pages > MAX_PAGES:
-                    self._too_long_once(key, pages)
+                fitted = fit(data["resume"], details.pages)
+                pages = fitted.pages
+                if pages > details.pages:
+                    self._too_long_once(key, pages, details.pages)
+                if fitted.last_page < MIN_FILL:
+                    data["warnings"].append(self._too_short_once(key, fitted, details.pages))
             self._store(s, profile, posting, role, data, restored, pages, author)
             s.commit()
         self._forget(key)
@@ -260,7 +268,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             ]
         )
 
-    def _too_long_once(self, key: str, pages: int) -> None:
+    def _too_long_once(self, key: str, pages: int, wanted: int) -> None:
         task = (self._slug, key)
         with self._lock:
             first = task not in self._too_long
@@ -271,7 +279,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
         if first:
             raise ResultRejected(
                 [
-                    f"Output rendered to {pages} pages; cut to {MAX_PAGES}. Cut the weakest "
+                    f"Output rendered to {pages} pages; cut to {wanted}. Cut the weakest "
                     "bullets first, then old or unrelated roles, then less relevant projects, "
                     "and submit again"
                 ]
@@ -283,8 +291,27 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             ]
         )
 
+    def _too_short_once(self, key: str, fitted: Fitted, wanted: int) -> str:
+        """Sends a short resume back once; after that, the warning to save with it."""
+        task = (self._slug, key)
+        with self._lock:
+            first = task not in self._too_short
+            self._too_short.add(task)
+        used = f"fills {fitted.fill * wanted:.1f} of {wanted} pages, even with roomy spacing"
+        if first:
+            raise ResultRejected(
+                [
+                    f"the resume {used}. Add true facts from the base resume and the bank that "
+                    "it leaves out: more bullets, then more projects, most relevant first. Do "
+                    "not pad, repeat or invent. If nothing is left to add, submit it again as "
+                    "it is"
+                ]
+            )
+        return f"The resume {used}: the base resume and the bank have no more to add."
+
     def _forget(self, key: str) -> None:
         task = (self._slug, key)
         with self._lock:
             self._invalid.discard(task)
             self._too_long.discard(task)
+            self._too_short.discard(task)

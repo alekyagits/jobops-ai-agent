@@ -42,6 +42,11 @@ resume:
       start: 2021-08
       end: 2025-05
       note: "CGPA 8.2 of 10"
+  pages: 2                      # full pages of a role-tailored resume: 1 or 2
+  # certifications:             # printed last
+  #   - name: Example Cloud Associate
+  #     issuer: Example Org
+  #     date: 2026-03
 
 # Base resumes (.docx) per role, for role tailoring, beside this file and git-ignored.
 # Roles: sre, devops, developer, software_engineer, dba, automation_engineer.
