@@ -54,7 +54,7 @@
 #let entries(items) = {
   for item in items {
     entry(item.title, item.place, item.dates)
-    if item.note != "" { block(above: 0.3em, below: 0.4em, text(size: sized(9.5pt, 10.5pt), item.note)) }
+    if item.note != "" { block(above: 0.3em, below: 0.55em, sticky: true, text(size: sized(9.5pt, 10.5pt), item.note)) }
     for line in item.lines { list.item(line) }
   }
 }
