@@ -1,0 +1,7 @@
+{% from "_icon.html" import icon %}
+{% set view = "drawer" %}
+{% set link = web_link(job.apply_url) %}
+<div id="drawer-actions" aria-live="polite">
+  {% include "_actions.html" %}
+  {% if link %}<a class="original-button" href="{{ link }}" target="_blank" rel="noopener noreferrer">Original posting{{ icon("out") }}</a>{% endif %}
+</div>

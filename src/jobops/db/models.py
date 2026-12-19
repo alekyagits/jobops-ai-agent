@@ -395,6 +395,22 @@ class ApplicationEvent(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class JobNote(Base):
+    """A person's own note on one posting (JOB-76). It keeps the posting from being deleted."""
+
+    __tablename__ = "job_note"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "posting_id", name="uq_job_note_profile_id_posting_id"),
+        Index("ix_job_note_posting_id", "posting_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="RESTRICT"))
+    text: Mapped[str] = mapped_column(Text)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class TailoredOutput(Base):
     """Resume content tailored to one posting for one profile (R9, JOB-51).
 

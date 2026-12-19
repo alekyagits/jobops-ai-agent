@@ -6,12 +6,12 @@
 {% macro skip() -%}
 <button formaction="{{ action_url(job.posting_id, 'skip', view) }}" hx-post="{{ action_url(job.posting_id, 'skip', view) }}" class="skip" aria-label="Skip this job" title="Skip this job">{{ icon("close") }}</button>
 {%- endmacro %}
-<form class="actions" method="post" hx-target="{{ 'closest li' if view == 'row' else '#decision' }}" hx-swap="outerHTML">
+<form class="actions" method="post" hx-target="{{ {'row': 'closest li', 'drawer': '#drawer-actions'}.get(view, '#decision') }}" hx-swap="outerHTML">
   {% if job.decision %}<strong class="decision">{{ job.decision | capitalize }}{% if job.decided_at %} {{ days_ago(job.decided_at, now) }}{% endif %}</strong>{% endif %}
   {% if job.decision is none %}
-  {{ button("save", "Save", "primary") }} {{ button("applied", "Mark applied") }} {{ skip() }}
+  {{ button("save", "Save", "primary") }} {{ button("applied", "Mark applied") }} {% if view != "drawer" %}{{ skip() }}{% endif %}
   {% elif job.decision == "saved" %}
-  {{ button("applied", "Mark applied") }} {{ skip() }} {{ button("undo", "Undo", "quiet") }}
+  {{ button("applied", "Mark applied") }} {% if view != "drawer" %}{{ skip() }}{% endif %} {{ button("undo", "Undo", "quiet") }}
   {% elif job.decision == "applied" %}
   {{ button("save", "Not applied yet", "quiet") }} <a href="{{ tracker_url }}">Tracker</a>
   {% elif job.decision == "skipped" %}

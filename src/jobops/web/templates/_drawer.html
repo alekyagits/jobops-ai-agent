@@ -1,0 +1,59 @@
+{# One job beside the list. Everything else about it is on its own page. #}
+{% from "_icon.html" import icon %}
+{% set link = web_link(job.apply_url) %}
+{% set mode = mode_labels[job.work_mode] if job.work_mode != "unknown" else "" %}
+<div class="drawer-in" data-job="{{ job.posting_id }}">
+  <header>
+    <div class="drawer-top">
+      <div class="score {{ score_tier(job.score) }}">
+        <strong>{{ "%.1f" | format(job.score) }}</strong>
+        <span class="by">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
+      </div>
+      <div>
+        <h2 id="drawer-title">{{ job.title }}</h2>
+        <p>{{ [job.company, job.locations | join("; "), mode, years(job.experience_min, job.experience_max), "Closed" if job.closed else ""] | select | join(" · ") }}</p>
+      </div>
+      <form method="dialog"><button class="close" aria-label="Close">{{ icon("close") }}</button></form>
+    </div>
+    {% include "_drawer_actions.html" %}
+  </header>
+  <div class="drawer-body">
+    <section>
+      <h3>Match breakdown</h3>
+      <ul class="breakdown">
+        {% for part in card.parts %}
+        <li><span>{{ part_labels[part.name] }}</span> <span>{{ "%.1f" | format(part.points) }} of {{ part.weight }}</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{ part.rating }}" height="10"/></svg></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% if card.matched_skills or card.missing_skills %}
+    <section>
+      <h3>Skills</h3>
+      <ul class="chips">
+        {% for s in card.matched_skills %}<li class="have">{{ icon("check") }}{{ s }}</li>{% endfor %}
+        {% for s in card.missing_skills %}<li class="missing">Missing: {{ s }}</li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    <section>
+      <h3>About the role</h3>
+      {% if card.description %}
+      <div class="about">{{ card.description }}</div>
+      {% elif link %}
+      <p>The description is not stored. <a href="{{ link }}" target="_blank" rel="noopener noreferrer">Read it in the original posting</a>.</p>
+      {% else %}
+      <p>No description is stored for this job.</p>
+      {% endif %}
+    </section>
+    <section>
+      <h3><label for="note">Your notes</label></h3>
+      <form class="note" method="post" action="{{ note_url }}" hx-post="{{ note_url }}" hx-trigger="input delay:600ms, change, submit" hx-target="#note-status" hx-swap="innerHTML" hx-sync="this:replace">
+        <textarea id="note" name="text" rows="5" maxlength="{{ note_length }}" aria-describedby="note-status">
+{{ note }}</textarea>
+        <noscript><button>Save note</button></noscript>
+        <p id="note-status" role="status"></p>
+      </form>
+    </section>
+    <p><a href="{{ job_url(job.posting_id) }}">Open the full job page</a></p>
+  </div>
+</div>

@@ -188,7 +188,7 @@ def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) ->
     assert buttons(client.get("/").text) == ["Save", "Mark applied", "Skip this job"] * 2
     resp = client.post(f"/jobs/{posting}/skip?view=row", headers=HTMX)
     assert resp.status_code == 200
-    assert resp.text.strip().startswith('<li class="skipped">')
+    assert resp.text.strip().startswith('<li class="skipped"')
     assert buttons(resp.text) == ["Undo"]
     html = client.get("/").text
     assert titles(html) == [BACKEND]

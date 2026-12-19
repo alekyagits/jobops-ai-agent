@@ -2,14 +2,14 @@
 {% set view = "row" %}
 {% set link = web_link(job.apply_url) %}
 {% if job.decision == "skipped" and show != "skipped" %}
-<li class="skipped">
+<li class="skipped" id="job-{{ job.posting_id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
   <span>{{ job.title }}, {{ job.company }}</span>
   {% include "_actions.html" %}
 </li>
 {% else %}
 {% set asked = years(job.experience_min, job.experience_max) %}
-<li>
-  <article class="job">
+<li id="job-{{ job.posting_id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
+  <article class="job" data-drawer="{{ drawer_url(job.posting_id) }}">
     <div class="score {{ score_tier(job.score) }}">
       <button class="badge" type="button" aria-expanded="false" aria-controls="why-{{ job.posting_id }}" aria-label="{{ "%.1f" | format(job.score) }}: why this score?"><strong>{{ "%.1f" | format(job.score) }}</strong></button>
       <span class="by">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
@@ -26,6 +26,7 @@
       <div class="title">
         <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
         {% if link %}<a class="original" href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Open original posting" title="Open original posting">{{ icon("out") }}</a>{% endif %}
+        <button class="peek" type="button" aria-haspopup="dialog" aria-label="Quick view: {{ job.title }}">Quick view</button>
       </div>
       <p class="company"><span class="initial" aria-hidden="true">{{ job.company | trim | first | upper }}</span>{{ job.company }}</p>
       <ul class="chips">

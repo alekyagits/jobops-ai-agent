@@ -188,6 +188,37 @@ def test_filters(client: TestClient, query: str, expected: list[str]) -> None:
     assert titles(client.get(f"/?{query}").text) == expected
 
 
+@pytest.mark.parametrize(
+    ("chosen", "expected"),
+    [
+        ("0", []),
+        ("1", []),
+        ("2", [SRE]),  # asks for 2-4
+        ("4", [SRE, QA]),  # QA asks for 3+
+        ("5", [QA]),
+        ("unknown", [BACKEND, SALES]),
+        ("99", [SRE, BACKEND, QA, SALES]),
+    ],
+)
+def test_the_experience_filter(
+    db: Engine, client: TestClient, chosen: str, expected: list[str]
+) -> None:
+    with Session(db) as s:
+        s.execute(update(Posting).where(Posting.title == QA).values(experience_min=3))
+        s.commit()
+    assert titles(client.get(f"/?experience={chosen}").text) == expected
+
+
+def test_up_to_some_years_suits_a_fresher(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        s.execute(update(Posting).where(Posting.title == QA).values(experience_max=1))
+        s.commit()
+    assert titles(client.get("/?experience=0").text) == [QA]
+    html = client.get("/?experience=2").text
+    assert titles(html) == [SRE]
+    assert 'aria-label="Experience: 2 years: remove this filter"' in html
+
+
 def test_sorting(db: Engine, client: TestClient) -> None:
     for title, company, days in ((SRE, "zeta", 5), (BACKEND, "Beta", 1), (QA, "alpha", 9)):
         with Session(db) as s:

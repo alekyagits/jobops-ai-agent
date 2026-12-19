@@ -46,6 +46,7 @@ class JobFilter:
     role: str | None = None
     city: str | None = None
     work_mode: str | None = None
+    experience: int | Literal["unknown"] | None = None  # years a person has, or not stated
     min_score: int | None = None
     max_age_days: int | None = None
     show: Show | None = None  # None: recent open postings that are not skipped
@@ -172,6 +173,14 @@ def ranked_jobs(
         where.append(Posting.locations.overlap(list(labels)))
     if wanted.work_mode is not None:
         where.append(Posting.work_mode == wanted.work_mode)
+    if wanted.experience == "unknown":
+        where.append(Posting.experience_min.is_(None) & Posting.experience_max.is_(None))
+    elif wanted.experience is not None:  # the job's range includes these years
+        where.append(Posting.experience_min.is_not(None) | Posting.experience_max.is_not(None))
+        where.append(func.coalesce(Posting.experience_min, 0) <= wanted.experience)
+        where.append(
+            Posting.experience_max.is_(None) | (Posting.experience_max >= wanted.experience)
+        )
     if wanted.min_score is not None:
         where.append(score >= wanted.min_score)
     if wanted.max_age_days is not None:
