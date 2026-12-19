@@ -216,9 +216,11 @@ you can check the details and the look. PDFs are git-ignored. They are made with
 
 Every open posting gets a 0-100 score per profile, computed by rules (no AI): role fit,
 skills, experience, location and freshness, weighted by the profile's `weights`
-(30/30/20/15/5 to start). A mismatch lowers the score; it never hides a posting. Each
-dimension's points and the reason for them are stored in `prescore`, with the skills the
-posting asks for that the experience bank has and lacks. Titles map to target roles
+(30/30/20/15/5 by default, see
+[ADR 0008](docs/adr/0008-keep-the-starting-score-weights.md)). A mismatch lowers
+the score; it never hides a posting. Each dimension's points and the reason for them are
+stored in `prescore`, with the skills the posting asks for that the experience bank has and
+lacks. Titles map to target roles
 through `src/jobops/data/roles.yaml`.
 
 Scores are computed after every ingest run and every `make profiles`, only for postings
