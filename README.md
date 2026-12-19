@@ -201,7 +201,7 @@ file are removed from the database. Validate without writing with
 
 ### Resume PDF
 
-Add your contact details and education under `resume:` in your profile file, as in
+Add your contact details, education and certifications under `resume:` in your profile file, as in
 `example.yaml`. They are only used for resume PDFs and never sent to a model. Then:
 
 ```sh
@@ -325,10 +325,12 @@ contact lines, the posting and your experience bank, and answers with one JSON o
 
 - sends back an answer that is not valid JSON for the schema, once, with its problems; a
   second bad answer is not saved and goes to the log;
-- puts back your name, contact details, employers, dates and education, and notes each field
-  it put back;
+- puts back your name, contact details, employers, dates, education and certifications, and
+  notes each field it put back;
 - sends back a resume with a number or skill that is not in your base resume or bank;
-- sends back, once, a resume that does not fit on two pages.
+- fits the spacing so the resume fills the pages set by `resume.pages` in your profile (1 or
+  2, default 2). One that is too long or too short is sent back once; if your facts cannot
+  fill the pages, it is saved with a warning.
 
 The PDF has one column and standard headings. The match report, possible knockouts,
 questions for you and the change log are on the job's card, never in the PDF.

@@ -203,6 +203,13 @@ class Education(_Strict):
         return self
 
 
+class Certification(_Strict):
+    name: Text
+    issuer: Text | None = None
+    date: YearMonth | None = None
+    credential_id: Text | None = None
+
+
 class ResumeDetails(_Strict):
     """What a resume needs besides the bank."""
 
@@ -211,6 +218,9 @@ class ResumeDetails(_Strict):
     location: Text | None = None
     links: list[Annotated[str, StringConstraints(pattern=r"^https?://\S+$")]] = []
     education: list[Education] = []
+    certifications: list[Certification] = []
+    #: How many full pages a role-tailored resume should have (JOB-74).
+    pages: Literal[1, 2] = 2
 
 
 class ProfileFile(_Strict):

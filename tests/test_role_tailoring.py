@@ -7,6 +7,7 @@ import io
 import json
 import logging
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from jobops.db.models import BaseResume, ExperienceEntry, Posting, Profile, Role
 from jobops.llm import Author, ResultRejected, UnknownTask, make_backend
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
-from jobops.profiles import ProfileError, ResumeDetails, load_profile, sync_profiles
+from jobops.profiles import Certification, ProfileError, ResumeDetails, load_profile, sync_profiles
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import docx_text, strip_contacts, user_message
 from jobops.role_tailoring.job import RoleAnswer, RoleTailorJob, task_key
@@ -38,7 +39,7 @@ from jobops.role_tailoring.prompts import (
     output_schema,
     role_of,
 )
-from jobops.role_tailoring.render import layout, page_count, render_role
+from jobops.role_tailoring.render import MIN_FILL, fit, layout, page_count, render_role
 from jobops.role_tailoring.result import OutputInvalid, parse_output, strip_fences
 from jobops.scoring.prescore import score_stale
 from jobops.web.jobs import jobs_router
@@ -274,9 +275,9 @@ def test_numbers_and_skills_must_come_from_the_sources(problem: str) -> None:
 def test_the_pdf_has_the_resume_and_never_the_report() -> None:
     data = answer()
     guard(data, locked())
-    pdf = render_role(data["resume"])
+    pdf = render_role(data["resume"], 1)
     text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
-    assert page_count(pdf) == 1 and pdf == render_role(data["resume"])
+    assert page_count(pdf) == 1 and pdf == render_role(data["resume"], 1)
     for heading in ("Summary", "Skills", "Experience", "Projects", "Education"):
         assert heading in text
     assert "Cut CI time from 14 to 6 minutes" in text and "asha@example.com" in text
@@ -284,6 +285,46 @@ def test_the_pdf_has_the_resume_and_never_the_report() -> None:
         assert report not in text
     assert [s.title for s in layout(data["resume"]).sections] == [
         "Experience", "Projects", "Education"]  # fmt: skip
+
+
+def long_resume(bullets: int) -> dict[str, Any]:
+    data = answer()
+    guard(data, locked())
+    job = data["resume"]["experience"][0]
+    job["bullets"] = [job["bullets"][0]] * bullets
+    return data["resume"]
+
+
+@pytest.mark.parametrize(("bullets", "pages"), [(16, 1), (30, 2), (60, 2)])
+def test_the_last_page_is_filled_by_spacing_alone(bullets: int, pages: int) -> None:
+    resume = long_resume(bullets)
+    fitted = fit(resume, pages)
+    assert (fitted.pages, page_count(fitted.pdf)) == (pages, pages)
+    assert MIN_FILL <= fitted.last_page <= 1
+    assert fitted.pdf == render_role(resume, pages)
+
+
+def test_too_little_and_too_much_text_are_seen() -> None:
+    short = fit(long_resume(2), 2)
+    assert short.pages == 1 and short.last_page == 0 and short.fill < 0.5
+    assert fit(long_resume(200), 2).pages > 2
+
+
+def test_certifications_come_from_the_profile_and_print_last() -> None:
+    data, facts = answer(), locked()
+    cert = Certification(name="Example Cloud Associate", issuer="Example Org", date="2026-03")
+    facts = replace(facts, details=facts.details.model_copy(update={"certifications": [cert]}))
+    data["resume"]["certifications"] = [
+        {"name": "CKA", "issuer": "CNCF", "date": "", "credential_id": ""}
+    ]
+    data["resume"]["achievements"] = ["Built a FastAPI service used by 3 teams."]
+    checked = guard(data, facts)
+    assert not checked.problems and "certifications" in checked.restored
+    pdf = render_role(data["resume"], 1)
+    text = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    assert "CKA" not in text and "Mar 2026" in text
+    assert text.index("Education") < text.index("Achievements") < text.index("Certifications")
+    assert text.index("Certifications") < text.index("Example Cloud Associate")
 
 
 # --- end to end -------------------------------------------------------------------------
@@ -331,6 +372,7 @@ def db(engine: Engine, profile_file: Path) -> Iterator[Engine]:
     wipe()
     RoleTailorJob._invalid.clear()  # pyright: ignore[reportPrivateUsage]
     RoleTailorJob._too_long.clear()  # pyright: ignore[reportPrivateUsage]
+    RoleTailorJob._too_short.clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def posting_id(engine: Engine) -> int:
@@ -376,6 +418,8 @@ def test_a_mocked_answer_becomes_a_checked_resume_pdf_and_card(
         assert private not in message
 
     raw = (FIXTURES / "devops_answer.json").read_text(encoding="utf-8")
+    with pytest.raises(ResultRejected, match=r"fills 0\.\d of 2 pages.*Add true facts"):
+        backend(db).accept(RoleTailorJob.kind, key, raw, AUTHOR)
     with caplog.at_level(logging.INFO, logger="jobops.role_tailoring.job"):
         backend(db).accept(RoleTailorJob.kind, key, f"```json\n{raw}\n```", AUTHOR)
     with Session(db) as s:
@@ -384,6 +428,7 @@ def test_a_mocked_answer_becomes_a_checked_resume_pdf_and_card(
     assert (job["company"], job["start_date"]) == ("Acme Widgets (fictional)", "Jan 2025")
     assert saved.extras["questions_for_candidate"][0]["question"].startswith("Have you used AWS")
     assert "experience.0.start_date" in saved.extras["restored"]
+    assert "have no more to add" in saved.extras["warnings"][-1]  # short, but true: saved
     assert (saved.status, saved.pages, saved.model) == ("ok", 1, "test-model")
     assert any("put back experience.0.start_date" in r.getMessage() for r in caplog.records)
 

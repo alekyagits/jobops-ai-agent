@@ -2,11 +2,15 @@
 
 Only the ``resume`` object goes in: the match report, questions and warnings are for the
 person and never reach the PDF.
+
+``fit`` picks the roomiest spacing that still keeps to the wanted number of pages, so the
+last page is full without any change to the words (JOB-74).
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from importlib.resources import files
 from typing import Any
@@ -15,7 +19,10 @@ import typst
 
 from jobops.resume import Contact, bare_url, page_count
 
-MAX_PAGES = 2
+#: Spacing steps from tight to roomy; the template turns them into sizes and margins.
+STEPS = 32
+#: A last page filled less than this looks unfinished.
+MIN_FILL = 0.9
 
 
 @dataclass(frozen=True)
@@ -47,6 +54,19 @@ class Layout:
     skills: tuple[Group, ...]
     sections: tuple[Section, ...]
     achievements: tuple[str, ...]
+    certifications: tuple[Item, ...]  # always last
+
+
+@dataclass(frozen=True)
+class Fitted:
+    """A resume laid out for a number of pages."""
+
+    pdf: bytes
+    pages: int
+    #: How much of the wanted pages is used: 1.0 is full, above 1.0 does not fit.
+    fill: float
+    #: How much of the last wanted page is used.
+    last_page: float
 
 
 def layout(resume: dict[str, Any]) -> Layout:
@@ -100,7 +120,6 @@ def layout(resume: dict[str, Any]) -> Layout:
         Section("Experience", jobs),
         Section("Projects", projects),
         Section("Education", education),
-        Section("Certifications", certifications),
     )
     return Layout(
         name=h["name"],
@@ -111,6 +130,7 @@ def layout(resume: dict[str, Any]) -> Layout:
         ),
         sections=tuple(s for s in sections if s.entries),
         achievements=tuple(resume["achievements"]),
+        certifications=certifications,
     )
 
 
@@ -118,18 +138,53 @@ def _dates(start: str, end: str) -> str:
     return " - ".join(d for d in (start, end) if d)
 
 
-def render_role(resume: dict[str, Any]) -> bytes:
-    """The PDF. The same resume always gives the same bytes."""
-    template = files("jobops.data").joinpath("role_resume.typ").read_bytes()
-    compiler = typst.Compiler(
-        template,
-        ignore_system_fonts=True,
-        sys_inputs={"resume": json.dumps(asdict(layout(resume)))},
-    )
-    pdf = compiler.compile(format="pdf", timestamp=0)
+def fit(resume: dict[str, Any], pages: int) -> Fitted:
+    """The resume at the roomiest layout that keeps to ``pages``, or at the tightest one when
+    nothing fits. The same resume always gives the same bytes.
+
+    Text size and margins come first. Changing them moves words to new lines, so the end can
+    jump; line spacing then moves it smoothly down to the foot of the page."""
+    data = json.dumps(asdict(layout(resume)))
+    size = _roomiest(lambda step: _end(data, step, 0)[0] <= pages)
+    air = _roomiest(lambda step: _end(data, size, step)[0] <= pages)
+    last, used = _end(data, size, air)
+    pdf = _compiler(data, size, air).compile(format="pdf", timestamp=0)
     if not isinstance(pdf, bytes):
         raise RuntimeError("Typst returned no PDF")
-    return pdf
+    fill = (last - 1 + used) / pages
+    return Fitted(pdf, last, fill, used if last == pages else float(last > pages))
 
 
-__all__ = ["MAX_PAGES", "Layout", "layout", "page_count", "render_role"]
+def render_role(resume: dict[str, Any], pages: int) -> bytes:
+    return fit(resume, pages).pdf
+
+
+def _roomiest(fits: Callable[[int], bool]) -> int:
+    """The highest step that fits; 0 when none does."""
+    low, high = 0, STEPS
+    while low < high:
+        middle = (low + high + 1) // 2
+        if fits(middle):
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
+def _compiler(data: str, size: int, air: int) -> typst.Compiler:
+    return typst.Compiler(
+        files("jobops.data").joinpath("role_resume.typ").read_bytes(),
+        ignore_system_fonts=True,
+        sys_inputs={"resume": data, "size": str(size / STEPS), "air": str(air / STEPS)},
+    )
+
+
+def _end(data: str, size: int, air: int) -> tuple[int, float]:
+    """The page the resume ends on, and how far down that page it ends (0 to 1).
+
+    Each query has its own compiler: one that has answered a query cannot make a PDF."""
+    found = json.loads(_compiler(data, size, air).query("<end>", field="value", one=True))
+    return int(found["page"]), float(found["used"])
+
+
+__all__ = ["MIN_FILL", "Fitted", "Layout", "fit", "layout", "page_count", "render_role"]
