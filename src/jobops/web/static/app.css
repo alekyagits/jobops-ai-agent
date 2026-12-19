@@ -381,7 +381,9 @@ h1 { margin: 0 0 var(--space-5); font-size: var(--step-3); font-weight: 700; }
   .job:hover { transform: translateY(-2px); }
 }
 
-.score { width: 76px; text-align: center; }
+.score { position: relative; width: 76px; text-align: center; }
+.badge { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius-small); background: none; font: inherit; cursor: pointer; }
+.badge:focus-visible { border-radius: var(--radius-small); }
 
 .score strong {
   display: block;
@@ -398,6 +400,35 @@ h1 { margin: 0 0 var(--space-5); font-size: var(--step-3); font-weight: 700; }
 .score.high strong { background: var(--high-bg); color: var(--high); }
 .score.mid strong { background: var(--mid-bg); color: var(--mid); }
 .score .by { display: block; margin-top: var(--space-1); padding: 0; border: 0; font-size: 0.75rem; }
+
+/* Why this score? Dark in both themes. See popover.js. */
+
+.popover {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 280px;
+  padding: var(--space-4);
+  border: 1px solid light-dark(#101828, #3b4250);
+  border-radius: 12px;
+  background: #101828;
+  box-shadow: 0 12px 32px rgb(16 24 40 / 25%);
+  color: #fff;
+  font-size: var(--step--2);
+  text-align: left;
+  display: none;
+}
+
+.popover.above { top: auto; bottom: calc(100% + 8px); }
+.popover::before { content: ""; position: absolute; z-index: -1; inset: -9px; } /* no gap for the mouse to fall in */
+.badge[aria-expanded="true"] ~ .popover { display: block; }
+.job:has(.badge[aria-expanded="true"]) { position: relative; z-index: 2; }
+.popover p { margin: 0 0 var(--space-3); font-size: var(--step--1); font-weight: 600; }
+.popover ul { display: grid; gap: 0.625rem; margin: 0; padding: 0; list-style: none; }
+.popover li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem var(--space-3); font-variant-numeric: tabular-nums; }
+.popover .bar { height: 4px; background: #344054; box-shadow: none; }
+.popover .bar rect { fill: #5fd3b8; }
 
 .info { flex: 1 1 18rem; min-width: 0; }
 .title { line-height: 1.4; }

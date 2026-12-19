@@ -29,7 +29,7 @@ from jobops.decisions import ACTIONS, Action, decide
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
-from jobops.scoring.card import job_card
+from jobops.scoring.card import job_card, score_parts
 from jobops.scoring.ranking import (
     ANYWHERE_IN_INDIA,
     JobFilter,
@@ -305,6 +305,7 @@ def jobs_router(
                 "sort": sort,
                 "chips": chips,
                 "tiles": tiles(profile, values, now),
+                "parts": score_parts(engine, profile.id, [j.posting_id for j in result.jobs]),
                 "result": result,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
@@ -419,6 +420,7 @@ def jobs_router(
                 **helpers,
                 **links(profile, values, number),
                 "job": card.job,
+                "parts": {key: card.parts},
                 "now": now,
                 # the list's numbers change with the click too
                 "tiles": tiles(profile, values, now) if in_list else None,
