@@ -4,7 +4,8 @@ The final score is the agent score when there is one, else the pre-score; both a
 with the same weights. Filters hide postings, they never change a score.
 
 Skipped postings are left out. The saved, applied and skipped views show everything with
-that decision, however old and even when closed (JOB-47).
+that decision, however old and even when closed (JOB-47). "Applied" includes every later
+stage; "interviewing" is that stage alone.
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ ANYWHERE_IN_INDIA = "India"
 INDIA_LABELS = ("Remote, India", "India")
 
 
-type Show = Literal["saved", "applied", "skipped"]
+type Show = Literal["saved", "applied", "interviewing", "skipped"]
+type Sort = Literal["newest", "company"]
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,7 @@ class JobFilter:
     min_score: int | None = None
     max_age_days: int | None = None
     show: Show | None = None  # None: recent open postings that are not skipped
+    sort: Sort | None = None  # None: best score first
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,16 @@ class JobPage:
     max_age_days: int  # older postings are left out
 
 
+@dataclass(frozen=True)
+class JobCounts:
+    """How many jobs a view has, without other filters."""
+
+    new: int  # posted in the last 24 hours, open and not skipped
+    saved: int
+    applied: int  # and every later stage
+    interviewing: int
+
+
 def list_profiles(engine: Engine) -> list[ProfileChoice]:
     """Every profile by slug, with the fake ``example`` last."""
     with Session(engine) as s:
@@ -102,10 +115,33 @@ def is_manual() -> ColumnElement[bool]:
     )
 
 
+def job_counts(engine: Engine, profile_id: int, now: datetime) -> JobCounts:
+    """The numbers above the list. Each equals what ``ranked_jobs`` finds for that view."""
+    new = is_listed(now) & ~is_skipped(profile_id) & (posted() >= now - timedelta(days=1))
+    with Session(engine) as s:
+        row = s.execute(
+            select(
+                func.count().filter(new),
+                func.count().filter(Application.state == "saved"),
+                func.count().filter(Application.state != "saved"),
+                func.count().filter(Application.state == "interviewing"),
+            )
+            .select_from(Prescore)
+            .join(Posting, Posting.id == Prescore.posting_id)
+            .outerjoin(Application, _tracked(profile_id))
+            .where(Prescore.profile_id == profile_id)
+        ).one()
+    return JobCounts(*row)
+
+
+def _tracked(profile_id: int) -> ColumnElement[bool]:
+    return and_(Application.posting_id == Posting.id, Application.profile_id == profile_id)
+
+
 def ranked_jobs(
     engine: Engine, profile_id: int, wanted: JobFilter, now: datetime, page: int, size: int
 ) -> JobPage:
-    """One page of a profile's open postings, highest final score first."""
+    """One page of a profile's open postings, highest final score first unless sorted."""
     score = func.coalesce(AgentScore.total, Prescore.total)
     skipped = is_skipped(profile_id)
     in_view: ColumnElement[bool]
@@ -118,9 +154,19 @@ def ranked_jobs(
             in_view = Application.state == "saved"
         case "applied":  # and every later stage
             in_view = Application.state != "saved"
+        case "interviewing":
+            in_view = Application.state == "interviewing"
     view: list[ColumnElement[bool]] = [Prescore.profile_id == profile_id, in_view]
     where = list(view)
-    tracked = and_(Application.posting_id == Posting.id, Application.profile_id == profile_id)
+    tracked = _tracked(profile_id)
+    best = (score.desc(), posted().desc(), Posting.id)
+    match wanted.sort:
+        case None:
+            order = best
+        case "newest":
+            order = (posted().desc(), score.desc(), Posting.id)
+        case "company":
+            order = (func.lower(Posting.company_name), *best)
     if wanted.city is not None:
         labels = INDIA_LABELS if wanted.city == ANYWHERE_IN_INDIA else (f"{wanted.city}, India",)
         where.append(Posting.locations.overlap(list(labels)))
@@ -166,7 +212,7 @@ def ranked_jobs(
                 )
                 .outerjoin(Application, tracked)
                 .where(*where)
-                .order_by(score.desc(), posted().desc(), Posting.id)
+                .order_by(*order)
             )
         )
     # Roles are matched in Python, with the same title rules as the pre-score.

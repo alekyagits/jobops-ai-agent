@@ -4,7 +4,7 @@
 {% block main %}
 <div class="columns">
   <aside aria-label="Filters">
-    <form class="filters" action="/" method="get" autocomplete="off"
+    <form class="filters" id="filters" action="/" method="get" autocomplete="off"
           hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
       <div class="filters-top">
         <h2>{{ icon("filter") }}Filters</h2>

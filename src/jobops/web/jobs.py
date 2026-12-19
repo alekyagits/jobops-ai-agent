@@ -35,6 +35,8 @@ from jobops.scoring.ranking import (
     JobFilter,
     ProfileChoice,
     Show,
+    Sort,
+    job_counts,
     list_profiles,
     ranked_jobs,
 )
@@ -60,7 +62,20 @@ PART_LABELS = {
     "location": "Location",
     "freshness": "Freshness",
 }
-SHOW_LABELS = {"saved": "Saved", "applied": "Applied", "skipped": "Skipped"}
+SHOW_LABELS = {
+    "saved": "Saved",
+    "applied": "Applied",
+    "interviewing": "Interviewing",
+    "skipped": "Skipped",
+}
+SORT_LABELS = {"newest": "Newest", "company": "Company A\u2013Z"}
+#: The tiles above the list: a name of JobCounts, its label, and the filter it stands for.
+TILES = (
+    ("new", "New today", {"days": "1"}),
+    ("saved", "Saved", {"show": "saved"}),
+    ("applied", "Applied", {"show": "applied"}),
+    ("interviewing", "Interviews", {"show": "interviewing"}),
+)
 MIN_SCORES = (50, 60, 70, 80, 90)
 #: Lowest score of each colour tier, best first. Anything lower is "low".
 SCORE_TIERS = ((88.0, "high"), (70.0, "mid"))
@@ -70,13 +85,41 @@ MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 we
 
 @dataclass(frozen=True)
 class Select:
-    """One filter of the form. The empty value is "any"."""
+    """One filter of the form, or the sort order. The empty value is "any", or best score."""
 
     name: str
     label: str
     any_label: str
     options: Sequence[tuple[str, str]]
     selected: str = ""
+
+
+@dataclass(frozen=True)
+class Tile:
+    label: str
+    count: int
+    url: str
+    current: bool  # the list shows exactly this
+
+
+@dataclass(frozen=True)
+class Chip:
+    """A filter in use. The address is the same list without it."""
+
+    text: str
+    url: str
+
+
+def _chip_text(name: str, value: str, label: str) -> str:
+    match name:
+        case "score":
+            return f"Score {value}+"
+        case "mode" if value == "unknown":
+            return "Work mode not stated"
+        case "days":
+            return f"Posted: {label.lower()}"
+        case _:
+            return label
 
 
 def _city_label(city: str) -> str:
@@ -91,6 +134,7 @@ def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
         Select("score", "Score", "Any score", [(str(n), f"{n} or more") for n in MIN_SCORES]),
         Select("days", "Posted", "Any time", [(str(d), text) for d, text in MAX_AGES.items()]),
         Select("show", "Show", "All but skipped", list(SHOW_LABELS.items())),
+        Select("sort", "Sort by", "Best score", list(SORT_LABELS.items())),
     ]
     chosen: list[Select] = []
     for spec in specs:
@@ -110,6 +154,7 @@ def _job_filter(values: Mapping[str, str]) -> JobFilter:
         min_score=int(values["score"]) if "score" in values else None,
         max_age_days=int(values["days"]) if "days" in values else None,
         show=cast("Show | None", values.get("show")),
+        sort=cast("Sort | None", values.get("sort")),
     )
 
 
@@ -202,6 +247,21 @@ def jobs_router(
             "tracker_url": address("/tracker", profile, {}, 1),
         }
 
+    def tiles(profile: ProfileChoice, values: Mapping[str, str], now: datetime) -> list[Tile]:
+        """A tile replaces the filters, so its list is as long as its number; the sort stays."""
+        counts = job_counts(engine, profile.id, now)
+        sort = {k: v for k, v in values.items() if k == "sort"}
+        filters = {k: v for k, v in values.items() if k != "sort"}
+        return [
+            Tile(
+                label,
+                getattr(counts, name),
+                address("/", profile, wanted | sort, 1),
+                filters == wanted,
+            )
+            for name, label, wanted in TILES
+        ]
+
     @router.get("/", response_class=HTMLResponse)
     def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """The best open postings for one profile, with filters."""
@@ -210,8 +270,16 @@ def jobs_router(
         if profile is None:
             return no_profile(request, profiles)
 
-        selects = _selects(profile, params)
+        *filters, sort = selects = _selects(profile, params)
         values = {s.name: s.selected for s in selects if s.selected}
+        chips = [
+            Chip(
+                _chip_text(s.name, s.selected, dict(s.options)[s.selected]),
+                address("/", profile, {k: v for k, v in values.items() if k != s.name}, 1),
+            )
+            for s in filters
+            if s.selected
+        ]
         now = clock()
         result = ranked_jobs(
             engine,
@@ -233,7 +301,10 @@ def jobs_router(
                 **helpers,
                 "profiles": profiles,
                 "profile": profile,
-                "selects": selects,
+                "selects": filters,
+                "sort": sort,
+                "chips": chips,
+                "tiles": tiles(profile, values, now),
                 "result": result,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
@@ -343,8 +414,15 @@ def jobs_router(
             raise HTTPException(404)
         return templates.TemplateResponse(
             request,
-            "_job.html" if in_list else "_decision.html",
-            {**helpers, **links(profile, values, number), "job": card.job, "now": now},
+            "_row.html" if in_list else "_decision.html",
+            {
+                **helpers,
+                **links(profile, values, number),
+                "job": card.job,
+                "now": now,
+                # the list's numbers change with the click too
+                "tiles": tiles(profile, values, now) if in_list else None,
+            },
             headers=HEADERS,
         )
 
