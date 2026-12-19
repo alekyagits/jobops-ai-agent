@@ -16,6 +16,7 @@ from jobops.sources.greenhouse import GreenhouseAdapter
 from jobops.sources.http import FetchError, PoliteClient, RobotsDisallowed
 from jobops.sources.keka import KekaAdapter
 from jobops.sources.lever import LeverAdapter
+from jobops.sources.workable import WorkableAdapter
 
 #: Every adapter, keyed by source name (= the ATS in the watchlist for board sources).
 #: A run with no sources named takes those whose ``enabled()`` is true.
@@ -24,6 +25,7 @@ ADAPTERS: dict[str, type[SourceAdapter]] = {
     LeverAdapter.name: LeverAdapter,
     AshbyAdapter.name: AshbyAdapter,
     KekaAdapter.name: KekaAdapter,
+    WorkableAdapter.name: WorkableAdapter,
     AdzunaAdapter.name: AdzunaAdapter,
 }
 
@@ -43,6 +45,7 @@ __all__ = [
     "SourceAdapter",
     "SourcePosting",
     "SourceResult",
+    "WorkableAdapter",
     "collect_all",
     "collect_source",
 ]
