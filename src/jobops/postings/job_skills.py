@@ -19,7 +19,7 @@ from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import JobSkill, Posting
-from jobops.postings.skills import search_skills
+from jobops.postings.skills import default_index, search_skills
 
 #: Jobs read and written at a time; descriptions are long.
 BATCH = 500
@@ -60,6 +60,23 @@ def index_jobs(s: Session, posting_ids: Collection[int], dry_run: bool = False) 
         if rows:
             s.execute(insert(JobSkill), rows)
     return BackfillReport(jobs, without, counts)
+
+
+def named_skills(engine: Engine, posting_ids: Collection[int]) -> dict[int, tuple[str, ...]]:
+    """The skills of these jobs for people to read: tools by name, then ways of working."""
+    with Session(engine) as s:
+        rows = s.execute(
+            select(JobSkill.job_id, JobSkill.skill).where(JobSkill.job_id.in_(posting_ids))
+        )
+        found: dict[int, list[str]] = {}
+        for job_id, skill in rows:
+            found.setdefault(job_id, []).append(skill)
+    index = default_index()
+    broad = {s.name for s in (*index.skills, *index.search_only) if s.category == "Practice"}
+    return {
+        job_id: tuple(sorted(skills, key=lambda name: (name in broad, name.casefold())))
+        for job_id, skills in found.items()
+    }
 
 
 def backfill(engine: Engine, dry_run: bool = False) -> BackfillReport:

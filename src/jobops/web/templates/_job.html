@@ -29,7 +29,10 @@
         <button class="peek" type="button" aria-haspopup="dialog" aria-label="Quick view: {{ job.title }}">Quick view</button>
       </div>
       <p class="company"><span class="initial" aria-hidden="true">{{ job.company | trim | first | upper }}</span>{{ job.company }}</p>
+      {% set named = job_skills.get(job.posting_id, ()) %}
+      {% set others = named | reject("in", search.skills) | list %}
       <ul class="chips">
+        {% for skill in search.skills if skill in named %}<li class="have">{{ icon("check") }}{{ skill }}</li>{% endfor %}
         {% for place in job.locations[:3] %}<li>{{ place }}</li>{% endfor %}
         {% if job.locations | length > 3 %}<li title="{{ job.locations[3:] | join('; ') }}">+{{ job.locations | length - 3 }} more</li>{% endif %}
         {% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
@@ -38,6 +41,12 @@
         {% if job.manual %}<li>Added by you</li>{% endif %}
         <li class="posted"><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ days_ago(job.posted_at, now) }}</time></li>
       </ul>
+      {% if others %}
+      <ul class="chips tools" aria-label="Skills it names">
+        {% for skill in others[:4] %}<li>{{ skill }}</li>{% endfor %}
+        {% if others | length > 4 %}<li title="{{ others[4:] | join(', ') }}">+{{ others | length - 4 }}</li>{% endif %}
+      </ul>
+      {% endif %}
     </div>
     {% include "_actions.html" %}
   </article>

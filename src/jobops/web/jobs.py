@@ -26,9 +26,11 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
+from starlette.datastructures import QueryParams
 
 from jobops.decisions import ACTIONS, Action, decide
 from jobops.notes import MAX_LENGTH, find_note, save_note
+from jobops.postings.job_skills import named_skills
 from jobops.postings.skills import default_index
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
@@ -126,6 +128,17 @@ class Chip:
     url: str
 
 
+@dataclass(frozen=True)
+class SkillSearch:
+    """The skills searched for, with the addresses of the searches one click away."""
+
+    skills: tuple[str, ...]
+    match: str  # "any", or empty for all
+    chips: Sequence[Chip]  # each skill, and the search without it
+    all_url: str
+    any_url: str
+
+
 def _chip_text(name: str, value: str, label: str) -> str:
     match name:
         case "score":
@@ -183,12 +196,12 @@ def _with_skills(values: Mapping[str, str], skills: Sequence[str]) -> dict[str, 
     return rest
 
 
-def _chosen(selects: Sequence[Select], params: Mapping[str, str]) -> dict[str, str]:
+def _chosen(selects: Sequence[Select], params: QueryParams) -> dict[str, str]:
     """What the address asks for and JobOps knows, by parameter name."""
     values = {s.name: s.selected for s in selects if s.selected}
-    return _with_skills(
-        values | {"match": params.get("match", "")}, _skills(params.get("skills", ""))
-    )
+    # Without JavaScript the form sends the chosen skills and the typed ones separately.
+    skills = _skills(",".join(params.getlist("skills")))
+    return _with_skills(values | {"match": params.get("match", "")}, skills)
 
 
 def _job_filter(values: Mapping[str, str]) -> JobFilter:
@@ -282,6 +295,21 @@ def jobs_router(
         query = {"profile": profile.slug, **values}
         return f"{path}?" + urlencode(query | ({"page": str(page)} if page > 1 else {}))
 
+    def skill_search(profile: ProfileChoice, values: Mapping[str, str]) -> SkillSearch:
+        skills = _skills(values.get("skills", ""))
+
+        def url(names: Sequence[str], match: str) -> str:
+            return address("/", profile, _with_skills({**values, "match": match}, names), 1)
+
+        match = values.get("match", "")
+        return SkillSearch(
+            skills=skills,
+            match=match,
+            chips=[Chip(name, url([s for s in skills if s != name], match)) for name in skills],
+            all_url=url(skills, ""),
+            any_url=url(skills, "any"),
+        )
+
     def links(profile: ProfileChoice, values: Mapping[str, str], page: int) -> dict[str, object]:
         """Addresses for one job that remember the list's filters, and which view is shown."""
 
@@ -298,6 +326,7 @@ def jobs_router(
                 f"/jobs/{posting_id}/drawer", profile, values, page
             ),
             "show": values.get("show"),
+            "search": skill_search(profile, values),
             "tracker_url": address("/tracker", profile, {}, 1),
         }
 
@@ -348,14 +377,6 @@ def jobs_router(
             for s in filters
             if s.selected
         ]
-        skills = _skills(values.get("skills", ""))
-        chips += [
-            Chip(
-                name,
-                address("/", profile, _with_skills(values, [s for s in skills if s != name]), 1),
-            )
-            for name in skills
-        ]
         now = clock()
         result = ranked_jobs(
             engine,
@@ -380,11 +401,10 @@ def jobs_router(
                 "profile": profile,
                 "selects": filters,
                 "sort": sort,
-                "skills": values.get("skills", ""),
-                "match": values.get("match", ""),
                 "chips": chips,
                 "tiles": tiles(profile, values, now),
                 "parts": score_parts(engine, profile.id, [j.posting_id for j in result.jobs]),
+                "job_skills": named_skills(engine, [j.posting_id for j in result.jobs]),
                 "result": result,
                 "drawer": drawer(profile, opened) if opened else None,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
@@ -584,6 +604,7 @@ def jobs_router(
                 **tailor_links(engine, profile, [key], now),
                 "job": card.job,
                 "parts": {key: card.parts},
+                "job_skills": named_skills(engine, [key]),
                 "now": now,
                 # the list's numbers change with the click too
                 "tiles": tiles(profile, values, now) if in_list else None,

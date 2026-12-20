@@ -377,7 +377,8 @@ a view can be bookmarked. Role matches the job title against one of your target 
 the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
 between them at the top.
 
-Search by tool or service with `skills` in the address: `/?skills=Terraform,Kubernetes` lists the
+Search by tool or service in the bar above the list: type, then choose with the mouse or the arrow
+keys and Enter. Backspace in the empty bar removes the last skill. The search is in the address too: `/?skills=Terraform,Kubernetes` lists the
 jobs that name both. `&match=any` lists those that name at least one, most matches first. It works
 together with the filters. `/skills/suggest?q=ter` returns the skills that fit what is typed, with the
 number of jobs in the list that have each.
