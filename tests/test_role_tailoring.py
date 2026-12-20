@@ -254,14 +254,14 @@ def test_an_employer_from_nowhere_is_refused() -> None:
     assert any("'Globex' is not an employer" in p for p in guard(data, locked()).problems)
 
 
-@pytest.mark.parametrize("problem", ["40%", "'Jenkins'", "'CKA'"])
+@pytest.mark.parametrize("problem", ["40%", "'Pulumi'", "'CKA'"])
 def test_numbers_and_skills_must_come_from_the_sources(problem: str) -> None:
     data = answer()
     resume = data["resume"]
     if problem == "40%":
         resume["experience"][0]["bullets"].append("Saved 40% of cloud spend.")
-    elif problem == "'Jenkins'":
-        resume["skills"][0]["items"].append("Jenkins")
+    elif problem == "'Pulumi'":
+        resume["skills"][0]["items"].append("Pulumi")
     else:
         resume["certifications"].append(
             {"name": "CKA", "issuer": "CNCF", "date": "", "credential_id": ""}

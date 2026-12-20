@@ -52,7 +52,7 @@ def test_the_committed_example_passes() -> None:
     pf = load_profile(EXAMPLE)
     assert pf.profile.id == "example"
     assert sum(pf.profile.weights.model_dump().values()) == 100
-    assert len(entries(pf.experience_bank)) == 8
+    assert len(entries(pf.experience_bank)) == 43
 
 
 def test_cities_use_the_same_spelling_as_postings(tmp_path: Path) -> None:
@@ -178,14 +178,14 @@ def test_the_file_is_the_source_of_truth(clean: Engine, tmp_path: Path) -> None:
     role = data["experience_bank"]["roles"][0]
     role["bullets"][0]["text"] = "Cut CI time from 14 to 5 minutes."  # changed
     role["bullets"].pop(1)  # removed
-    data["experience_bank"]["skills"].append({"id": "s-go", "name": "Go", "level": "familiar"})
+    data["experience_bank"]["skills"].append({"id": "s-bash", "name": "Bash", "level": "familiar"})
 
     report = sync_profiles(clean, [write(tmp_path, data)])
 
     assert (report.added, report.updated, report.removed) == (1, 1, 1)
     rows = bank(clean)
     assert rows["b-acme-ci"].text == "Cut CI time from 14 to 5 minutes."
-    assert "b-acme-api" not in rows and "s-go" in rows
+    assert "b-acme-api" not in rows and "s-bash" in rows
 
 
 def test_one_bad_file_writes_nothing(clean: Engine, tmp_path: Path) -> None:
