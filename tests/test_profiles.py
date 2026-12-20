@@ -149,7 +149,7 @@ def bank(engine: Engine, slug: str = "asha") -> dict[str, ExperienceEntry]:
 
 def test_sync_writes_profile_and_entries_with_profile_id(clean: Engine, tmp_path: Path) -> None:
     report = sync_profiles(clean, [write(tmp_path, variant())])
-    assert (report.profiles, report.added, report.updated, report.removed) == (["asha"], 8, 0, 0)
+    assert (report.profiles, report.added, report.updated, report.removed) == (["asha"], 43, 0, 0)
     with Session(clean) as s:
         profile = s.scalars(select(Profile)).one()
         assert profile.target_roles[0] == "Software Engineer"
@@ -212,7 +212,7 @@ def test_profiles_are_separate(clean: Engine, tmp_path: Path) -> None:
 def test_check_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(tmp_path, variant())
     main(["check", "--dir", str(tmp_path)])
-    assert "asha.yaml: ok (asha, 8 bank entries, base resumes: none)" in capsys.readouterr().out
+    assert "asha.yaml: ok (asha, 43 bank entries, base resumes: none)" in capsys.readouterr().out
 
     broken = variant("ravi")
     broken["profile"]["weights"]["skills"] = 0
@@ -239,7 +239,7 @@ def test_sync_cli(
         main(["sync", "--dir", str(tmp_path)])
     finally:
         get_settings.cache_clear()
-    assert "synced asha: 8 entries added, 0 updated, 0 removed" in capsys.readouterr().out
+    assert "synced asha: 43 entries added, 0 updated, 0 removed" in capsys.readouterr().out
 
 
 def test_no_files_says_what_to_do(tmp_path: Path) -> None:
