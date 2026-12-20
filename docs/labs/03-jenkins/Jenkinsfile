@@ -1,0 +1,60 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        timeout(time: 10, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    triggers {
+        // Ask the git server for new commits every minute.
+        pollSCM('* * * * *')
+    }
+
+    stages {
+        stage('Test') {
+            steps {
+                sh '''
+                    python3 -m venv .venv
+                    .venv/bin/pip install --quiet pytest==9.2.0
+                    .venv/bin/pytest --junitxml=report.xml
+                '''
+            }
+            post {
+                always {
+                    junit 'report.xml'
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh '''
+                    rm -rf dist && mkdir dist
+                    tar -czf "dist/notes-app-$BUILD_NUMBER.tar.gz" app.py
+                '''
+                archiveArtifacts artifacts: 'dist/*.tar.gz', fingerprint: true
+            }
+        }
+
+        stage('Smoke test') {
+            steps {
+                // Run what was packaged, not the files in the workspace.
+                sh '''
+                    rm -rf smoke && mkdir smoke
+                    tar -xzf "dist/notes-app-$BUILD_NUMBER.tar.gz" -C smoke
+                    PORT=8099 python3 smoke/app.py &
+                    trap "kill $!" EXIT
+                    curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:8099/healthz
+                '''
+            }
+        }
+    }
+
+    post {
+        failure {
+            echo 'The build failed. A real pipeline would tell the team here.'
+        }
+    }
+}

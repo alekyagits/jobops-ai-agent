@@ -1,0 +1,32 @@
+jenkins:
+  systemMessage: "Set up from jenkins.yaml. Changes made in the web pages are lost."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+unclassified:
+  location:
+    url: http://localhost:8088/
+
+jobs:
+  - script: |
+      pipelineJob('notes-app') {
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('git://git/notes-app.git') }
+                branch('main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
