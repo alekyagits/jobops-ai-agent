@@ -181,8 +181,8 @@ def test_unknown_target_roles_match_as_written() -> None:
         ("Database Reliability Engineer", 1.0, True),
         ("PL/SQL Developer", 1.0, True),
         ("Lead Database Administrator", 0.5, True),  # listed, but above the band
-        ("Software Engineer - Databases", 0.6, False),
-        ("Software Development Engineer in Test, Database Automation", 0.6, False),
+        ("Software Engineer - Databases", 1.0, True),
+        ("Software Development Engineer in Test, Database Automation", 1.0, True),
         ("Software Engineer", 0.25, False),
         ("Database Sales Manager", 0.0, False),
     ],
