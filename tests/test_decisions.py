@@ -185,7 +185,16 @@ def test_a_tracked_posting_is_never_deleted(db: Engine) -> None:
 
 def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) -> None:
     _, posting = ids(db)
-    assert buttons(client.get("/").text) == ["Save", "Mark applied", "Skip this job"] * 2
+    assert (
+        buttons(client.get("/").text)
+        == [
+            "Save",
+            "Mark applied",
+            "Skip this job",
+            "Tailor resume",
+        ]
+        * 2
+    )
     resp = client.post(f"/jobs/{posting}/skip?view=row", headers=HTMX)
     assert resp.status_code == 200
     assert resp.text.strip().startswith('<li class="skipped"')
@@ -196,7 +205,7 @@ def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) ->
     assert titles(client.get("/?show=skipped").text) == [SRE]
     back = client.post(f"/jobs/{posting}/undo?view=row", headers=HTMX)
     assert titles(back.text) == [SRE]
-    assert buttons(back.text) == ["Save", "Mark applied", "Skip this job"]
+    assert buttons(back.text) == ["Save", "Mark applied", "Skip this job", "Tailor resume"]
 
 
 def test_the_card_shows_the_decision(db: Engine, client: TestClient) -> None:
@@ -205,13 +214,13 @@ def test_the_card_shows_the_decision(db: Engine, client: TestClient) -> None:
     assert '<div id="decision"' in resp.text
     assert "<html" not in resp.text
     assert "Saved today" in resp.text
-    assert buttons(resp.text) == ["Mark applied", "Skip this job", "Undo"]
+    assert buttons(resp.text) == ["Mark applied", "Skip this job", "Undo", "Tailor resume"]
     client.post(f"/jobs/{posting}/applied?view=card", headers=HTMX)
     html = client.get(f"/jobs/{posting}").text
     assert "Applied today" in html
-    assert buttons(html) == ["Not applied yet"]
+    assert buttons(html) == ["Not applied yet", "Tailor resume"]
     set_stage(db, "offer")
-    assert buttons(client.get(f"/jobs/{posting}").text) == []
+    assert buttons(client.get(f"/jobs/{posting}").text) == ["Tailor resume"]
 
 
 def test_tracked_jobs_stay_listed_when_old_or_closed(db: Engine, client: TestClient) -> None:

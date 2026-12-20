@@ -687,6 +687,27 @@ html:has(.drawer[open]) { overflow: hidden; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .actions a { font-size: var(--step--1); }
 
+/* The resume button, and the page with every tailored resume */
+
+.tailor { display: contents; }
+.tailor .busy { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--accent-strong); font-size: var(--step--1); font-weight: 600; }
+.tailor .busy::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite alternate; }
+.tailor .problem, .tailor .meta { order: 1; flex-basis: 100%; overflow-wrap: anywhere; font-size: var(--step--1); }
+.tailor .problem { color: var(--error); }
+.tailor .ready { font-weight: 600; }
+@keyframes pulse { to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .tailor .busy::before { animation: none; } }
+
+.pages-nav .with-icon { display: inline-flex; align-items: center; gap: var(--space-1); }
+.table-wrap { margin-top: var(--space-4); overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.resumes { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.resumes th, .resumes td { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.resumes tbody tr:last-child > * { border-bottom: 0; }
+.resumes thead th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.resumes tbody th { font-weight: 600; }
+.resumes .meta { display: block; font-weight: 400; }
+.resumes td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 .decision {
   display: inline-flex;
   align-items: center;

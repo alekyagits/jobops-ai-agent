@@ -19,4 +19,5 @@
   {% else %}
   <a href="{{ tracker_url }}">Tracker</a>
   {% endif %}
+  {% if job.decision != "skipped" %}{% include "_tailor.html" %}{% endif %}
 </form>

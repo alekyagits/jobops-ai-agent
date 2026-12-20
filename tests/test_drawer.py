@@ -89,7 +89,7 @@ def test_the_drawer_shows_the_job(client: TestClient, ids: tuple[int, int]) -> N
     assert "Run &lt;b&gt;Kubernetes&lt;/b&gt;" in html
     assert 'href="https://boards.example.com/1"' in html
     assert re.findall(r'<button formaction[^>]*aria-label="([^":]+)', html) == [
-        "Save", "Mark applied"
+        "Save", "Mark applied", "Tailor resume"
     ]  # fmt: skip
     assert f"/jobs/{ids[1]}/save?profile=example&amp;city=Hyderabad&amp;view=drawer" in html
 
