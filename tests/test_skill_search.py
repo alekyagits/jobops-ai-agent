@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import timedelta
 
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Posting, Prescore, Profile
+from jobops.db.models import Application, Posting, Prescore, Profile
 from jobops.decisions import decide
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
@@ -34,6 +35,7 @@ def db(engine: Engine) -> Iterator[Engine]:
 
     def wipe() -> None:
         with Session(engine) as s:
+            s.execute(delete(Application))  # a saved job is not deleted
             s.execute(delete(Posting))
             s.execute(delete(Profile))
             s.commit()
@@ -97,14 +99,92 @@ def test_the_search_stays_in_every_address(client: TestClient) -> None:
     assert '<input type="hidden" name="skills" value="Kubernetes,Terraform">' in html
     assert '<input type="hidden" name="match" value="any">' in html
     assert "most matches first" in html
+    assert "Active:" in html and "Kubernetes: remove this filter" not in html  # only once
     # one skill can be taken off; "any" means nothing for the last one
     assert (
         'href="/?profile=example&amp;days=7&amp;skills=Terraform" '
-        'aria-label="Kubernetes: remove this filter"'
+        'hx-get="/?profile=example&amp;days=7&amp;skills=Terraform" '
+        'aria-label="Kubernetes: remove from the search"'
     ) in html
     partial = client.get("/?skills=k8s,Terraform&match=any&score=", headers=HTMX)
     pushed = "/?profile=example&skills=Kubernetes%2CTerraform&match=any"
     assert partial.headers["HX-Push-Url"] == pushed
+
+
+def counted(html: str) -> str:
+    text = re.search(r'<p class="count">(.*?) \u00b7', html, re.DOTALL)
+    assert text
+    return " ".join(re.sub(r"<[^>]+>", "", text[1]).split())
+
+
+def test_the_count_says_what_was_searched(client: TestClient) -> None:
+    for query, text in {
+        "skills=Terraform,k8s": "1 job matches Terraform + Kubernetes",
+        "skills=Terraform,k8s&match=any": "3 jobs match Terraform or Kubernetes",
+        "skills=Terraform": "2 jobs match Terraform",
+        "": "4 open jobs from the last 60 days",
+    }.items():
+        assert counted(client.get(f"/?{query}").text) == text
+
+
+def test_the_switch_needs_two_skills(client: TestClient) -> None:
+    assert 'id="match-any"' not in client.get("/?skills=Terraform").text
+    both = "/?profile=example&amp;skills=Terraform%2CKubernetes"
+    html = client.get("/?skills=Terraform,k8s").text
+    assert f'hx-get="{both}" aria-current="true">Match all' in html
+    assert f'hx-get="{both}&amp;match=any">Match any' in html
+
+
+def test_jobs_show_the_matched_skills_first(client: TestClient) -> None:
+    html = client.get("/?skills=Terraform,k8s&match=any").text
+    assert re.findall(r'<li class="have"><svg.*?</svg>([^<]+)', html) == [
+        "Terraform", "Kubernetes",  # the job with both
+        "Terraform",
+        "Kubernetes",
+    ]  # fmt: skip
+    first = html[html.index('<ul class="chips">') :]
+    assert first.index('class="have"') < first.index("Hyderabad")
+    assert '<li class="have">' not in client.get("/").text
+
+
+def test_a_job_shows_four_other_skills_and_a_number(db: Engine, client: TestClient) -> None:
+    text = "Agile, Kafka, Redis, Ansible, Docker, Python, Terraform"
+    store_postings(db, [posting("Many", 1, external_id="many", description_text=text)])
+    score_stale(db, now=NOW)
+    html = client.get("/?skills=Terraform,Kafka").text
+    assert titles(html) == ["Many"]
+    tools = html[html.index('<ul class="chips tools"') :].split("</ul>")[0]
+    assert re.findall(r"<li[^>]*>([^<]+)", tools) == ["Ansible", "Docker", "Python", "Redis", "+1"]
+    assert 'title="Agile"' in tools  # ways of working come last
+
+
+def test_a_button_in_the_list_keeps_the_skills_on_the_row(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        key = s.scalars(select(Posting.id).where(Posting.title == BOTH)).one()
+    resp = client.post(
+        f"/jobs/{key}/save?skills=Terraform&view=row", headers=HTMX | {"Origin": "http://127.0.0.1"}
+    )
+    assert resp.status_code == 200
+    assert '<li class="have">' in resp.text
+
+
+def test_a_search_without_jobs_offers_a_way_out(client: TestClient) -> None:
+    html = client.get("/?skills=Terraform,Kafka").text
+    assert "No jobs need all of these skills</p>" in html
+    assert ">Switch to Match any</a>" in html
+    assert 'hx-get="/?profile=example&amp;skills=Terraform">Remove Kafka</a>' in html
+    html = client.get("/?skills=Redis,Kafka&match=any&days=7").text
+    assert "No jobs need any of these skills with your other filters" in html
+    assert "Switch to Match any" not in html
+    assert "No jobs need this skill</p>" in client.get("/?skills=Kafka").text
+
+
+def test_the_bar_works_without_javascript(client: TestClient) -> None:
+    html = client.get("/?skills=Terraform").text
+    assert 'role="combobox"' in html and 'name="skills" form="filters"' in html
+    # the form then sends the chosen skill, and what was typed
+    assert titles(client.get("/?skills=Terraform&match=&skills=k8s").text) == [BOTH]
+    assert titles(client.get("/?skills=&match=&skills=").text) == [NEITHER, TERRAFORM, K8S, BOTH]
 
 
 def test_suggestions(client: TestClient) -> None:

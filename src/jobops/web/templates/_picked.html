@@ -1,0 +1,17 @@
+{% from "_icon.html" import icon %}
+{# The chosen skills. search.js copies the data attributes into the filter form. #}
+<div class="picked" id="picked" data-skills="{{ search.skills | join(',') }}" data-match="{{ search.match }}" hx-target="#results" hx-indicator="#results" hx-sync="#filters:replace">
+  {% if search.skills %}
+  <ul aria-label="Skills in your search">
+    {% for chip in search.chips %}
+    <li><a href="{{ chip.url }}" hx-get="{{ chip.url }}" aria-label="{{ chip.text }}: remove from the search">{{ chip.text }}{{ icon("close") }}</a></li>
+    {% endfor %}
+  </ul>
+  {% if search.skills | length > 1 %}
+  <div class="match" role="group" aria-label="Jobs must match">
+    <a id="match-all" href="{{ search.all_url }}" hx-get="{{ search.all_url }}"{% if not search.match %} aria-current="true"{% endif %}>Match all</a>
+    <a id="match-any" href="{{ search.any_url }}" hx-get="{{ search.any_url }}"{% if search.match %} aria-current="true"{% endif %}>Match any</a>
+  </div>
+  {% endif %}
+  {% endif %}
+</div>

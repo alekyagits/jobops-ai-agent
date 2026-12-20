@@ -2,7 +2,8 @@
 {% from "_icon.html" import icon %}
 {% block title %}Jobs for {{ profile.slug }} - JobOps{% endblock %}
 {% block head %}<script src="/static/popover.js" defer></script>
-  <script src="/static/drawer.js" defer></script>{% endblock %}
+  <script src="/static/drawer.js" defer></script>
+  <script src="/static/search.js" defer></script>{% endblock %}
 {% block main %}
 <div class="columns">
   <aside aria-label="Filters">
@@ -13,8 +14,8 @@
         <a href="/?{{ {'profile': profile.slug} | urlencode }}">Clear all</a>
       </div>
       <input type="hidden" name="profile" value="{{ profile.slug }}">
-      {% if skills %}<input type="hidden" name="skills" value="{{ skills }}">{% endif %}
-      {% if match %}<input type="hidden" name="match" value="{{ match }}">{% endif %}
+      <input type="hidden" name="skills" value="{{ search.skills | join(',') }}">
+      <input type="hidden" name="match" value="{{ search.match }}">
       {% for s in selects %}
       <label><span>{{ s.label }}</span>
         <select name="{{ s.name }}">
@@ -30,6 +31,15 @@
   </aside>
   <div class="list">
     <h1>Jobs for {{ profile.slug }}</h1>
+    <div class="search">
+      <label for="skill-search">{{ icon("search") }}<span class="hidden-text">Search by tool or service</span></label>
+      <input id="skill-search" name="skills" form="filters" type="text" maxlength="50" placeholder="Search by tool or service — e.g. Terraform, EKS, Kafka"
+             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="skill-options" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="panel" id="skill-panel" hidden>
+        <ul id="skill-options" role="listbox" aria-label="Tools and services"></ul>
+        <p id="skill-message" role="status"></p>
+      </div>
+    </div>
     <section id="results" aria-live="polite">
       {% include "_results.html" %}
     </section>

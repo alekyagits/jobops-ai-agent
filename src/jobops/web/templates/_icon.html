@@ -2,6 +2,7 @@
 {% macro icon(name) -%}
 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == "filter" %}<path d="M3 5h18M6 12h12M10 19h4"/>
+{%- elif name == "search" %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
 {%- elif name == "out" %}<path d="M7 17 17 7M8 7h9v9"/>
 {%- elif name == "close" %}<path d="M6 6l12 12M18 6 6 18"/>
 {%- elif name == "check" %}<path d="M5 12.5l4.5 4.5L19 7.5"/>

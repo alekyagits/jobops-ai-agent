@@ -1,5 +1,9 @@
 {% from "_icon.html" import icon %}
-<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %} · {{ {"": "most matches first" if match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
+{% include "_picked.html" %}
+{% if search.skills %}
+<p class="count"><b>{{ result.matching }}</b> {{ "job matches" if result.matching == 1 else "jobs match" }} {{ search.skills | join(" or " if search.match else " + ") }}
+{%- else %}
+<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
 {% include "_stats.html" %}
 <div class="toolbar">
   {% if chips %}
@@ -32,6 +36,12 @@
   {% if result.page < result.pages %}<a href="{{ url(result.page + 1) }}" hx-get="{{ url(result.page + 1) }}" rel="next">Next</a>{% endif %}
 </nav>
 {% endif %}
+{% elif search.skills %}
+<div class="empty no-skills" hx-target="#results" hx-indicator="#results" hx-sync="#filters:replace">
+  <p>{% if search.skills | length == 1 %}No jobs need this skill{% elif search.match %}No jobs need any of these skills{% else %}No jobs need all of these skills{% endif %}{% if chips or show %} with your other filters{% endif %}</p>
+  {% if search.skills | length > 1 and not search.match %}<a class="open" href="{{ search.any_url }}" hx-get="{{ search.any_url }}">Switch to Match any</a>{% endif %}
+  <a class="second" href="{{ search.chips[-1].url }}" hx-get="{{ search.chips[-1].url }}">Remove {{ search.chips[-1].text }}</a>
+</div>
 {% elif result.total %}
 <p class="empty">None of the {{ result.total }} {{ show or 'open' }} jobs match these filters. Set one of them back to any, or clear them all.</p>
 {% elif show == "interviewing" %}

@@ -370,7 +370,7 @@ def test_the_list_explains_each_score_like_the_card(db: Engine, client: TestClie
     agent_score(db, SRE, 88.5)
     html = client.get("/").text
     popovers = re.findall(r'<div class="popover" id="why-(\d+)">(.*?)</div>', html, re.S)
-    assert len(popovers) == len(re.findall('aria-expanded="false"', html)) == 4
+    assert len(popovers) == len(re.findall('class="badge"', html)) == 4
     for posting_id, popover in popovers:
         rows = re.findall(r"<span>([^<]+)</span> <span>([\d.]+ of \d+)</span>", popover)
         assert [label for label, _ in rows] == [
