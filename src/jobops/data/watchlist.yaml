@@ -51,6 +51,8 @@ greenhouse:
   - {name: Twilio, board_slug: twilio}
   - {name: ZoomInfo, board_slug: zoominfo}
   - {name: Zuora, board_slug: zuora}
+  # added 2026-12-20 (JOB-81): database jobs
+  - {name: Point72, board_slug: point72}
 
 lever:
   - {name: CRED, board_slug: cred}
@@ -107,6 +109,7 @@ keka:
   - {name: Mydbops, board_slug: mydbops}
   - {name: Pramana, board_slug: pramana}
   - {name: Relanto, board_slug: relanto}
+  - {name: Skan AI, board_slug: skanai}  # added 2026-12-20 (JOB-81): database jobs
   - {name: Softobiz, board_slug: softobiz}
   - {name: Techdome, board_slug: techdome}
   # no public careers portal

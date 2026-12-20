@@ -117,36 +117,21 @@ families:
       - ml
       - data engineer
 
-  # Titles that work on databases for a living. "Software Engineer - Databases" builds software
-  # and "Database Automation" tests it, so the bare word is only related.
+  # Any title about databases counts, also "Software Engineer - Databases": few jobs are
+  # called DBA, and the person wants to see them all in one place.
   - name: DBA
     names: [dba, database administrator, database engineer, database developer]
     strong:
       - dba
       - dbas
-      - database administrator
-      - database administration
-      - database admin
-      - database engineer
-      - database engineering
-      - database developer
-      - database reliability
-      - database architect
-      - database specialist
-      - database consultant
-      - database analyst
-      - database support
-      - database operations
-      - database manager
+      - database
+      - databases
       - sql developer
       - sql server administrator
       - postgresql administrator
       - mysql administrator
       - oracle administrator
       - mongodb administrator
-    related:
-      - database
-      - databases
 
 # Titles with one of these are not engineering roles, whatever else they say.
 excluded:
