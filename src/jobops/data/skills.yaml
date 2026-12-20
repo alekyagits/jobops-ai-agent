@@ -33,6 +33,7 @@ skills:
 
   # --- software: backend and web ---------------------------------------------------
   - {name: .NET, area: software, aliases: [dotnet, .net core, asp.net, asp.net core]}
+  - {name: Android, area: software}
   - {name: Angular, area: software, aliases: [angularjs, angular.js]}
   - {name: Django, area: software}
   - {name: Express, area: software, aliases: [express.js, expressjs], exact: [Express]}
@@ -45,10 +46,12 @@ skills:
   - {name: Node.js, area: software, aliases: [nodejs, node js]}
   - {name: React, area: software, aliases: [react.js, reactjs], exact: [React]}
   - {name: REST APIs, area: software, aliases: [rest api, restful, restful api, restful apis, rest services]}
+  - {name: Salesforce, area: software, aliases: [sfdc]}
   - {name: Spring Boot, area: software, aliases: [springboot, spring framework]}
   - {name: Vue.js, area: software, aliases: [vue, vuejs]}
 
   # --- data stores and messaging ---------------------------------------------------
+  - {name: Amazon RDS, area: data, aliases: [rds]}
   - {name: Cassandra, area: data}
   - {name: DynamoDB, area: data, aliases: [dynamo db]}
   - {name: Elasticsearch, area: data, aliases: [elastic search, opensearch]}
@@ -69,6 +72,7 @@ skills:
   - {name: Spark, area: data, aliases: [apache spark, pyspark], exact: [Spark]}
 
   # --- cloud -----------------------------------------------------------------------
+  - {name: Amazon ECS, area: devops, aliases: [ecs, elastic container service]}
   - {name: AWS, area: devops, aliases: [amazon web services]}
   - {name: Azure, area: devops, aliases: [microsoft azure]}
   - {name: GCP, area: devops, aliases: [google cloud, google cloud platform]}
@@ -80,21 +84,26 @@ skills:
   - {name: Argo CD, area: devops, aliases: [argocd, argo-cd]}
   - {name: AWS CloudFormation, area: devops, aliases: [cloudformation]}
   - {name: Azure DevOps, area: devops, aliases: [azure pipelines, vsts]}
+  - {name: Chef, area: devops, exact: [Chef]}
   - {name: CI/CD, area: devops, aliases: [ci cd, ci-cd, continuous integration, continuous delivery, continuous deployment]}
   - {name: Docker, area: devops, aliases: [docker compose, docker-compose, dockerfile]}
   - {name: GitHub Actions, area: devops, aliases: [github action, gh actions]}
   - {name: GitLab CI, area: devops, aliases: [gitlab ci/cd, gitlab-ci, gitlab pipelines]}
   - {name: GitOps, area: devops}
+  - {name: HashiCorp Vault, area: devops}
   - {name: Helm, area: devops, aliases: [helm charts, helm chart], exact: [Helm]}
+  - {name: Istio, area: devops}
   - {name: Jenkins, area: devops}
   - {name: Kubernetes, area: devops, aliases: [k8s, k3s, eks, aks, gke, openshift]}
   - {name: Pulumi, area: devops}
+  - {name: Puppet, area: devops}
   - {name: Terraform, area: devops, aliases: [terraform cloud, opentofu]}
 
   # --- devops / sre: operations and observability -----------------------------------
   - {name: Datadog, area: devops, aliases: [data dog]}
   - {name: ELK Stack, area: devops, aliases: [elk, kibana, logstash]}
   - {name: Grafana, area: devops}
+  - {name: HAProxy, area: devops, aliases: [ha proxy, ha-proxy]}
   - {name: Incident Management, area: devops, aliases: [incident response, on-call, on call, oncall]}
   - {name: Linux, area: shared, aliases: [unix, ubuntu, rhel, red hat enterprise linux, centos]}
   - {name: Networking, area: devops, aliases: [cloud networking, computer networking, network protocols, tcp/ip, dns, load balancing, load balancers], exact: [Networking]}
@@ -125,9 +134,11 @@ skills:
   - {name: Selenium, area: automation, aliases: [selenium webdriver, webdriver]}
   - {name: Test Automation, area: automation, aliases: [automation testing, automated testing, test automation framework]}
   - {name: TestNG, area: automation}
+  - {name: TestRail, area: automation, aliases: [test rail]}
 
   # --- ai and machine learning -----------------------------------------------------
   - {name: Computer Vision, area: ai, aliases: [opencv, image recognition]}
+  - {name: Cursor, area: ai, aliases: [cursor ai, cursor ide], exact: [Cursor]}
   - {name: Deep Learning, area: ai, aliases: [neural networks, neural network]}
   - {name: Generative AI, area: ai, aliases: [genai, gen ai]}
   - {name: Hugging Face, area: ai, aliases: [huggingface, transformers library]}
