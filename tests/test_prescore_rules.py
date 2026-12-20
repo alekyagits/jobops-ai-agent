@@ -16,6 +16,7 @@ from jobops.scoring.rules import (
     RoleIndex,
     experience_fit,
     freshness_fit,
+    is_role,
     location_fit,
     prescore,
     role_fit,
@@ -169,6 +170,27 @@ def test_unknown_target_roles_match_as_written() -> None:
     profile = replace(PROFILE, target_roles=("Data Engineer",))
     assert role_fit("Senior Data Engineer", profile)[0] == 0.75
     assert role_fit("Frontend Engineer", profile)[0] == 0.25
+
+
+@pytest.mark.parametrize(
+    ("title", "fraction", "listed"),
+    [
+        ("DBA", 1.0, True),
+        ("Oracle Apps DBA - L2", 1.0, True),
+        ("Associate Database Engineer", 1.0, True),
+        ("Database Reliability Engineer", 1.0, True),
+        ("PL/SQL Developer", 1.0, True),
+        ("Lead Database Administrator", 0.5, True),  # listed, but above the band
+        ("Software Engineer - Databases", 0.6, False),
+        ("Software Development Engineer in Test, Database Automation", 0.6, False),
+        ("Software Engineer", 0.25, False),
+        ("Database Sales Manager", 0.0, False),
+    ],
+)
+def test_dba_titles(title: str, fraction: float, listed: bool) -> None:
+    dba = replace(PROFILE, target_roles=("DBA",))
+    assert role_fit(title, dba)[0] == pytest.approx(fraction)
+    assert is_role(title, "DBA") is listed
 
 
 def test_role_families_file_is_validated() -> None:

@@ -222,7 +222,8 @@ skills, experience, location and freshness, weighted by the profile's `weights`
 the score; it never hides a posting. Each dimension's points and the reason for them are
 stored in `prescore`, with the skills the posting asks for that the experience bank has and
 lacks. Titles map to target roles
-through `src/jobops/data/roles.yaml`.
+through `src/jobops/data/roles.yaml`, which knows Software Engineer, DevOps/SRE, Automation
+Engineer, AI Engineer and DBA. Any other target role is looked for in titles as written.
 
 Scores are computed after every ingest run and every `make profiles`, only for postings
 that are new or changed, or whose score is a day old (freshness moves with time).

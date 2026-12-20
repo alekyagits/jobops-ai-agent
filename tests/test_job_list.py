@@ -188,6 +188,18 @@ def test_filters(client: TestClient, query: str, expected: list[str]) -> None:
     assert titles(client.get(f"/?{query}").text) == expected
 
 
+def test_dba_is_a_role_of_its_own(db: Engine, client: TestClient) -> None:
+    assert '<option value="DBA"' not in client.get("/").text  # only a profile's own roles
+    with Session(db) as s:
+        s.execute(update(Posting).where(Posting.title == BACKEND).values(title="Database Engineer"))
+        s.execute(update(Profile).values(target_roles=["Software Engineer", "DBA"]))
+        s.commit()
+    html = client.get("/?role=DBA").text
+    assert titles(html) == ["Database Engineer"]
+    assert '<option value="DBA" selected' in html
+    assert titles(client.get("/?role=Software+Engineer").text) == []
+
+
 @pytest.mark.parametrize(
     ("chosen", "expected"),
     [
