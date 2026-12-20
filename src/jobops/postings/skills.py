@@ -1,10 +1,12 @@
 """Skills taxonomy (JOB-37): find skills in postings and match them to the experience bank.
 
 ``src/jobops/data/skills.yaml`` lists each skill once under a canonical name ("Kubernetes")
-with the other ways people write it ("k8s", "EKS"). Two things use it:
+with the other ways people write it ("k8s", "EKS"). Three things use it:
 
 * ``extract_skills`` reads a posting's title and description and returns the canonical
   names it mentions. ``from_source`` fills ``NormalizedPosting.skills`` with it.
+* ``search_skills`` finds those and the tools only the skill search knows (``scored: false``
+  in the file), for the table ``job_skills``. Scores never see the extra ones.
 * ``canonical_skill`` maps a name from the experience bank ("k8s") to the same canonical
   name, so ``match_skills`` can compare a posting's skills with a profile's.
 
@@ -43,6 +45,13 @@ log = logging.getLogger(__name__)
 Area = Literal["software", "devops", "automation", "ai", "data", "shared"]
 AREAS: tuple[Area, ...] = ("software", "devops", "automation", "ai", "data", "shared")
 
+#: What the skill search shows beside a name.
+Category = Literal[
+    "AI", "API", "Business app", "CI/CD", "Cloud", "Data engineering", "Database", "Framework",
+    "Infrastructure as code", "Language", "Messaging", "Monitoring", "Networking",
+    "Operating system", "Orchestration", "Practice", "Reporting", "Security", "Testing",
+]  # fmt: skip
+
 #: A skill starts and ends at a word edge. "+", "#" and "." are part of names (C++, C#,
 #: .NET, Node.js), so they count as word characters, except a trailing full stop.
 _BEFORE = r"(?<![\w+#.])"
@@ -50,6 +59,14 @@ _AFTER = r"(?![\w+#]|\.\w)"
 #: An exact spelling counts only before punctuation or the end ("Python, Go."), never
 #: before another word ("Go-To-Market", "Go Far"): those are ordinary English.
 _NOT_A_SENTENCE = r"(?!\s*[-\w])"
+#: A ``listed`` spelling counts only as an item of a list. Before it: a line start (but not
+#: the heading "C. Duties"), a separator or a word such as "and". After it: a separator,
+#: "and", "or" or the line's end.
+_IN_LIST = (
+    r"(?:^(?!\w\.\s)|(?<=[,/(;:|])|(?<=[,/(;:|\-\u2022]\s)"
+    r"|(?<=\b(?:or|in)\s)|(?<=\band\s)|(?<=\bwith\s))"
+)
+_LIST_GOES_ON = r"(?=[^\S\n]*(?:[,/;)]|\.(?:\s|$)|$|(?:and|or)\b))"
 
 
 class _Strict(BaseModel):
@@ -59,10 +76,14 @@ class _Strict(BaseModel):
 class Skill(_Strict):
     name: str = Field(min_length=1)
     area: Area
+    category: Category
+    scored: bool = True  # False: for the skill search only
     aliases: tuple[str, ...] = ()
     exact: tuple[str, ...] = ()
+    cased: tuple[str, ...] = ()  # search only
+    listed: tuple[str, ...] = ()  # search only
 
-    @field_validator("name", "aliases", "exact", mode="after")
+    @field_validator("name", "aliases", "exact", "cased", "listed", mode="after")
     @classmethod
     def _tidy(cls, value: str | tuple[str, ...]) -> str | tuple[str, ...]:
         if isinstance(value, str):
@@ -71,8 +92,8 @@ class Skill(_Strict):
 
     @property
     def spellings(self) -> tuple[str, ...]:
-        """Case-insensitive spellings: the name (unless it is exact-only) and aliases."""
-        name = () if self.name in self.exact else (self.name,)
+        """Case-insensitive spellings: the name (unless its case matters) and aliases."""
+        name = () if self.name in (*self.exact, *self.cased, *self.listed) else (self.name,)
         return (*name, *self.aliases)
 
 
@@ -92,11 +113,13 @@ def default_path() -> Path:
 class SkillIndex:
     """A loaded taxonomy, ready to search text and map names."""
 
-    skills: tuple[Skill, ...]
+    skills: tuple[Skill, ...]  # the scored ones
+    search_only: tuple[Skill, ...]
     _by_spelling: dict[str, str]  # lower-case spelling -> canonical name
     _by_exact: dict[str, str]  # exact spelling -> canonical name
     _pattern: re.Pattern[str]  # case-insensitive spellings
     _exact_pattern: re.Pattern[str] | None
+    _search: tuple[tuple[re.Pattern[str], dict[str, str]], ...]  # with lower-case spellings
 
     @classmethod
     def parse(cls, text: str) -> SkillIndex:
@@ -105,24 +128,39 @@ class SkillIndex:
             taxonomy = Taxonomy.model_validate(data)
         except (yaml.YAMLError, ValidationError) as err:
             raise TaxonomyError(f"skills taxonomy is invalid: {err}") from err
-        by_spelling: dict[str, str] = {}
-        by_exact: dict[str, str] = {}
-        seen: Counter[str] = Counter()
-        for skill in taxonomy.skills:
-            for spelling in skill.spellings:
-                by_spelling[spelling.casefold()] = skill.name
-            for spelling in skill.exact:
-                by_exact[spelling] = skill.name
-            seen.update({s.casefold() for s in (skill.name, *skill.spellings, *skill.exact)})
-        dupes = sorted(s for s, n in seen.items() if n > 1)
-        if dupes:
-            raise TaxonomyError(f"skills taxonomy repeats a name or alias: {', '.join(dupes)}")
+        scored = tuple(s for s in taxonomy.skills if s.scored)
+        extra = tuple(s for s in taxonomy.skills if not s.scored)
+        # A search-only skill may share a spelling with a scored one, but not its name.
+        _refuse_repeats([{s.name, *s.spellings, *s.exact} for s in scored])
+        _refuse_repeats([{s.name, *s.spellings, *s.exact, *s.cased, *s.listed} for s in extra])
+        _refuse_repeats([{s.name} for s in taxonomy.skills])
+        by_spelling = {sp.casefold(): s.name for s in scored for sp in s.spellings}
+        by_exact = {sp: s.name for s in scored for sp in s.exact}
+        ways = (
+            ({sp: s.name for s in extra for sp in s.spellings}, re.IGNORECASE, _BEFORE, _AFTER),
+            ({sp: s.name for s in extra for sp in s.exact}, 0, _BEFORE, _AFTER + _NOT_A_SENTENCE),
+            ({sp: s.name for s in taxonomy.skills for sp in s.cased}, 0, _BEFORE, _AFTER),
+            (
+                {sp: s.name for s in taxonomy.skills for sp in s.listed},
+                re.MULTILINE,
+                _IN_LIST,
+                _LIST_GOES_ON,
+            ),
+        )
         return cls(
-            skills=taxonomy.skills,
+            skills=scored,
+            search_only=extra,
             _by_spelling=by_spelling,
             _by_exact=by_exact,
             _pattern=_compile(by_spelling, re.IGNORECASE),
-            _exact_pattern=_compile(by_exact, 0, _NOT_A_SENTENCE) if by_exact else None,
+            _exact_pattern=(
+                _compile(by_exact, 0, after=_AFTER + _NOT_A_SENTENCE) if by_exact else None
+            ),
+            _search=tuple(
+                (_compile(names, flags, before, after), {k.casefold(): v for k, v in names.items()})
+                for names, flags, before, after in ways
+                if names
+            ),
         )
 
     @property
@@ -142,6 +180,14 @@ class SkillIndex:
                     found.add(self._by_exact[_squash(m.group(0))])
         return tuple(sorted(found, key=str.casefold))
 
+    def search(self, *texts: str | None) -> tuple[str, ...]:
+        """``extract`` and the search-only skills: what a job can be searched by, sorted."""
+        found = set(self.extract(*texts))
+        for text in filter(None, texts):
+            for pattern, names in self._search:
+                found.update(names[_squash(m[0]).casefold()] for m in pattern.finditer(text))
+        return tuple(sorted(found, key=str.casefold))
+
     def canonical(self, name: str) -> str | None:
         """The canonical name for any spelling, or None when the taxonomy lacks it."""
         squashed = _squash(name)
@@ -152,13 +198,21 @@ def _squash(text: str) -> str:
     return " ".join(text.split())
 
 
-def _compile(spellings: Iterable[str], flags: int, suffix: str = "") -> re.Pattern[str]:
+def _refuse_repeats(skills: Iterable[set[str]]) -> None:
+    seen = Counter(sp for skill in skills for sp in {s.casefold() for s in skill})
+    if dupes := sorted(s for s, n in seen.items() if n > 1):
+        raise TaxonomyError(f"skills taxonomy repeats a name or alias: {', '.join(dupes)}")
+
+
+def _compile(
+    spellings: Iterable[str], flags: int, before: str = _BEFORE, after: str = _AFTER
+) -> re.Pattern[str]:
     """One alternation, longest spelling first; spaces match any run of spaces."""
     parts = [
         r"\s+".join(re.escape(word) for word in s.split(" "))
         for s in sorted(spellings, key=len, reverse=True)
     ]
-    return re.compile(f"{_BEFORE}(?:{'|'.join(parts)}){_AFTER}{suffix}", flags)
+    return re.compile(f"{before}(?:{'|'.join(parts)}){after}", flags)
 
 
 @cache
@@ -169,6 +223,11 @@ def default_index() -> SkillIndex:
 def extract_skills(*texts: str | None) -> tuple[str, ...]:
     """Skills the texts mention, by canonical name (see ``SkillIndex.extract``)."""
     return default_index().extract(*texts)
+
+
+def search_skills(*texts: str | None) -> tuple[str, ...]:
+    """Every skill a job can be searched by (see ``SkillIndex.search``)."""
+    return default_index().search(*texts)
 
 
 def canonical_skill(name: str) -> str | None:
@@ -237,7 +296,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(str(err)) from err
     if a.cmd == "check":
         per_area = Counter(s.area for s in index.skills)
-        print(f"skills taxonomy OK: {len(index.skills)} skills")
+        print(
+            f"skills taxonomy OK: {len(index.skills)} skills, "
+            f"{len(index.search_only)} more for the search"
+        )
         print("  " + ", ".join(f"{area} {per_area[area]}" for area in AREAS))
     elif a.cmd == "extract":
         print("\n".join(index.extract(a.file.read_text(encoding="utf-8"))) or "(none)")

@@ -170,6 +170,14 @@ uv run python -m jobops.postings.skills extract jd.txt
 uv run python -m jobops.postings.skills backfill    # re-read skills for stored postings
 ```
 
+The file also lists tools that only the skill search knows (`scored: false`), such as Amazon S3
+and Splunk. They are stored with the others in the table `job_skills`, never change a score, and
+are read again whenever a job is saved or its text changes. After editing the file:
+
+```sh
+make skills-backfill           # DRY=1 only prints the summary
+```
+
 ### Retention
 
 Every day at **03:00 IST** the worker deletes postings closed more than 14 days ago

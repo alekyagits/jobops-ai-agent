@@ -113,6 +113,9 @@ def store_postings(
     nothing counts as seen now. Seen times, a listing's last run and its misses stay as
     they are, and a closed posting stays closed.
     """
+    # Local, as in schema.py: no double-import warning for `python -m` on that module.
+    from jobops.postings.job_skills import index_jobs
+
     groups: dict[str, list[NormalizedPosting]] = defaultdict(list)
     for p in postings:
         groups[fingerprint(p)].append(p)
@@ -175,6 +178,7 @@ def store_postings(
                 report.touched.append(
                     Touched(posting_id, fp, change, best.source, best.external_id)
                 )
+        index_jobs(s, created | {ids[fp] for fp in changed})
         s.commit()
     log.info(
         "stored %d postings (%d new) from %d listings",
