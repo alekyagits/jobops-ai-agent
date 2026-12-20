@@ -44,6 +44,7 @@ from jobops.scoring.ranking import (
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
 
 HERE = Path(__file__).parent
@@ -346,6 +347,13 @@ def jobs_router(
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
                 **links(profile, values, result.page),
+                **tailor_links(
+                    engine,
+                    profile,
+                    [j.posting_id for j in result.jobs]
+                    + ([opened.job.posting_id] if opened else []),
+                    now,
+                ),
                 "now": now,
             },
             headers=HEADERS | ({"HX-Push-Url": url(result.page)} if partial else {}),
@@ -379,6 +387,7 @@ def jobs_router(
             {
                 **helpers,
                 **page,
+                **tailor_links(engine, profile, [card.job.posting_id], clock()),
                 "card": card,
                 "job": card.job,
                 "tailored": find_tailored(engine, profile.id, card.job.posting_id),
@@ -408,6 +417,7 @@ def jobs_router(
                 **helpers,
                 **links(profile, values, _page_number(params.get("page", ""))),
                 **drawer(profile, card),
+                **tailor_links(engine, profile, [card.job.posting_id], clock()),
                 "now": clock(),
             },
             headers=HEADERS,
@@ -465,6 +475,9 @@ def jobs_router(
             headers=HEADERS | {"Content-Disposition": f'inline; filename="{found.filename}"'},
         )
 
+    # Before the next route, which takes every other POST under a job.
+    router.include_router(tailor_router(engine, templates, clock))
+
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])
     def act(request: Request, posting_id: str, action: str) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Save, skip, applied or undo. An action that no longer fits the job's stage, such
@@ -496,6 +509,7 @@ def jobs_router(
             {
                 **helpers,
                 **links(profile, values, number),
+                **tailor_links(engine, profile, [key], now),
                 "job": card.job,
                 "parts": {key: card.parts},
                 "now": now,

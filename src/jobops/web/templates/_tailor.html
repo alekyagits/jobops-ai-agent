@@ -1,0 +1,20 @@
+{# The resume button of one job, or how far its resume is. While one is being made, this part
+   asks again every few seconds. `view` says where it is shown; `tailor` holds the progress. #}
+{% set made = tailor.get(job.posting_id) %}
+{% set url = tailor_url(job.posting_id, view) %}
+{% set again = made and made.state in ("done", "failed") %}
+{% macro ask(text, style="") -%}
+<button formaction="{{ url }}" hx-post="{{ url }}" hx-target="closest .tailor" hx-swap="outerHTML"{% if style %} class="{{ style }}"{% endif %} aria-label="{{ text }}: {{ job.title }}">{{ text }}</button>
+{%- endmacro %}
+<span class="tailor"{% if made and made.active %} hx-get="{{ url }}" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML"{% endif %} aria-live="polite">
+  {% if made and made.state == "waiting" %}
+  <span class="busy">Resume: waiting</span>
+  {% if made.no_helper %}<span class="meta">Nothing is picking it up. Start the helper: <code>make tailor-helper</code></span>{% endif %}
+  {% elif made and made.state == "working" %}
+  <span class="busy">Tailoring your resume&hellip;</span>
+  {% else %}
+  {% if made and made.state == "done" %}<a class="ready" href="/jobs/{{ job.posting_id }}/role-resume.pdf?{{ {'profile': profile.slug} | urlencode }}" target="_blank" rel="noopener" aria-label="Open the tailored resume: {{ job.title }}">Resume PDF</a>{% endif %}
+  {% if not job.closed %}{{ ask("Tailor again" if again else "Tailor resume", "quiet" if made and made.state == "done" else "") }}{% endif %}
+  {% if made and made.state == "failed" %}<span class="problem">No resume yet: {{ made.problem }}</span>{% endif %}
+  {% endif %}
+</span>

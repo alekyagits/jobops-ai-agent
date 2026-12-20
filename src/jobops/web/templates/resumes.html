@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Resumes for {{ profile.slug }} - JobOps{% endblock %}
+{% block main %}
+<h1>Resumes for {{ profile.slug }}</h1>
+{% if requests %}
+<section aria-labelledby="open-title">
+  <h2 id="open-title">Not made yet</h2>
+  <ul class="tracked">
+    {% for job in requests %}
+    <li>
+      <h3><a href="/jobs/{{ job.posting_id }}?{{ query }}">{{ job.title }}</a></h3>
+      <p class="company">{{ job.company }} <span class="meta">Job {{ job.posting_id }}</span></p>
+      <form class="actions" method="post">{% set view = "resumes" %}{% include "_tailor.html" %}</form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if resumes %}
+<div class="table-wrap">
+<table class="resumes">
+  <thead><tr><th scope="col">Job ID</th><th scope="col">Job</th><th scope="col">Made for</th><th scope="col">Made on</th><th scope="col">Resume</th></tr></thead>
+  <tbody>
+    {% for r in resumes %}
+    <tr>
+      <td>{{ r.posting_id }}</td>
+      <th scope="row"><a href="/jobs/{{ r.posting_id }}?{{ query }}">{{ r.title }}</a><span class="meta">{{ r.company }}{% if r.closed %}. The company no longer lists this job{% endif %}</span></th>
+      <td>{{ r.kind }}</td>
+      <td><time datetime="{{ r.made_at.isoformat() }}">{{ day(r.made_at) }}</time></td>
+      <td>{% if r.ok %}<a href="/jobs/{{ r.posting_id }}/{{ r.path }}?{{ query }}" target="_blank" rel="noopener" aria-label="Open the PDF: {{ r.title }}, {{ r.company }}">Open the PDF</a>{% if r.pages %}<span class="meta">{{ r.pages }} page{{ "s" if r.pages != 1 }}</span>{% endif %}{% else %}<span class="meta">None made: see the job</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% elif not requests %}
+<p class="empty">No tailored resumes yet. Choose Tailor resume on a job in <a href="/?{{ query }}">the list</a>.</p>
+{% endif %}
+{% endblock %}

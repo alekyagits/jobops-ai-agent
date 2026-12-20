@@ -339,6 +339,27 @@ contact lines, the posting and your experience bank, and answers with one JSON o
 The PDF has one column and standard headings. The match report, possible knockouts,
 questions for you and the change log are on the job's card, never in the PDF.
 
+### The Tailor resume button
+
+Every open job you have not skipped has a **Tailor resume** button, in the list and on its own page. It makes a
+resume for a role, as above, without a chat. The page follows it, waiting, working, then a
+link to the PDF, and **Resumes** at the top lists every resume with its job id.
+
+The web app cannot start an agent, so a small helper on your computer does
+([ADR 0009](docs/adr/0009-a-helper-starts-the-agent.md)). Set it up once:
+
+1. Install your agent's command line and sign in.
+2. Put the command in `.env` as `JOBOPS_TAILOR_COMMAND`; `.env.example` explains the format.
+   Allow it only the two role-tailoring tools: it reads job descriptions, which anyone can write.
+3. Start the helper, and keep its window open while you use the button:
+
+```sh
+make tailor-helper
+```
+
+It makes one resume at a time. A job whose role has no base resume uses the one of a close role
+(Developer and Software Engineer, DevOps and SRE); without that, the button says what is missing.
+
 ## Job list
 
 http://127.0.0.1:8000 lists a profile's open postings, best first. The score is the agent

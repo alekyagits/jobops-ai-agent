@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: Folder with one prompt file per role for role tailoring (JOB-73). Git-ignored.
     jobops_prompts_dir: Path = Path("prompts")
+    #: Command that starts an agent for one "Tailor resume" click, as a JSON list (JOB-79).
+    #: It gets its task on standard input; "{mcp}" becomes the path of an MCP config file.
+    jobops_tailor_command: list[str] = []
     #: How many postings a scoring session takes when the user names no number (JOB-44).
     jobops_score_limit: int = Field(default=30, ge=1, le=100)
     #: Open postings older than this are kept, but not listed or scored by an agent (JOB-67).

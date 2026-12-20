@@ -486,6 +486,36 @@ class RoleResume(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+TAILOR_STATES = ("waiting", "working", "done", "failed")
+
+
+class TailorRequest(Base):
+    """A click on "Tailor resume" (JOB-79, ADR 0009). One per posting and profile.
+
+    The web app writes ``waiting``; the helper on the person's computer takes it from there.
+    ``problem`` says why it failed. It does not keep a posting from being deleted: the
+    resume it led to does.
+    """
+
+    __tablename__ = "tailor_request"
+    __table_args__ = (
+        UniqueConstraint(
+            "profile_id", "posting_id", name="uq_tailor_request_profile_id_posting_id"
+        ),
+        Index("ix_tailor_request_posting_id", "posting_id"),
+        CheckConstraint(_in("state", TAILOR_STATES), name="state"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(String(16))
+    problem: Mapped[str | None] = mapped_column(Text)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 
