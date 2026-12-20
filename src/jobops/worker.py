@@ -20,6 +20,10 @@ boards over and over.
 The cleanup runs at 03:00 IST, when a computer is often off. So a starting worker also queues
 one cleanup when none has finished in the last ``CLEANUP_EVERY`` (JOB-68).
 
+Sleep (JOB-77): Procrastinate waits for the next slot with a timer that stops while the
+computer sleeps, so after waking it fires hours late and skips the slots it missed. So a
+running worker also makes both checks above by the real clock, every ``CHECK_EVERY``.
+
 Start it with ``python -m jobops.worker`` (compose runs it as the ``worker`` service).
 """
 
@@ -27,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from datetime import datetime, time, timedelta
 from functools import cache
 
@@ -55,6 +60,12 @@ RETENTION_CRON = "0 3 * * *"
 #: A starting worker queues a cleanup when none has finished for this long (JOB-68).
 CLEANUP_EVERY = timedelta(hours=24)
 CLEANUP_TASKS = ("retention.purge", "retention.catch_up")
+#: How often a running worker looks for missed work, in seconds (JOB-77).
+CHECK_EVERY = 60.0
+#: The running checks leave a task alone for this long after its last queue event. That
+#: covers the moment between a job starting and its run row, and spaces out retries.
+INGEST_QUIET = timedelta(minutes=10)
+CLEANUP_QUIET = timedelta(hours=1)
 
 
 def _conninfo() -> str:
@@ -112,6 +123,12 @@ def last_slot(now: datetime) -> datetime:
     raise AssertionError("unreachable: yesterday's 19:00 is always in the past")
 
 
+@cache
+def _warn_giving_up(slot: datetime) -> None:
+    """Cached, so that the check every minute says it once per slot."""
+    log.warning("%d runs failed since %s: not catching up", MAX_RUNS_PER_SLOT, slot.isoformat())
+
+
 def needs_catch_up(db: Engine, now: datetime) -> bool:
     """True when the last slot was missed or its runs failed, and nothing is queued."""
     slot = last_slot(now)
@@ -124,7 +141,7 @@ def needs_catch_up(db: Engine, now: datetime) -> bool:
         if any(status != "failed" for status in runs):
             return False
         if len(runs) >= MAX_RUNS_PER_SLOT:
-            log.warning("%d runs failed since %s: not catching up", len(runs), slot.isoformat())
+            _warn_giving_up(slot)
             return False
         pending = s.scalar(
             text(
@@ -202,12 +219,51 @@ async def maybe_clean_up(now: datetime | None = None) -> bool:
     return True
 
 
+def recently_active(db: Engine, tasks: Sequence[str], since: datetime) -> bool:
+    """True when a job of these tasks was queued, started or ended after ``since``."""
+    with Session(db) as s:
+        found = s.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM procrastinate_jobs j"
+                " JOIN procrastinate_events e ON e.job_id = j.id"
+                " WHERE j.task_name = ANY(:names) AND e.at > :since)"
+            ),
+            {"names": list(tasks), "since": since},
+        )
+    return bool(found)
+
+
+async def check_missed(now: datetime | None = None) -> None:
+    """Queue the run and the cleanup that a running worker missed, if any."""
+    now = now or datetime.now(IST)
+    if get_settings().jobops_catch_up and not await asyncio.to_thread(
+        recently_active, engine(), TASK_NAMES, now - INGEST_QUIET
+    ):
+        await maybe_catch_up(now)
+    if not await asyncio.to_thread(recently_active, engine(), CLEANUP_TASKS, now - CLEANUP_QUIET):
+        await maybe_clean_up(now)
+
+
+async def watch_clock(every: float = CHECK_EVERY) -> None:
+    """Look for missed work until cancelled. An error is logged and the next check goes on."""
+    while True:
+        await asyncio.sleep(every)
+        try:
+            await check_missed()
+        except Exception:
+            log.exception("the check for missed runs failed; trying again in %.0f s", every)
+
+
 async def main_async() -> None:
     async with app.open_async():
         await recover()
         await maybe_catch_up()
         await maybe_clean_up()
-        await app.run_worker_async(install_signal_handlers=True)
+        watch = asyncio.create_task(watch_clock())
+        try:
+            await app.run_worker_async(install_signal_handlers=True)
+        finally:
+            watch.cancel()
 
 
 def main() -> None:
