@@ -138,6 +138,11 @@ def test_an_unknown_role_names_the_known_ones() -> None:
     [("Site Reliability Engineer", "sre"), ("Senior DBA", "dba"),
      ("Platform Engineer", "devops"), ("QA Automation Engineer", "automation_engineer"),
      ("Backend Developer", "developer"), ("Software Engineer II", "software_engineer"),
+     ("Database Support Engineer", "dba"), ("Database Reliability Engineer", "dba"),
+     ("Azure Database Performance Engineer", "dba"), ("PL/SQL Developer", "dba"),
+     ("MySQL Administrator", "dba"),
+     ("Staff Software Engineer - Infra & Database", "software_engineer"),
+     ("SDET, Database Automation", "automation_engineer"),
      ("Account Executive", None)],
 )  # fmt: skip
 def test_the_role_is_guessed_from_the_title(title: str, role: str | None) -> None:
