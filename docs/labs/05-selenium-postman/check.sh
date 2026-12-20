@@ -25,9 +25,9 @@ docker compose run --rm newman
 
 echo "== Both fail when the app is broken"
 sed 's/Text is required/Oops/' ../sample-app/app.py > .lab/broken.py
-docker compose stop app
+docker compose stop notes
 docker compose run -d --rm --name testing-lab-broken --use-aliases \
-  -v "$PWD/.lab/broken.py:/broken.py:ro" app python /broken.py
+  -v "$PWD/.lab/broken.py:/broken.py:ro" notes python /broken.py
 sleep 3
 broken_ok=true
 if .lab/venv/bin/pytest browser -q; then broken_ok=false; fi

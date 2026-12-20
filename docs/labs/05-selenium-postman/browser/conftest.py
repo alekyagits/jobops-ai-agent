@@ -12,7 +12,7 @@ from selenium.webdriver.remote.webdriver import WebDriver
 
 GRID_URL = os.environ.get("GRID_URL", "http://localhost:4444")
 # The browser runs in a container, so it uses the app's name on the Docker network.
-APP_URL = os.environ.get("APP_URL", "http://app:8000")
+APP_URL = os.environ.get("APP_URL", "http://notes:8000")
 
 
 @pytest.fixture
