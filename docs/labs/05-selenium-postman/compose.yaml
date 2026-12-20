@@ -1,0 +1,34 @@
+name: testing-lab
+
+services:
+  app:
+    image: python:3.13-slim
+    command: ["python", "/app/app.py"]
+    init: true
+    environment:
+      HOST: 0.0.0.0
+    ports: ["127.0.0.1:8005:8000"]
+    volumes: ["../sample-app:/app:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 2s
+      retries: 15
+
+  chrome:
+    image: selenium/standalone-chromium:4.55.0-20261212
+    shm_size: 2gb
+    environment:
+      SE_VNC_NO_PASSWORD: "true"
+    ports: ["127.0.0.1:4444:4444", "127.0.0.1:7900:7900"]
+    healthcheck:
+      test: ["CMD", "/opt/bin/check-grid.sh", "--host", "0.0.0.0", "--port", "4444"]
+      interval: 3s
+      retries: 20
+
+  # Runs only when asked: docker compose run --rm newman
+  newman:
+    image: node:22-alpine
+    profiles: [tools]
+    command: ["npx", "--yes", "newman@6.2.3", "run", "notes.postman_collection.json", "--environment", "lab.postman_environment.json"]
+    working_dir: /postman
+    volumes: ["./postman:/postman:ro"]
