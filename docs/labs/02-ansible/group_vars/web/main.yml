@@ -1,0 +1,3 @@
+page_message: Hello from Ansible
+# The value is in vault.yml, which is encrypted.
+api_token: "{{ vault_api_token }}"

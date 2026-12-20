@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+server {
+    listen 80 default_server;
+    root /var/www/html;
+    index index.html;
+
+    location = /healthz {
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+}

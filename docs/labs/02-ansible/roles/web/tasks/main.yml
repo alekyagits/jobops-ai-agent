@@ -1,0 +1,24 @@
+- name: Write the page
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: /var/www/html/index.html
+    mode: "0644"
+
+- name: Write the nginx site
+  ansible.builtin.template:
+    src: site.conf.j2
+    dest: /etc/nginx/sites-available/default
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Write the secret settings
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: /etc/lab-app.env
+    mode: "0600"
+  no_log: true
+
+- name: Start nginx
+  ansible.builtin.service:
+    name: nginx
+    state: started

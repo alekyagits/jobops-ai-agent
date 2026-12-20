@@ -1,0 +1,22 @@
+name: ansible-lab
+
+x-node: &node
+  build: node
+  image: ansible-lab-node
+  init: true
+  environment:
+    LAB_PUBLIC_KEY: ${LAB_PUBLIC_KEY:?export it first, see README.md}
+
+services:
+  web1:
+    <<: *node
+    hostname: web1
+    ports: ["127.0.0.1:2221:22"]
+  web2:
+    <<: *node
+    hostname: web2
+    ports: ["127.0.0.1:2222:22"]
+  lb:
+    <<: *node
+    hostname: lb
+    ports: ["127.0.0.1:2223:22", "127.0.0.1:8080:80"]

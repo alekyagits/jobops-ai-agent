@@ -1,0 +1,15 @@
+all:
+  vars:
+    ansible_host: 127.0.0.1
+    ansible_python_interpreter: /usr/bin/python3
+  children:
+    web:
+      hosts:
+        web1:
+          ansible_port: 2221
+        web2:
+          ansible_port: 2222
+    lb:
+      hosts:
+        lb1:
+          ansible_port: 2223

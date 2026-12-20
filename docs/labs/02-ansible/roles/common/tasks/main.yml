@@ -1,0 +1,14 @@
+- name: Install common packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - nginx
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Say who manages this server
+  ansible.builtin.copy:
+    dest: /etc/motd
+    content: "{{ inventory_hostname }} is managed by Ansible. Changes made by hand are lost.\n"
+    mode: "0644"
