@@ -1,0 +1,8 @@
+# Made while doing a lab: keys, passwords, state and working copies. Never commit these.
+.lab/
+.terraform/
+*.tfstate
+*.tfstate.*
+# Committed in a real project. Here each reader's `terraform init` makes its own.
+.terraform.lock.hcl
+02-ansible/group_vars/web/vault.yml
