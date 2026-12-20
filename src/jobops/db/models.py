@@ -178,6 +178,21 @@ class Posting(Base):
     )
 
 
+class JobSkill(Base):
+    """A skill a job can be searched by (JOB-83), from ``jobops.postings.job_skills``.
+
+    ``posting.skills`` is for scores; this also has the tools only the search knows.
+    """
+
+    __tablename__ = "job_skills"
+    __table_args__ = (Index("ix_job_skills_skill", "skill"),)
+
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("posting.id", ondelete="CASCADE"), primary_key=True
+    )
+    skill: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
 class PostingSource(Base):
     """Where a posting was seen: one row per source listing (R3.2).
 

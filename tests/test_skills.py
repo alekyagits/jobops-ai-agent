@@ -23,6 +23,7 @@ from jobops.postings.skills import (
     extract_skills,
     main,
     match_skills,
+    search_skills,
 )
 from jobops.sources.base import SourcePosting
 
@@ -82,10 +83,18 @@ def test_match_skills_uses_any_spelling_in_the_bank() -> None:
     ("text", "error"),
     [
         ("skills: []", "invalid"),
-        ("skills: [{name: X, area: marketing}]", "invalid"),
-        ("skills: [{name: X, area: ai, extra: 1}]", "invalid"),
-        ("skills: [{name: X, area: ai}, {name: Y, area: ai, aliases: [x]}]", "repeats"),
-        ("skills: [{name: X, area: ai, aliases: [Y]}, {name: Y, area: ai}]", "repeats"),
+        ("skills: [{name: X, area: marketing, category: AI}]", "invalid"),
+        ("skills: [{name: X, area: ai, category: AI, extra: 1}]", "invalid"),
+        (
+            "skills: [{name: X, area: ai, category: AI}, "
+            "{name: Y, area: ai, category: AI, aliases: [x]}]",
+            "repeats",
+        ),
+        (
+            "skills: [{name: X, area: ai, category: AI, aliases: [Y]}, "
+            "{name: Y, area: ai, category: AI}]",
+            "repeats",
+        ),
         ("skills: [", "invalid"),
     ],
 )
@@ -94,8 +103,46 @@ def test_bad_taxonomies_are_refused(text: str, error: str) -> None:
         SkillIndex.parse(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("We run k8s", ["Kubernetes"]),
+        ("We run EKS", ["Amazon EKS", "Kubernetes"]),
+        ("Functions on AWS Lambda", ["AWS Lambda"]),
+        ("EC2, Lambda and S3", ["Amazon EC2", "Amazon S3", "AWS Lambda"]),
+        ("Pass a lambda to sort()", []),
+        ("Built at Google with a go-to attitude, on the go", []),
+        ("Our Go-To-Market team", []),
+        ("Services in Go and Python", ["Go", "Python"]),
+        ("Golang", ["Go"]),
+        ("The Go language", ["Go"]),
+        ("Go above and beyond", []),
+        ("Python, R and SQL", ["Python", "R", "SQL"]),
+        ("R&D and HR teams", []),
+        ("C. Duties and benefits", []),
+        ("Patient records (EHR/EMR)", []),
+        ("Spark, AWS EMR", ["Amazon EMR", "AWS", "Spark"]),
+        ("Firmware in C/C++", ["C", "C++"]),
+        ("A Series C company with C-level access", []),
+        ("Secrets in Azure Key Vault", ["Azure"]),
+        ("Terraform, Vault, Consul", ["Consul", "HashiCorp Vault", "Terraform"]),
+        ("A bedrock of trust; glue people together", []),
+    ],
+)
+def test_what_a_job_can_be_searched_by(text: str, found: list[str]) -> None:
+    assert list(search_skills(text)) == found
+
+
+def test_search_only_skills_never_reach_a_score() -> None:
+    assert extract_skills("EKS, S3, Lambda and Splunk") == ("Kubernetes",)
+    assert canonical_skill("eks") == "Kubernetes"
+    assert canonical_skill("Splunk") is None
+
+
 def test_exact_names_are_case_sensitive() -> None:
-    index = SkillIndex.parse("skills: [{name: Go, area: software, aliases: [golang], exact: [Go]}]")
+    index = SkillIndex.parse(
+        "skills: [{name: Go, area: software, category: AI, aliases: [golang], exact: [Go]}]"
+    )
     assert index.extract("Python, Go.") == ("Go",)
     assert index.extract("python, go.") == ()
     assert index.extract("golang") == ("Go",)

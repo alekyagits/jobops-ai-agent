@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check agent resume tailor-helper
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check skills-backfill agent resume tailor-helper
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -28,6 +28,7 @@ help:
 	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [DRY=1]
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - lockfile matches pyproject, ruff, format check and pyright
+	@echo skills-backfill - re-read what each stored job can be searched by, DRY=1 to only count
 	@echo data-check - validate profiles/*.yaml and the watchlist (no database needed)
 
 up:
@@ -102,6 +103,9 @@ test:
 
 lint:
 	uv lock --check && uv run ruff check . && uv run ruff format --check . && uv run pyright
+
+skills-backfill:
+	uv run python -m jobops.postings.job_skills backfill $(if $(DRY),--dry-run)
 
 data-check:
 	uv run python -m jobops.profiles check && uv run python -m jobops.watchlist check
