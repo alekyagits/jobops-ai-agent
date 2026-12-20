@@ -39,7 +39,14 @@ from jobops.role_tailoring.prompts import (
     output_schema,
     role_of,
 )
-from jobops.role_tailoring.render import MIN_FILL, fit, layout, page_count, render_role
+from jobops.role_tailoring.render import (
+    MIN_FILL,
+    fit,
+    layout,
+    page_count,
+    render_role,
+    with_place,
+)
 from jobops.role_tailoring.result import OutputInvalid, parse_output, strip_fences
 from jobops.scoring.prescore import score_stale
 from jobops.web.jobs import jobs_router
@@ -270,6 +277,21 @@ def test_numbers_and_skills_must_come_from_the_sources(problem: str) -> None:
 
 
 # --- PDF --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "place", "shown"),
+    [
+        ("Self-employed, Remote", "Remote", "Self-employed, Remote"),
+        ("Example Corp, Pune, India", "pune, India", "Example Corp, Pune, India"),
+        ("Example Corp", "Pune", "Example Corp, Pune"),
+        ("Go Remote", "Remote", "Go Remote, Remote"),
+        ("Example Corp", "", "Example Corp"),
+        ("", "Pune", "Pune"),
+    ],
+)
+def test_a_place_is_shown_once(name: str, place: str, shown: str) -> None:
+    assert with_place(name, place) == shown
 
 
 def test_the_pdf_has_the_resume_and_never_the_report() -> None:

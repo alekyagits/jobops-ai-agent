@@ -83,7 +83,7 @@ def layout(resume: dict[str, Any]) -> Layout:
     jobs = tuple(
         Item(
             j["title"],
-            ", ".join(p for p in (j["company"], j["location"]) if p),
+            with_place(j["company"], j["location"]),
             _dates(j["start_date"], j["end_date"]),
             lines=tuple(j["bullets"]),
         )
@@ -101,7 +101,7 @@ def layout(resume: dict[str, Any]) -> Layout:
     education = tuple(
         Item(
             ", ".join(x for x in (e["degree"], e["field"]) if x),
-            ", ".join(x for x in (e["institution"], e["location"]) if x),
+            with_place(e["institution"], e["location"]),
             _dates(e["start_date"], e["end_date"]),
             lines=(e["score"],) if e["score"] else (),
         )
@@ -188,3 +188,10 @@ def _end(data: str, size: int, air: int) -> tuple[int, float]:
 
 
 __all__ = ["MIN_FILL", "Fitted", "Layout", "fit", "layout", "page_count", "render_role"]
+
+
+def with_place(name: str, place: str) -> str:
+    """``Example Corp, Pune``, with the place once when the name already ends with it."""
+    if f", {name}".casefold().endswith(f", {place}".casefold()):
+        return name
+    return ", ".join(part for part in (name, place) if part)
