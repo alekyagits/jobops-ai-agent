@@ -87,3 +87,115 @@ experience_bank:
     - id: s-terraform
       name: Terraform
       level: working
+    # Tools that job postings ask for often (JOB-75). Remove the "# " from a tool only after
+    # real use, and set an honest level: strong, working or familiar.
+    # DevOps and SRE:
+    # - id: s-ansible
+    #   name: Ansible
+    #   level: familiar
+    # - id: s-jenkins
+    #   name: Jenkins
+    #   level: familiar
+    # - id: s-argo-cd
+    #   name: Argo CD
+    #   level: familiar
+    # - id: s-helm
+    #   name: Helm
+    #   level: familiar
+    # - id: s-elk-stack
+    #   name: ELK Stack
+    #   level: familiar
+    # - id: s-hashicorp-vault
+    #   name: HashiCorp Vault
+    #   level: familiar
+    # - id: s-aws-cloudformation
+    #   name: AWS CloudFormation
+    #   level: familiar
+    # - id: s-amazon-ecs
+    #   name: Amazon ECS
+    #   level: familiar
+    # - id: s-istio
+    #   name: Istio
+    #   level: familiar
+    # - id: s-puppet
+    #   name: Puppet
+    #   level: familiar
+    # - id: s-chef
+    #   name: Chef
+    #   level: familiar
+    # - id: s-haproxy
+    #   name: HAProxy
+    #   level: familiar
+    # Data stores and messaging:
+    # - id: s-kafka
+    #   name: Kafka
+    #   level: familiar
+    # - id: s-redis
+    #   name: Redis
+    #   level: familiar
+    # - id: s-amazon-rds
+    #   name: Amazon RDS
+    #   level: familiar
+    # - id: s-mongodb
+    #   name: MongoDB
+    #   level: familiar
+    # - id: s-spark
+    #   name: Spark
+    #   level: familiar
+    # Languages:
+    # - id: s-go
+    #   name: Go
+    #   level: familiar
+    # - id: s-cpp
+    #   name: C++
+    #   level: familiar
+    # - id: s-ruby
+    #   name: Ruby
+    #   level: familiar
+    # - id: s-rust
+    #   name: Rust
+    #   level: familiar
+    # - id: s-typescript
+    #   name: TypeScript
+    #   level: familiar
+    # Software:
+    # - id: s-react
+    #   name: React
+    #   level: familiar
+    # - id: s-node-js
+    #   name: Node.js
+    #   level: familiar
+    # - id: s-spring-boot
+    #   name: Spring Boot
+    #   level: familiar
+    # - id: s-graphql
+    #   name: GraphQL
+    #   level: familiar
+    # - id: s-grpc
+    #   name: gRPC
+    #   level: familiar
+    # - id: s-salesforce
+    #   name: Salesforce
+    #   level: familiar
+    # - id: s-cursor
+    #   name: Cursor
+    #   level: familiar
+    # Testing:
+    # - id: s-selenium
+    #   name: Selenium
+    #   level: familiar
+    # - id: s-postman
+    #   name: Postman
+    #   level: familiar
+    # - id: s-appium
+    #   name: Appium
+    #   level: familiar
+    # - id: s-cypress
+    #   name: Cypress
+    #   level: familiar
+    # - id: s-jmeter
+    #   name: JMeter
+    #   level: familiar
+    # - id: s-testrail
+    #   name: TestRail
+    #   level: familiar
