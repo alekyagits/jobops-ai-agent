@@ -1,0 +1,6 @@
+apiVersion: v2
+name: hello
+description: A web page whose text and number of copies depend on the environment.
+type: application
+version: 0.1.0
+appVersion: "1.29"

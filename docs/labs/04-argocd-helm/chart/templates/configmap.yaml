@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "hello.labels" . | nindent 4 }}
+data:
+  index.html: |
+    <!doctype html>
+    <title>{{ .Values.message }}</title>
+    <h1>{{ .Values.message }}</h1>

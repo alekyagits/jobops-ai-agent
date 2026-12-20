@@ -1,0 +1,14 @@
+# Defaults. values-dev.yaml and values-prod.yaml change what differs per environment.
+replicas: 1
+message: Hello from Helm
+
+image:
+  repository: nginxinc/nginx-unprivileged
+  tag: 1.29-alpine
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
