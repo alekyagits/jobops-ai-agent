@@ -10,14 +10,23 @@ stage; "interviewing" is that stage alone.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, and_, case, exists, func, select
+from sqlalchemy import ColumnElement, Engine, and_, case, distinct, exists, func, select
 from sqlalchemy.orm import Session
 
-from jobops.db.models import AgentScore, Application, Posting, PostingSource, Prescore, Profile
+from jobops.db.models import (
+    AgentScore,
+    Application,
+    JobSkill,
+    Posting,
+    PostingSource,
+    Prescore,
+    Profile,
+)
 from jobops.decisions import is_skipped
 from jobops.scoring.listed import is_listed, max_age_days, posted
 from jobops.scoring.rules import is_role
@@ -28,6 +37,7 @@ INDIA_LABELS = ("Remote, India", "India")
 
 
 type Show = Literal["saved", "applied", "interviewing", "skipped"]
+type Match = Literal["all", "any"]
 type Sort = Literal["newest", "company"]
 
 
@@ -51,6 +61,8 @@ class JobFilter:
     max_age_days: int | None = None
     show: Show | None = None  # None: recent open postings that are not skipped
     sort: Sort | None = None  # None: best score first
+    skills: tuple[str, ...] = ()  # names in job_skills, each once
+    match: Match = "all"  # "any": one is enough, and the most matches come first
 
 
 @dataclass(frozen=True)
@@ -135,6 +147,26 @@ def job_counts(engine: Engine, profile_id: int, now: datetime) -> JobCounts:
     return JobCounts(*row)
 
 
+def skill_counts(
+    engine: Engine, profile_id: int, skills: Collection[str], now: datetime
+) -> dict[str, int]:
+    """How many jobs of the unfiltered list have each skill. A skill no job has is left out."""
+    with Session(engine) as s:
+        rows = s.execute(
+            select(JobSkill.skill, func.count())
+            .join(Posting, Posting.id == JobSkill.job_id)
+            .join(Prescore, Prescore.posting_id == Posting.id)
+            .where(
+                JobSkill.skill.in_(skills),
+                Prescore.profile_id == profile_id,
+                is_listed(now),
+                ~is_skipped(profile_id),
+            )
+            .group_by(JobSkill.skill)
+        )
+        return {skill: n for skill, n in rows}
+
+
 def _tracked(profile_id: int) -> ColumnElement[bool]:
     return and_(Application.posting_id == Posting.id, Application.profile_id == profile_id)
 
@@ -185,6 +217,20 @@ def ranked_jobs(
         where.append(score >= wanted.min_score)
     if wanted.max_age_days is not None:
         where.append(posted() >= now - timedelta(days=wanted.max_age_days))
+
+    # How many of the wanted skills each job has.
+    matches = (
+        select(JobSkill.job_id, func.count(distinct(JobSkill.skill)).label("n"))
+        .where(JobSkill.skill.in_(wanted.skills))
+        .group_by(JobSkill.job_id)
+    )
+    if wanted.match == "all":
+        matches = matches.having(func.count(distinct(JobSkill.skill)) == len(wanted.skills))
+    matches = matches.subquery()
+    if wanted.skills:
+        where.append(Posting.id == matches.c.job_id)
+        if wanted.sort is None:
+            order = (matches.c.n.desc(), *best)
 
     with Session(engine) as s:
         total = s.scalar(

@@ -1,5 +1,5 @@
 {% from "_icon.html" import icon %}
-<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %} · {{ {"": "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
+<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %} · {{ {"": "most matches first" if match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
 {% include "_stats.html" %}
 <div class="toolbar">
   {% if chips %}
