@@ -1,7 +1,7 @@
 # Runbook: A scheduled run was missed
 
 - **Applies to:** `jobops.worker`, catch-up runs
-- **Last checked:** 2026-12-17
+- **Last checked:** 2026-12-20
 
 ## Symptoms
 
@@ -21,12 +21,18 @@ run. Several missed slots still give one run. A slot that already had 3 failed r
 caught up again, so a run that keeps crashing does not hit the job boards over and over.
 Manual runs do not count for a slot.
 
+A running worker makes the same check every minute by the real clock. This is for a computer
+that slept: the scheduler's own timer stops during sleep, so after waking it is hours late.
+Expect the catch-up run within about a minute of waking. If a slot passes while that timer is
+still late, the run starts 10 minutes after the slot. After an attempt, the check waits 10
+minutes before the next one.
+
 ## Check
 
-1. See what the worker decided when it started:
+1. See what the worker decided:
 
    ```sh
-   docker compose logs worker | grep -E "catch-up|catching up|interrupted"
+   docker compose logs worker | grep -E "catch-up|catching up|interrupted|missed runs"
    ```
 
    | Line | Meaning |
@@ -35,6 +41,7 @@ Manual runs do not count for a slot.
    | `run 21 was interrupted: marked failed` | A run was cut off; catch-up follows if needed |
    | `3 runs failed since ...: not catching up` | Runs keep failing: see the worker logs and [source failures](source-failures.md) |
    | `catch-up is off (JOBOPS_CATCH_UP=false)` | Turned off in `.env` |
+   | `the check for missed runs failed` | Usually the database was not ready; it tries again in a minute |
    | Nothing | The slot was covered, or it is less than 10 minutes late and the scheduler runs it itself |
 
 2. See the latest runs:
@@ -61,7 +68,7 @@ docker compose exec db psql -U jobops -d jobops -c "SELECT id, trigger, started_
 
 No rows: safe. A row: wait for it to finish, usually within 3 minutes. Avoid the minutes
 just after 08:00, 13:00 and 19:00 IST, and just after Docker Desktop starts, when catch-up
-may begin.
+may begin. The same goes for the first minutes after the computer wakes.
 
 ## Verify
 
@@ -71,4 +78,4 @@ A new run with trigger `catch_up` or `scheduled` and status `succeeded` or `part
 ## Related
 
 - [Postmortem: catch-up cut off by a rebuild](../postmortems/2026-12-16-catch-up-cut-off-by-rebuild.md)
-- Code: `src/jobops/worker.py`. Catch-up: R1.2. Recovery of killed runs: JOB-65.
+- Code: `src/jobops/worker.py`. Catch-up: R1.2. Recovery of killed runs: JOB-65. Checks after sleep: JOB-77.

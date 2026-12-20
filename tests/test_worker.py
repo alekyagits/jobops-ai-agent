@@ -434,3 +434,107 @@ async def test_the_catch_up_cleanup_purges(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(retention, "purge", fake_purge)
     monkeypatch.setattr(worker, "engine", lambda: "engine")
     assert await worker.catch_up_retention() == 3
+
+
+# --- checks while running (JOB-77) ------------------------------------------------------
+
+
+def add_event(db: Engine, task: str, kind: str, when: datetime, status: str = "failed") -> None:
+    with Session(db) as s:
+        s.execute(
+            text(
+                "WITH j AS (INSERT INTO procrastinate_jobs (queue_name, task_name, args, status)"
+                " VALUES ('default', :task, '{}', CAST(:status AS procrastinate_job_status))"
+                " RETURNING id) INSERT INTO procrastinate_events (job_id, type, at)"
+                " SELECT id, CAST(:kind AS procrastinate_job_event_type), :at FROM j"
+            ),
+            {"task": task, "status": status, "kind": kind, "at": when},
+        )
+        # A trigger adds events stamped with the real time; keep only the one under test.
+        s.execute(text("DELETE FROM procrastinate_events WHERE at <> :at"), {"at": when})
+        s.commit()
+
+
+async def checked(db: Engine, monkeypatch: pytest.MonkeyPatch, *times: datetime) -> list[str]:
+    """The tasks queued by checking at these times."""
+    monkeypatch.setattr(worker, "engine", lambda: db)
+    connector = InMemoryConnector()
+    with worker.app.replace_connector(connector):
+        for now in times:
+            await worker.check_missed(now)
+    return sorted(j["task_name"] for j in connector.jobs.values())
+
+
+async def test_a_worker_that_slept_catches_up_once(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_run(clean, "catch_up", at(19, 13, 24))
+    add_cleanup(clean, "succeeded", at(19, 9, 22))
+    with Session(clean) as s:  # the trigger's own events carry the real time
+        s.execute(text("DELETE FROM procrastinate_events WHERE type <> 'succeeded'"))
+        s.commit()
+    # Awake, nothing missed yet; then the computer sleeps through 19:00, 03:00 and 08:00.
+    assert await checked(clean, monkeypatch, at(19, 14), at(19, 18, 59)) == []
+    woke = [at(20, 9, 30), at(20, 9, 31), at(20, 9, 32)]
+    assert await checked(clean, monkeypatch, *woke) == ["ingest.catch_up", "retention.catch_up"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"), [("deferred", "todo"), ("started", "doing"), ("failed", "failed")]
+)
+async def test_the_check_leaves_a_recent_attempt_alone(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch, kind: str, status: str
+) -> None:
+    add_event(clean, "ingest.catch_up", kind, at(20, 9, 30), status)
+    assert "ingest.catch_up" not in await checked(clean, monkeypatch, at(20, 9, 31))
+    if status != "todo":  # later it may try again; needs_catch_up limits how often
+        assert "ingest.catch_up" in await checked(clean, monkeypatch, at(20, 9, 41))
+
+
+async def test_a_failing_cleanup_is_tried_hourly(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_run(clean, "scheduled", at(20, 8))
+    add_event(clean, "retention.catch_up", "failed", at(20, 9, 30))
+    assert await checked(clean, monkeypatch, at(20, 10, 29)) == []
+    assert await checked(clean, monkeypatch, at(20, 10, 31)) == ["retention.catch_up"]
+
+
+async def test_the_check_respects_catch_up_off(
+    clean: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JOBOPS_CATCH_UP", "false")
+    get_settings.cache_clear()
+    try:
+        assert await checked(clean, monkeypatch, at(20, 9, 30)) == ["retention.catch_up"]
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_an_error_does_not_stop_the_checks(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    calls: list[int] = []
+    twice = asyncio.Event()
+
+    async def check() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("the database is not ready")
+        twice.set()
+
+    monkeypatch.setattr(worker, "check_missed", check)
+    task = asyncio.create_task(worker.watch_clock(every=0.01))
+    await asyncio.wait_for(twice.wait(), 5)
+    task.cancel()
+    assert "the check for missed runs failed" in caplog.text
+
+
+def test_giving_up_on_a_slot_is_logged_once(
+    clean: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    for minute in range(worker.MAX_RUNS_PER_SLOT):
+        add_run(clean, "catch_up", at(21, 14, minute), status="failed")
+    for minute in (30, 31, 32):
+        assert worker.needs_catch_up(clean, at(21, 14, minute)) is False
+    assert caplog.text.count("not catching up") == 1
