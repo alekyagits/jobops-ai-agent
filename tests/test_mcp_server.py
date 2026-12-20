@@ -502,7 +502,9 @@ async def test_log_lines_of_a_tool_call_name_the_posting(
     assert found == {"mcp tool get_posting failed": 999999, "mcp tool get_profile failed": None}
 
 
-async def test_a_role_resume_is_tailored_over_mcp(url: str, db: Engine) -> None:
+async def test_a_role_resume_is_tailored_over_mcp(
+    url: str, db: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fixture = ROOT / "tests" / "fixtures" / "role_tailoring" / "devops_answer.json"
     with Session(db) as s:
         profile_id = s.scalars(select(Profile.id)).one()
@@ -535,8 +537,18 @@ async def test_a_role_resume_is_tailored_over_mcp(url: str, db: Engine) -> None:
             client, "get_role_tailoring_task", profile="example", posting_id=sre, role="DevOps"
         )
         assert (task["role"], task["role_guessed_from_title"]) == ("devops", False)
-        assert task["system_prompt"].startswith("# ") and "<base_resume>" in task["user_message"]
-        assert "asha@example.com" not in task["user_message"]
+        assert task["system_prompt"].startswith("# ") and "user_message" not in task
+        assert (task["part"], task["parts"]) == (1, 2)
+        names = {"profile": "example", "posting_id": sre, "role": "DevOps"}
+        whole = (await call(client, "get_role_tailoring_task", **names, part=2))["user_message"]
+        assert "<base_resume>" in whole and whole.endswith("Return only the JSON object.")
+        assert "asha@example.com" not in whole
+        monkeypatch.setattr(mcp_server, "PART_LENGTH", len(whole) // 2 + 1)  # a long job
+        long = [await call(client, "get_role_tailoring_task", **names, part=n) for n in (1, 2, 3)]
+        assert {p["parts"] for p in long} == {3}
+        assert long[1]["user_message"] + long[2]["user_message"] == whole
+        too_far = await client.call_tool("get_role_tailoring_task", {**names, "part": 4})
+        assert too_far.is_error and "has 3 parts" in str(too_far.content)
         assert task["pages"] == 2 and "never estimate" in task["how_to_work"]
 
         arguments = {

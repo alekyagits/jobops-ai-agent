@@ -303,6 +303,13 @@ def test_the_agent_gets_the_task_and_little_else(
     assert list(seen["mcp"]["mcpServers"]) == ["jobops"]
 
 
+def test_a_long_message_keeps_its_beginning() -> None:
+    script = "print('The task was cut off. ' + 'More words. ' * 100)"
+    said = run_agent([sys.executable, "-c", script], "test-agent", TASK) or ""
+    assert "It said: The task was cut off. More" in said
+    assert said.endswith("...") and len(said) < 400
+
+
 def test_a_slow_or_broken_agent_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tailor_helper, "TIME_LIMIT", timedelta(seconds=0.5))
     slow = [sys.executable, "-c", "import time; time.sleep(30)"]

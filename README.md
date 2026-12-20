@@ -273,7 +273,7 @@ It has nine tools:
 | `submit_score` | checks and saves a score |
 | `get_tailoring_task` | how to tailor, with one posting and the experience bank |
 | `submit_tailored_output` | checks and saves resume content for one posting |
-| `get_role_tailoring_task` | a role's instructions, with your base resume, one posting and the bank |
+| `get_role_tailoring_task` | a role's instructions, with your base resume, one posting and the bank, in parts |
 | `submit_role_tailored_output` | checks and saves a resume tailored for a role |
 
 To score, use the server's `score-jobs` prompt with your profile, or ask your agent to
