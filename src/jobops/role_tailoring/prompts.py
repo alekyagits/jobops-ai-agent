@@ -38,10 +38,20 @@ LABELS: dict[Role, str] = {
 }
 SCHEMA_FILE = "resume_output.schema.json"
 
+#: Titles about looking after databases. "Software Engineer - Databases" builds software, so
+#: "database" alone does not count here, though the DBA filter of the job list shows it.
+_DBA = (
+    r"\b(dbas?"
+    r"|databases? (?:(?:platform|performance|systems?) )?"
+    r"(?:admin|administrator|administration|engineer|developer|architect|analyst|specialist"
+    r"|consultant|manager|support|reliability|operations)"
+    r"|(?:sql server|postgres|postgresql|mysql|oracle|mongodb) administrator"
+    r"|sql developer)\b"
+)
 #: Job titles to roles, first match wins: the narrow roles before the broad ones.
 _GUESSES: tuple[tuple[str, Role], ...] = (
     (r"\b(sre|site reliability)\b", "sre"),
-    (r"\b(dba|database administrator|database admin)\b", "dba"),
+    (_DBA, "dba"),
     (r"\b(devops|dev ops|platform|infrastructure|cloud|release)\b", "devops"),
     (r"\b(automation|qa|quality|test|testing|sdet|rpa)\b", "automation_engineer"),
     (r"\b(developer|frontend|front end|backend|back end|full ?stack|mobile)\b", "developer"),
