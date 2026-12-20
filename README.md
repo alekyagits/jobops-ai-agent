@@ -377,6 +377,11 @@ a view can be bookmarked. Role matches the job title against one of your target 
 the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
 between them at the top.
 
+Search by tool or service with `skills` in the address: `/?skills=Terraform,Kubernetes` lists the
+jobs that name both. `&match=any` lists those that name at least one, most matches first. It works
+together with the filters. `/skills/suggest?q=ter` returns the skills that fit what is typed, with the
+number of jobs in the list that have each.
+
 A job's title opens its card: the score of each part with its reason, the skills you have and
 the ones your profile does not show, where it is listed, and the description. With an agent
 score it also says why, and what the pre-score was.

@@ -4,7 +4,9 @@ both with save, skip and applied buttons (JOB-47). A tailored resume is a PDF at
 
 The server renders everything. HTMX swaps the list when a filter changes; without
 JavaScript the same form works with its Apply button. Filters live in the URL, so a view
-can be bookmarked. An unknown filter value counts as "any" rather than an error.
+can be bookmarked. ``skills`` (names with commas between) and ``match`` (all or any) search
+by tool; ``/skills/suggest`` completes what is typed (JOB-84). An unknown filter value counts
+as "any" rather than an error.
 
 The page shows personal data and has no login, so like ``/mcp`` it answers only to a local
 Host name: otherwise a web page could read it through DNS rebinding. For the same reason a
@@ -21,12 +23,13 @@ from typing import Annotated, cast
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.decisions import ACTIONS, Action, decide
 from jobops.notes import MAX_LENGTH, find_note, save_note
+from jobops.postings.skills import default_index
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
@@ -40,6 +43,7 @@ from jobops.scoring.ranking import (
     job_counts,
     list_profiles,
     ranked_jobs,
+    skill_counts,
 )
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
@@ -85,6 +89,9 @@ EXPERIENCE_LABELS = {
     **{str(n): f"{n} years" for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15)},
     "unknown": "Not stated",
 }
+#: Skills one search can ask for, and suggestions shown for what is typed.
+MAX_SKILLS = 10
+MAX_SUGGESTIONS = 8
 MIN_SCORES = (50, 60, 70, 80, 90)
 #: Lowest score of each colour tier, best first. Anything lower is "low".
 SCORE_TIERS = ((88.0, "high"), (70.0, "mid"))
@@ -160,6 +167,30 @@ def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
     return chosen
 
 
+def _skills(text: str) -> tuple[str, ...]:
+    """The skills of a ``skills`` parameter by name, each once. Unknown ones are left out."""
+    found = [default_index().find(part) for part in text.split(",") if part.strip()]
+    return tuple(dict.fromkeys(skill.name for skill in found if skill))[:MAX_SKILLS]
+
+
+def _with_skills(values: Mapping[str, str], skills: Sequence[str]) -> dict[str, str]:
+    """The values for these skills instead. One skill, or none, needs no ``match``."""
+    rest = {k: v for k, v in values.items() if k not in ("skills", "match")}
+    if skills:
+        rest["skills"] = ",".join(skills)
+    if values.get("match") == "any" and len(skills) > 1:
+        rest["match"] = "any"
+    return rest
+
+
+def _chosen(selects: Sequence[Select], params: Mapping[str, str]) -> dict[str, str]:
+    """What the address asks for and JobOps knows, by parameter name."""
+    values = {s.name: s.selected for s in selects if s.selected}
+    return _with_skills(
+        values | {"match": params.get("match", "")}, _skills(params.get("skills", ""))
+    )
+
+
 def _job_filter(values: Mapping[str, str]) -> JobFilter:
     experience = values.get("experience")
     return JobFilter(
@@ -173,6 +204,8 @@ def _job_filter(values: Mapping[str, str]) -> JobFilter:
         max_age_days=int(values["days"]) if "days" in values else None,
         show=cast("Show | None", values.get("show")),
         sort=cast("Sort | None", values.get("sort")),
+        skills=_skills(values.get("skills", "")),
+        match="any" if "match" in values else "all",
     )
 
 
@@ -306,7 +339,7 @@ def jobs_router(
             return no_profile(request, profiles)
 
         *filters, sort = selects = _selects(profile, params)
-        values = {s.name: s.selected for s in selects if s.selected}
+        values = _chosen(selects, params)
         chips = [
             Chip(
                 _chip_text(s.name, s.selected, dict(s.options)[s.selected]),
@@ -314,6 +347,14 @@ def jobs_router(
             )
             for s in filters
             if s.selected
+        ]
+        skills = _skills(values.get("skills", ""))
+        chips += [
+            Chip(
+                name,
+                address("/", profile, _with_skills(values, [s for s in skills if s != name]), 1),
+            )
+            for name in skills
         ]
         now = clock()
         result = ranked_jobs(
@@ -339,6 +380,8 @@ def jobs_router(
                 "profile": profile,
                 "selects": filters,
                 "sort": sort,
+                "skills": values.get("skills", ""),
+                "match": values.get("match", ""),
                 "chips": chips,
                 "tiles": tiles(profile, values, now),
                 "parts": score_parts(engine, profile.id, [j.posting_id for j in result.jobs]),
@@ -359,6 +402,35 @@ def jobs_router(
             headers=HEADERS | ({"HX-Push-Url": url(result.page)} if partial else {}),
         )
 
+    @router.get("/skills/suggest")
+    def suggest(request: Request, q: str = "") -> Response:  # pyright: ignore[reportUnusedFunction]
+        """Skills for what is typed, with how many jobs of the list have each: what the text
+        names exactly ("r", "k8s"), then what starts with it, then what contains it. The most
+        jobs come first in each."""
+        _, profile = find_profile(request.query_params)
+        if profile is None:
+            raise HTTPException(404)
+        index = default_index()
+        found = index.containing(q[:50])
+        counts = skill_counts(engine, profile.id, [s.name for s in found], clock())
+        meant = index.find(q)
+        ranked = sorted(
+            found,
+            key=lambda s: (
+                s != meant,
+                not s.starts_with(q),
+                -counts.get(s.name, 0),
+                s.name.casefold(),
+            ),
+        )
+        return JSONResponse(
+            [
+                {"skill": s.name, "category": s.category, "jobs": counts.get(s.name, 0)}
+                for s in ranked[:MAX_SUGGESTIONS]
+            ],
+            headers=HEADERS,
+        )
+
     @router.get("/jobs/{posting_id}", response_class=HTMLResponse)
     def job(request: Request, posting_id: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """One posting with its score explained. The list's filters come along for Back."""
@@ -367,7 +439,7 @@ def jobs_router(
         if profile is None:
             return no_profile(request, profiles)
 
-        values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        values = _chosen(_selects(profile, params), params)
         number = _page_number(params.get("page", ""))
         page = {
             "profiles": profiles,
@@ -409,7 +481,7 @@ def jobs_router(
         card = find_card(profile, posting_id)
         if profile is None or card is None:
             raise HTTPException(404)
-        values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        values = _chosen(_selects(profile, params), params)
         return templates.TemplateResponse(
             request,
             "_drawer.html",
@@ -492,7 +564,7 @@ def jobs_router(
         now = clock()
         decide(engine, profile.id, key, cast("Action", action), now)
 
-        values = {s.name: s.selected for s in _selects(profile, params) if s.selected}
+        values = _chosen(_selects(profile, params), params)
         number = _page_number(params.get("page", ""))
         view = params.get("view")
         in_list = view in ("row", "drawer")

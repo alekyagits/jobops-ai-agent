@@ -96,6 +96,16 @@ class Skill(_Strict):
         name = () if self.name in (*self.exact, *self.cased, *self.listed) else (self.name,)
         return (*name, *self.aliases)
 
+    @property
+    def all_spellings(self) -> frozenset[str]:
+        """Every way to write it, in lower case."""
+        ways = (self.name, *self.aliases, *self.exact, *self.cased, *self.listed)
+        return frozenset(way.casefold() for way in ways)
+
+    def starts_with(self, text: str) -> bool:
+        """Whether the name or a spelling starts with the text, in any case."""
+        return any(s.startswith(_squash(text).casefold()) for s in self.all_spellings)
+
 
 class Taxonomy(_Strict):
     skills: tuple[Skill, ...] = Field(min_length=1)
@@ -187,6 +197,26 @@ class SkillIndex:
             for pattern, names in self._search:
                 found.update(names[_squash(m[0]).casefold()] for m in pattern.finditer(text))
         return tuple(sorted(found, key=str.casefold))
+
+    def find(self, text: str) -> Skill | None:
+        """The skill a person means by a name or any spelling, for the search.
+
+        Where a spelling is shared, the search-only skill wins: "eks" is Amazon EKS.
+        """
+        key = _squash(text).casefold()
+        everything = (*self.search_only, *self.skills)
+        return next((s for s in everything if s.name.casefold() == key), None) or next(
+            (s for s in everything if key in s.all_spellings), None
+        )
+
+    def containing(self, text: str) -> tuple[Skill, ...]:
+        """Skills with a name or spelling that contains the text."""
+        key = _squash(text).casefold()
+        return tuple(
+            s
+            for s in (*self.skills, *self.search_only)
+            if key and any(key in spelling for spelling in s.all_spellings)
+        )
 
     def canonical(self, name: str) -> str | None:
         """The canonical name for any spelling, or None when the taxonomy lacks it."""
