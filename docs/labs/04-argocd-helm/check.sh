@@ -46,7 +46,9 @@ until_ok "dev was not deployed" page_says hello-dev "Hello from dev"
 until_ok "dev is not healthy" field_is argocd application/hello-dev '{.status.health.status}' Healthy
 until_ok "prod should be out of sync" field_is argocd application/hello-prod '{.status.sync.status}' OutOfSync
 if k get namespace hello-prod 2>/dev/null; then fail "prod was deployed without a sync"; fi
-k -n argocd patch application hello-prod --type merge -p '{"operation": {"sync": {}}}'
+# The web page copies the sync options from the application. Here they have to be given.
+k -n argocd patch application hello-prod --type merge \
+  -p '{"operation": {"sync": {"syncOptions": ["CreateNamespace=true"]}}}'
 until_ok "prod was not deployed" page_says hello-prod "Hello from prod"
 until_ok "prod should have 2 pods" field_is hello-prod deployment/hello-prod '{.status.readyReplicas}' 2
 
