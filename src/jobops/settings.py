@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: The app on this computer, where compose publishes it.
+LOCAL_URL = "http://127.0.0.1:8000"
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+HOST_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 
 #: The time zone of the schedule and of the dates on the pages.
 IST = ZoneInfo("Asia/Kolkata")
@@ -64,6 +70,30 @@ class Settings(BaseSettings):
     jobops_target_locations: list[str] = Field(
         default_factory=lambda: ["Bengaluru, India", "Hyderabad, India", "Remote, India"]
     )
+    #: Where people and agents reach the app, without a path: used in the links the MCP
+    #: server answers with and by the tailor helper (JOB-88).
+    jobops_app_url: str = Field(default=LOCAL_URL, pattern=r"^https?://[^/?#\s]+$")
+    #: Host names the app answers to. A request for any other is refused, so a web page
+    #: cannot reach the app through DNS rebinding (JOB-88).
+    jobops_allowed_hosts: list[str] = Field(default_factory=lambda: list(LOCAL_HOSTS), min_length=1)
+
+    @field_validator("jobops_allowed_hosts")
+    @classmethod
+    def _plain_host_names(cls, hosts: list[str]) -> list[str]:
+        for host in hosts:
+            if not HOST_NAME.fullmatch(host):
+                raise ValueError(f"{host!r} is not a host name: no scheme, port, path or '*'")
+        return [host.lower() for host in hosts]
+
+    @model_validator(mode="after")
+    def _app_url_is_allowed(self) -> Settings:
+        host = urlsplit(self.jobops_app_url).hostname
+        if host not in self.jobops_allowed_hosts:
+            raise ValueError(
+                f"JOBOPS_APP_URL's host {host!r} is not in JOBOPS_ALLOWED_HOSTS, so the app "
+                "would refuse its own address"
+            )
+        return self
 
     def sqlalchemy_url(self) -> str:
         """Database URL with the psycopg 3 driver, which SQLAlchemy needs spelled out."""

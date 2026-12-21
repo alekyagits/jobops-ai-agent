@@ -1,8 +1,9 @@
 """MCP server: how an agent session scores postings (R5.1, JOB-42).
 
 Served by the web app at ``/mcp`` (Streamable HTTP), so it is reachable only where the app
-is: ``127.0.0.1:8000``. Requests whose Host or Origin is not local are refused as well,
-which stops a web page in the browser from reaching it through DNS rebinding.
+is (``JOBOPS_APP_URL``). Requests whose Host or Origin is not one of
+``JOBOPS_ALLOWED_HOSTS`` are refused as well, which stops a web page in the browser from
+reaching it through DNS rebinding.
 
 A scoring session calls ``get_profile`` and ``get_experience_bank`` once, then
 ``list_unscored_postings``, and ``get_posting`` and ``submit_score`` for each one. There is
@@ -30,6 +31,7 @@ Every failed tool call counts in ``jobops.mcp.tool_errors``, whatever the reason
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Annotated, Any
 
 from mcp.server import MCPServer, ServerRequestContext
@@ -60,6 +62,7 @@ from jobops.scoring.agent import (
     posting_context,
     profile_context,
 )
+from jobops.settings import LOCAL_HOSTS, LOCAL_URL
 from jobops.tailored import find_tailored
 from jobops.tailoring import TailoredResult, TailorJob
 from jobops.telemetry import log_context
@@ -83,10 +86,6 @@ TOOLS = frozenset(
     }
 )
 AGENT_HEADER = "X-JobOps-Agent"
-LOCAL = TransportSecuritySettings(
-    allowed_hosts=["127.0.0.1:*", "localhost:*"],
-    allowed_origins=["http://127.0.0.1:*", "http://localhost:*"],
-)
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 SAVES = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
@@ -145,19 +144,19 @@ the change_log. Ask them to read the whole resume before they send it. If JobOps
 switched off or to another agent, stop and tell the user.
 """
 
-#: Where the user's browser finds the app: compose publishes it here.
-APP_URL = "http://127.0.0.1:8000"
-
 type ProfileId = Annotated[str, Field(description="Profile id, such as 'example'")]
 type PostingId = Annotated[
     int, Field(ge=1, description="posting_id from list_unscored_postings, or from a job card")
 ]
 
 
-def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> MCPServer:
+def create_server(
+    engine: Engine, active_agent: str, score_limit: int = 30, app_url: str = LOCAL_URL
+) -> MCPServer:
     """The server and its tools, for one agent (``"off"``: for none).
 
-    ``score_limit`` is how many postings are listed when the agent names no number."""
+    ``score_limit`` is how many postings are listed when the agent names no number;
+    ``app_url`` is where the user opens the app, for the links in the answers."""
     server = MCPServer(
         "jobops",
         version=__version__,
@@ -316,7 +315,7 @@ def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> M
         if saved is None or saved.resume is None:  # the bank changed in between
             raise ToolError("the experience bank just changed; get the task and tailor again")
         pages = page_count(render(saved.resume))
-        address = f"{APP_URL}/jobs/{posting_id}"
+        address = f"{app_url}/jobs/{posting_id}"
         answer = [
             f"saved the tailored resume for posting {posting_id}: "
             f"{sum(1 for _ in result.lines())} lines from {len(result.bank_ids())} bank entries",
@@ -405,7 +404,7 @@ def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> M
             saved = find_role_resume(engine, find_profile(s, profile).id, posting_id)
         if saved is None:
             raise ToolError("the resume was not saved; get the task and try again")
-        address = f"{APP_URL}/jobs/{posting_id}"
+        address = f"{app_url}/jobs/{posting_id}"
         if not saved.ok:
             return (
                 f"saved: the model made no resume for posting {posting_id}. Tell the user its "
@@ -461,13 +460,26 @@ def create_server(engine: Engine, active_agent: str, score_limit: int = 30) -> M
     return server
 
 
-def http_app(server: MCPServer) -> Starlette:
+def only_hosts(hosts: Sequence[str]) -> TransportSecuritySettings:
+    """Accept these host names, with or without a port, over HTTP or HTTPS."""
+    return TransportSecuritySettings(
+        allowed_hosts=[f"{host}{port}" for host in hosts for port in ("", ":*")],
+        allowed_origins=[
+            f"{scheme}://{host}{port}"
+            for scheme in ("http", "https")
+            for host in hosts
+            for port in ("", ":*")
+        ],
+    )
+
+
+def http_app(server: MCPServer, hosts: Sequence[str] = LOCAL_HOSTS) -> Starlette:
     """The server over HTTP. Stateless, so a restart of the app does not break a session."""
     return server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
-        transport_security=LOCAL,
+        transport_security=only_hosts(hosts),
     )
 
 

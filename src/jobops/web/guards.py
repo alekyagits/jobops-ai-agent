@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException, Request
 
-LOCAL_HOSTS = ("127.0.0.1", "localhost")
+from jobops.settings import get_settings
 
 HEADERS = {
     "Cache-Control": "no-store",
@@ -19,8 +19,10 @@ HEADERS = {
 
 
 def local_only(request: Request) -> None:
-    if request.url.hostname not in LOCAL_HOSTS:
-        raise HTTPException(421, "JobOps answers only on 127.0.0.1 and localhost")
+    """Refuse a host name the app was not set up for (JOBOPS_ALLOWED_HOSTS)."""
+    hosts = get_settings().jobops_allowed_hosts
+    if request.url.hostname not in hosts:
+        raise HTTPException(421, f"JobOps answers only on {', '.join(hosts)}")
 
 
 def own_page_only(request: Request) -> None:
