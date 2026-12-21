@@ -29,8 +29,8 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
 from jobops.db import make_engine
-from jobops.mcp_server import AGENT_HEADER, APP_URL
-from jobops.settings import get_settings
+from jobops.mcp_server import AGENT_HEADER
+from jobops.settings import LOCAL_URL, get_settings
 from jobops.tailor_requests import STOPPED, TIME_LIMIT, Task, finish, take
 from jobops.telemetry import configure_logging
 
@@ -65,8 +65,8 @@ def find_command(command: Sequence[str], agent: str) -> list[str]:
     return [program, *command[1:]]
 
 
-def mcp_config(agent: str) -> dict[str, object]:
-    server = {"type": "http", "url": f"{APP_URL}/mcp", "headers": {AGENT_HEADER: agent}}
+def mcp_config(agent: str, app_url: str) -> dict[str, object]:
+    server = {"type": "http", "url": f"{app_url}/mcp", "headers": {AGENT_HEADER: agent}}
     return {"mcpServers": {"jobops": server}}
 
 
@@ -75,11 +75,13 @@ def clean_environment(env: Mapping[str, str]) -> dict[str, str]:
     return {k: v for k, v in env.items() if not k.upper().endswith("_API_KEY")}
 
 
-def run_agent(command: Sequence[str], agent: str, task: Task) -> str | None:
+def run_agent(
+    command: Sequence[str], agent: str, task: Task, app_url: str = LOCAL_URL
+) -> str | None:
     """Let the agent do one task. Returns what went wrong, if it says so."""
     with tempfile.TemporaryDirectory(prefix="jobops-tailor-") as folder:
         config = Path(folder, "mcp.json")
-        config.write_text(json.dumps(mcp_config(agent)), encoding="utf-8")
+        config.write_text(json.dumps(mcp_config(agent, app_url)), encoding="utf-8")
         work = Path(folder, "work")
         work.mkdir()
         try:
@@ -127,7 +129,7 @@ def work_once(
 def main() -> None:
     configure_logging()
     settings = get_settings()
-    agent = settings.jobops_agent
+    agent, app_url = settings.jobops_agent, settings.jobops_app_url
     try:
         command = find_command(settings.jobops_tailor_command, agent)
     except NotReady as exc:
@@ -138,7 +140,9 @@ def main() -> None:
         while True:
             try:
                 busy = work_once(
-                    engine, lambda task: run_agent(command, agent, task), lambda: datetime.now(UTC)
+                    engine,
+                    lambda task: run_agent(command, agent, task, app_url),
+                    lambda: datetime.now(UTC),
                 )
             except OperationalError:
                 log.warning("the database does not answer; is the stack up? Trying again")

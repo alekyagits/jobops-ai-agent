@@ -27,8 +27,10 @@ def create_app() -> FastAPI:
     configure_logging()
     engine = make_engine()  # connects on first use
     settings = get_settings()
-    mcp = create_server(engine, settings.jobops_agent, settings.jobops_score_limit)
-    mcp_app = http_app(mcp)
+    mcp = create_server(
+        engine, settings.jobops_agent, settings.jobops_score_limit, settings.jobops_app_url
+    )
+    mcp_app = http_app(mcp, settings.jobops_allowed_hosts)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:

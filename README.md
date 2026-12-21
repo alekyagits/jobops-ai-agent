@@ -253,6 +253,7 @@ unless you wrote them in a bullet.
 
 Work runs through one interface ([ADR 0005](docs/adr/0005-one-interface-for-llm-work.md)).
 The app serves an MCP server at `http://127.0.0.1:8000/mcp`. It works only on this computer
+(on another one, set `JOBOPS_APP_URL` and `JOBOPS_ALLOWED_HOSTS`; `.env.example` explains them)
 and answers one agent at a time. Give each agent a name (lowercase letters, digits and
 dashes) and add the server to it as an HTTP server that sends the header
 `X-JobOps-Agent: <name>`. Then pick the one you are using:
