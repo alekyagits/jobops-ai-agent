@@ -255,13 +255,19 @@ Work runs through one interface ([ADR 0005](docs/adr/0005-one-interface-for-llm-
 The app serves an MCP server at `http://127.0.0.1:8000/mcp`. It works only on this computer
 (on another one, set `JOBOPS_APP_URL` and `JOBOPS_ALLOWED_HOSTS`; `.env.example` explains them)
 and answers one agent at a time. Give each agent a name (lowercase letters, digits and
-dashes) and add the server to it as an HTTP server that sends the header
-`X-JobOps-Agent: <name>`. Then pick the one you are using:
+dashes) and add the server to it as an HTTP server that sends two headers:
+`X-JobOps-Agent: <name>` and `Authorization: Bearer <token>`. Then pick the one you are using:
 
 ```sh
 make agent NAME=my-agent    # stored in .env as JOBOPS_AGENT; restarts the app
 make agent NAME=off         # no agent (the default)
 ```
+
+The token is `JOBOPS_MCP_TOKEN` in `.env`. `make agent` creates it the first time and does not
+print it; copy it from `.env` into your agent's settings. A call with no token or a wrong one
+is refused with a 403 and a message that says so. The tailor helper sends the token by
+itself. Without a token the check is off, which the app allows only while it answers on this
+computer alone.
 
 It has nine tools:
 

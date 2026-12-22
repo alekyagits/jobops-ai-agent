@@ -30,7 +30,9 @@ def create_app() -> FastAPI:
     mcp = create_server(
         engine, settings.jobops_agent, settings.jobops_score_limit, settings.jobops_app_url
     )
-    mcp_app = http_app(mcp, settings.jobops_allowed_hosts)
+    mcp_app = http_app(
+        mcp, settings.jobops_allowed_hosts, settings.jobops_mcp_token.get_secret_value()
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:

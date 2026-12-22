@@ -25,11 +25,15 @@ One agent at a time: each sends its name in the ``X-JobOps-Agent`` header, and o
 named by ``JOBOPS_AGENT`` may call tools. This is a switch, not a login: the header is not
 proof of who is asking.
 
+The proof is the token (JOB-89): with ``JOBOPS_MCP_TOKEN`` set, every request to ``/mcp``
+must send ``Authorization: Bearer <token>``, or it is refused before the MCP server sees it.
+
 Every failed tool call counts in ``jobops.mcp.tool_errors``, whatever the reason.
 """
 
 from __future__ import annotations
 
+import hmac
 import logging
 from collections.abc import Sequence
 from typing import Annotated, Any
@@ -44,6 +48,9 @@ from pydantic import Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from jobops import __version__
 from jobops.db.models import AgentScore, Posting
@@ -473,14 +480,48 @@ def only_hosts(hosts: Sequence[str]) -> TransportSecuritySettings:
     )
 
 
-def http_app(server: MCPServer, hosts: Sequence[str] = LOCAL_HOSTS) -> Starlette:
-    """The server over HTTP. Stateless, so a restart of the app does not break a session."""
-    return server.streamable_http_app(
+def http_app(server: MCPServer, hosts: Sequence[str] = LOCAL_HOSTS, token: str = "") -> Starlette:
+    """The server over HTTP. Stateless, so a restart of the app does not break a session.
+
+    With a ``token``, a request without it is refused (``NeedsToken``)."""
+    app = server.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
         transport_security=only_hosts(hosts),
     )
+    app.add_middleware(NeedsToken, token=token)
+    return app
+
+
+class NeedsToken:
+    """Refuse every HTTP request that does not send ``Authorization: Bearer <token>``.
+
+    An empty token turns the check off (allowed only on this computer, see the settings).
+    The token is compared in constant time and never logged or echoed."""
+
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self.app = app
+        self.token = token.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self.token:
+            await self.app(scope, receive, send)
+            return
+        sent = Headers(scope=scope).get("authorization", "")
+        scheme, _, value = sent.partition(" ")
+        if scheme.lower() == "bearer" and hmac.compare_digest(value.strip().encode(), self.token):
+            await self.app(scope, receive, send)
+            return
+        problem = "a wrong token" if sent else "no token"
+        log.warning("MCP request refused", extra={"reason": problem})
+        message = (
+            f"JobOps refused this call: it came with {problem}. Send the header "
+            "Authorization: Bearer <token>, with the JOBOPS_MCP_TOKEN from the JobOps .env"
+        )
+        error = {"code": -32001, "message": message}
+        response = JSONResponse({"jsonrpc": "2.0", "id": None, "error": error}, status_code=403)
+        await response(scope, receive, send)
 
 
 def only_agent(active: str) -> ServerMiddleware[Any]:

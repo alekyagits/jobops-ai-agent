@@ -332,7 +332,10 @@ def test_the_server_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_switching_changes_only_its_own_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str
 ) -> None:
-    others = "# JOBOPS_AGENT is below\nPOSTGRES_PASSWORD=p=w #1\n\nLOG_LEVEL=INFO\n"
+    others = (
+        "# JOBOPS_AGENT is below\nPOSTGRES_PASSWORD=p=w #1\n\nLOG_LEVEL=INFO\n"
+        f"JOBOPS_MCP_TOKEN={'k' * 43}\n"
+    )
     env = tmp_path / ".env"
     env.write_text(before + others, encoding="utf-8")
     command = [sys.executable, str(ROOT / "scripts" / "set_agent.py")]

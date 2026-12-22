@@ -14,6 +14,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 #: The app on this computer, where compose publishes it.
 LOCAL_URL = "http://127.0.0.1:8000"
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+#: An MCP token: long enough that it cannot be guessed (``secrets.token_urlsafe(32)``).
+TOKEN = re.compile(r"[A-Za-z0-9_-]{32,256}")
 HOST_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 
 #: The time zone of the schedule and of the dates on the pages.
@@ -76,6 +78,10 @@ class Settings(BaseSettings):
     #: Host names the app answers to. A request for any other is refused, so a web page
     #: cannot reach the app through DNS rebinding (JOB-88).
     jobops_allowed_hosts: list[str] = Field(default_factory=lambda: list(LOCAL_HOSTS), min_length=1)
+    #: Secret every MCP call must send as ``Authorization: Bearer <token>`` (JOB-89).
+    #: ``make agent`` creates one. Empty turns the check off, which is allowed only while
+    #: the app answers on this computer alone.
+    jobops_mcp_token: SecretStr = SecretStr("")
 
     @field_validator("jobops_allowed_hosts")
     @classmethod
@@ -84,6 +90,28 @@ class Settings(BaseSettings):
             if not HOST_NAME.fullmatch(host):
                 raise ValueError(f"{host!r} is not a host name: no scheme, port, path or '*'")
         return [host.lower() for host in hosts]
+
+    @field_validator("jobops_mcp_token")
+    @classmethod
+    def _long_random_token(cls, token: SecretStr) -> SecretStr:
+        value = token.get_secret_value()
+        if value and not TOKEN.fullmatch(value):
+            raise ValueError(
+                "JOBOPS_MCP_TOKEN must be at least 32 letters, digits, '-' or '_'; "
+                "make agent NAME=... creates one"
+            )
+        return token
+
+    @model_validator(mode="after")
+    def _token_off_only_here(self) -> Settings:
+        others = sorted(set(self.jobops_allowed_hosts) - set(LOCAL_HOSTS))
+        if others and not self.jobops_mcp_token.get_secret_value():
+            raise ValueError(
+                f"JOBOPS_MCP_TOKEN is empty while the app answers on {', '.join(others)}: "
+                "anyone who reaches it could use the MCP server. Run make agent NAME=... "
+                "to create a token"
+            )
+        return self
 
     @model_validator(mode="after")
     def _app_url_is_allowed(self) -> Settings:
