@@ -39,6 +39,9 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobops}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-jobops}
       JOBOPS_USER_AGENT: ${JOBOPS_USER_AGENT:-jobops/0.1 (+https://example.com/contact)}
+      # Retention (R10, JOB-90); empty raw days: the same as JOBOPS_RETENTION_DAYS
+      JOBOPS_RETENTION_DAYS: ${JOBOPS_RETENTION_DAYS:-14}
+      JOBOPS_RAW_RETENTION_DAYS: ${JOBOPS_RAW_RETENTION_DAYS:-}
       OTEL_SERVICE_NAME: jobops-worker
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf

@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     jobops_catch_up: bool = True
     #: Closed postings and raw responses older than this are deleted (R10).
     jobops_retention_days: int = Field(default=14, ge=1)
+    #: Raw responses only: kept this many days instead (JOB-90). They take most of the
+    #: database and are only needed to replay a recent run. Unset: JOBOPS_RETENTION_DAYS.
+    jobops_raw_retention_days: int | None = Field(default=None, ge=1)
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: Folder with one prompt file per role for role tailoring (JOB-73). Git-ignored.
@@ -90,6 +93,12 @@ class Settings(BaseSettings):
             if not HOST_NAME.fullmatch(host):
                 raise ValueError(f"{host!r} is not a host name: no scheme, port, path or '*'")
         return [host.lower() for host in hosts]
+
+    @field_validator("jobops_raw_retention_days", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        """compose passes an unset variable as an empty string."""
+        return None if value == "" else value
 
     @field_validator("jobops_mcp_token")
     @classmethod

@@ -189,4 +189,87 @@ def test_cli_dry_run(
         main(["--dry-run", "--days", "14"])
     finally:
         get_settings.cache_clear()
-    assert "would delete 0 closed postings and 0 raw responses" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "would delete 0 closed postings closed before" in out
+    assert "would delete 0 raw responses (0.0 MB) fetched before" in out
+
+
+def test_raw_responses_can_be_kept_fewer_days(clean: Engine) -> None:
+    add_posting(clean, "closed 10 days ago", closed_at=NOW - timedelta(days=10))
+    add_raw(clean, NOW - timedelta(days=10))
+    add_raw(clean, NOW - timedelta(days=8))
+    add_raw(clean, NOW - timedelta(days=6))
+
+    report = purge(clean, days=14, raw_days=7, now=NOW)
+
+    assert (report.postings, report.raw_fetches, report.raw_kept) == (0, 2, 1)
+    assert report.raw_cutoff == NOW - timedelta(days=7) and report.cutoff == OLD + timedelta(1)
+    assert titles(clean) == {"closed 10 days ago"}  # postings keep their own 14 days
+    assert raw_count(clean) == 1
+
+
+def test_the_dry_run_says_how_much_space_would_go(clean: Engine) -> None:
+    add_raw(clean, OLD)
+    add_raw(clean, OLD)
+    add_raw(clean, RECENT)
+
+    report = purge(clean, days=14, now=NOW, dry_run=True)
+
+    assert (report.raw_fetches, report.raw_kept) == (2, 1)
+    assert report.raw_bytes > report.raw_kept_bytes > 0
+    assert raw_count(clean) == 3
+
+
+def test_raw_days_come_from_settings(clean: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JOBOPS_RAW_RETENTION_DAYS", "3")
+    from jobops.settings import get_settings
+
+    get_settings.cache_clear()
+    try:
+        add_raw(clean, NOW - timedelta(days=4))
+        add_raw(clean, NOW - timedelta(days=2))
+        assert purge(clean, days=14, now=NOW).raw_fetches == 1
+    finally:
+        get_settings.cache_clear()
+
+
+def test_unset_raw_days_follow_the_retention_days(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jobops.settings import Settings
+
+    monkeypatch.setenv("JOBOPS_RAW_RETENTION_DAYS", "")  # how compose passes it unset
+    assert Settings(_env_file=None).jobops_raw_retention_days is None  # pyright: ignore[reportCallIssue]
+
+
+def test_zero_raw_days_is_refused(clean: Engine) -> None:
+    with pytest.raises(ValueError, match="at least 1 day"):
+        purge(clean, days=14, raw_days=0)
+
+
+def test_recent_raw_responses_can_still_be_replayed(clean: Engine) -> None:
+    add_raw(clean, OLD)
+    add_raw(clean, NOW - timedelta(days=2))
+    purge(clean, days=14, raw_days=7, now=NOW)
+    with Session(clean) as s:
+        left = s.scalars(select(RawFetch.fetched_at)).all()
+    assert left == [NOW - timedelta(days=2)]
+
+
+def test_the_command_prints_both_cutoffs_and_sizes(
+    clean: Engine, db_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime.now(UTC)
+    add_raw(clean, now - timedelta(days=10))
+    add_raw(clean, now - timedelta(days=2))
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    from jobops.settings import get_settings
+
+    get_settings.cache_clear()
+    try:
+        main(["--dry-run", "--raw-days", "7"])
+    finally:
+        get_settings.cache_clear()
+    out = capsys.readouterr().out
+    raw_cutoff = f"{now - timedelta(days=7):%Y-%m-%d}"
+    assert "would delete 1 raw responses (" in out and f"MB) fetched before {raw_cutoff}" in out
+    assert "; 1 (" in out and "MB) stay" in out
+    assert raw_count(clean) == 2

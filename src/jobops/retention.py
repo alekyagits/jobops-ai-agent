@@ -1,10 +1,15 @@
-"""14-day retention (R10, JOB-34).
+"""14-day retention (R10, JOB-34), shorter for raw responses (JOB-90).
 
 Deletes, once a day:
 
 * postings closed more than ``JOBOPS_RETENTION_DAYS`` (default 14) ago, with their
   ``posting_source`` rows;
-* ``raw_fetch`` rows fetched more than that long ago.
+* ``raw_fetch`` rows fetched more than ``JOBOPS_RAW_RETENTION_DAYS`` ago (default: the
+  same as ``JOBOPS_RETENTION_DAYS``). Raw responses are most of the database and are only
+  needed to replay a recent run, so a few days is usually enough.
+
+A dry run counts the rows and the space their bodies take, before anything is deleted.
+Postgres reuses the freed space for new rows; the table file itself does not shrink.
 
 Open postings and ``run`` rows are never deleted here.
 
@@ -14,7 +19,8 @@ postings it references. The tables are found in the database catalog at run time
 table added later is covered without touching this module. Those tables should also use
 ``ON DELETE RESTRICT``, so Postgres itself refuses such a delete.
 
-``python -m jobops.retention [--dry-run]`` runs it by hand; the worker runs it daily.
+``python -m jobops.retention [--dry-run] [--days N] [--raw-days N]`` runs it by hand; the
+worker runs it daily.
 """
 
 from __future__ import annotations
@@ -59,6 +65,10 @@ class RetentionReport:
     raw_fetches: int  # raw responses deleted
     kept_tracked: int  # closed and old, but kept because something tracks them
     dry_run: bool = False
+    raw_cutoff: datetime | None = None  # raw responses fetched before this go
+    raw_bytes: int = 0  # stored size of the raw responses deleted
+    raw_kept: int = 0  # raw responses that stay
+    raw_kept_bytes: int = 0
 
 
 def tracking_references(conn: Connection) -> list[tuple[str, str]]:
@@ -93,14 +103,21 @@ def purge(
     days: int | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
+    raw_days: int | None = None,
 ) -> RetentionReport:
-    """Delete what is past retention, in one transaction. ``dry_run`` only counts."""
-    days = days if days is not None else get_settings().jobops_retention_days
-    if days < 1:
+    """Delete what is past retention, in one transaction. ``dry_run`` only counts.
+
+    ``raw_days`` (default ``JOBOPS_RAW_RETENTION_DAYS``, else ``days``) is for raw responses."""
+    settings = get_settings()
+    days = days if days is not None else settings.jobops_retention_days
+    raw_days = raw_days if raw_days is not None else settings.jobops_raw_retention_days or days
+    if days < 1 or raw_days < 1:
         raise ValueError("retention must be at least 1 day")
-    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    now = now or datetime.now(UTC)
+    cutoff = now - timedelta(days=days)
+    raw_cutoff = now - timedelta(days=raw_days)
     old_closed = and_(Posting.status == "closed", Posting.closed_at < cutoff)
-    old_raw = RawFetch.fetched_at < cutoff
+    old_raw = RawFetch.fetched_at < raw_cutoff
 
     with tracer.start_as_current_span("retention") as span, engine.begin() as conn:
         tracked = _tracked(conn)
@@ -108,32 +125,57 @@ def purge(
         kept = 0
         if tracked is not None:
             kept = conn.scalar(select(func.count()).where(old_closed, tracked)) or 0
+        sizes = conn.execute(
+            select(
+                old_raw,
+                func.count(),
+                func.coalesce(func.sum(func.pg_column_size(RawFetch.body)), 0),
+            )
+            .select_from(RawFetch)
+            .group_by(old_raw)
+        ).all()
+        by_age = {bool(old): (int(n), int(size)) for old, n, size in sizes}
+        raw, raw_bytes = by_age.get(True, (0, 0))
+        raw_kept, raw_kept_bytes = by_age.get(False, (0, 0))
         if dry_run:
             postings = conn.scalar(select(func.count()).where(deletable)) or 0
-            raw = conn.scalar(select(func.count()).select_from(RawFetch).where(old_raw)) or 0
         else:
             postings = conn.execute(delete(Posting).where(deletable)).rowcount
             raw = conn.execute(delete(RawFetch).where(old_raw)).rowcount
         span.set_attribute("jobops.retention.postings", postings)
         span.set_attribute("jobops.retention.raw_fetches", raw)
+        span.set_attribute("jobops.retention.raw_bytes", raw_bytes)
         span.set_attribute("jobops.retention.kept_tracked", kept)
         span.set_attribute("jobops.retention.dry_run", dry_run)
-    report = RetentionReport(cutoff, postings, raw, kept, dry_run)
+    report = RetentionReport(
+        cutoff, postings, raw, kept, dry_run, raw_cutoff, raw_bytes, raw_kept, raw_kept_bytes
+    )
     log.info(
-        "retention%s: %d closed postings and %d raw responses older than %s; %d tracked kept",
+        "retention%s: %d closed postings older than %s; %d tracked kept; "
+        "%d raw responses (%s) older than %s, %d (%s) kept",
         " (dry run)" if dry_run else "",
         postings,
-        raw,
         cutoff.date().isoformat(),
         kept,
+        raw,
+        megabytes(raw_bytes),
+        raw_cutoff.date().isoformat(),
+        raw_kept,
+        megabytes(raw_kept_bytes),
     )
     return report
+
+
+def megabytes(size: int) -> str:
+    """``1_500_000`` -> ``"1.4 MB"`` (stored size, after Postgres compression)."""
+    return f"{size / 2**20:,.1f} MB"
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="python -m jobops.retention", description=__doc__)
     p.add_argument("--dry-run", action="store_true", help="count only, delete nothing")
     p.add_argument("--days", type=int, help="override JOBOPS_RETENTION_DAYS")
+    p.add_argument("--raw-days", type=int, help="override JOBOPS_RAW_RETENTION_DAYS")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     log.setLevel(logging.INFO)
@@ -142,13 +184,16 @@ def main(argv: list[str] | None = None) -> None:
 
     engine = make_engine()
     try:
-        r = purge(engine, days=a.days, dry_run=a.dry_run)
+        r = purge(engine, days=a.days, dry_run=a.dry_run, raw_days=a.raw_days)
     finally:
         engine.dispose()
     verb = "would delete" if r.dry_run else "deleted"
+    raw_cutoff = r.raw_cutoff or r.cutoff
     print(
-        f"{verb} {r.postings} closed postings and {r.raw_fetches} raw responses "
-        f"older than {r.cutoff:%Y-%m-%d %H:%M} UTC; kept {r.kept_tracked} tracked"
+        f"{verb} {r.postings} closed postings closed before {r.cutoff:%Y-%m-%d %H:%M} UTC; "
+        f"kept {r.kept_tracked} tracked\n"
+        f"{verb} {r.raw_fetches} raw responses ({megabytes(r.raw_bytes)}) fetched before "
+        f"{raw_cutoff:%Y-%m-%d %H:%M} UTC; {r.raw_kept} ({megabytes(r.raw_kept_bytes)}) stay"
     )
 
 
