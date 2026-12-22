@@ -18,6 +18,7 @@ from jobops.tailor_helper import mcp_config
 from jobops.web.guards import local_only
 
 SERVER = "jobs.example.org"
+TOKEN = "test-token-" + "x" * 32  # a server needs one (JOB-89)
 
 
 def settings(**values: Any) -> Settings:
@@ -30,7 +31,11 @@ def test_this_computer_is_the_default() -> None:
 
 
 def test_a_server_address_is_accepted() -> None:
-    s = settings(jobops_app_url=f"https://{SERVER}", jobops_allowed_hosts=[SERVER.upper()])
+    s = settings(
+        jobops_app_url=f"https://{SERVER}",
+        jobops_allowed_hosts=[SERVER.upper()],
+        jobops_mcp_token=TOKEN,
+    )
     assert s.jobops_allowed_hosts == [SERVER]
 
 
@@ -54,6 +59,7 @@ def test_a_wrong_address_stops_the_app_at_start(values: dict[str, Any]) -> None:
 def test_the_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JOBOPS_APP_URL", f"https://{SERVER}")
     monkeypatch.setenv("JOBOPS_ALLOWED_HOSTS", json.dumps([SERVER, "localhost"]))
+    monkeypatch.setenv("JOBOPS_MCP_TOKEN", TOKEN)
     s = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
     assert (s.jobops_app_url, s.jobops_allowed_hosts) == (
         f"https://{SERVER}",
@@ -65,6 +71,7 @@ def test_the_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch)
 def on_server(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("JOBOPS_APP_URL", f"https://{SERVER}")
     monkeypatch.setenv("JOBOPS_ALLOWED_HOSTS", json.dumps([SERVER]))
+    monkeypatch.setenv("JOBOPS_MCP_TOKEN", TOKEN)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

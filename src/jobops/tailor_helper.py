@@ -65,8 +65,9 @@ def find_command(command: Sequence[str], agent: str) -> list[str]:
     return [program, *command[1:]]
 
 
-def mcp_config(agent: str, app_url: str) -> dict[str, object]:
-    server = {"type": "http", "url": f"{app_url}/mcp", "headers": {AGENT_HEADER: agent}}
+def mcp_config(agent: str, app_url: str, token: str = "") -> dict[str, object]:
+    headers = {AGENT_HEADER: agent} | ({"Authorization": f"Bearer {token}"} if token else {})
+    server = {"type": "http", "url": f"{app_url}/mcp", "headers": headers}
     return {"mcpServers": {"jobops": server}}
 
 
@@ -76,12 +77,12 @@ def clean_environment(env: Mapping[str, str]) -> dict[str, str]:
 
 
 def run_agent(
-    command: Sequence[str], agent: str, task: Task, app_url: str = LOCAL_URL
+    command: Sequence[str], agent: str, task: Task, app_url: str = LOCAL_URL, token: str = ""
 ) -> str | None:
     """Let the agent do one task. Returns what went wrong, if it says so."""
     with tempfile.TemporaryDirectory(prefix="jobops-tailor-") as folder:
         config = Path(folder, "mcp.json")
-        config.write_text(json.dumps(mcp_config(agent, app_url)), encoding="utf-8")
+        config.write_text(json.dumps(mcp_config(agent, app_url, token)), encoding="utf-8")
         work = Path(folder, "work")
         work.mkdir()
         try:
@@ -130,6 +131,7 @@ def main() -> None:
     configure_logging()
     settings = get_settings()
     agent, app_url = settings.jobops_agent, settings.jobops_app_url
+    token = settings.jobops_mcp_token.get_secret_value()
     try:
         command = find_command(settings.jobops_tailor_command, agent)
     except NotReady as exc:
@@ -141,7 +143,7 @@ def main() -> None:
             try:
                 busy = work_once(
                     engine,
-                    lambda task: run_agent(command, agent, task, app_url),
+                    lambda task: run_agent(command, agent, task, app_url, token),
                     lambda: datetime.now(UTC),
                 )
             except OperationalError:
