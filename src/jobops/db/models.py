@@ -107,7 +107,8 @@ class Run(Base):
 class RawFetch(Base):
     """Raw response from one source call, stored before parsing so runs can be replayed.
 
-    Rows older than 14 days are deleted by the retention job.
+    Rows older than ``JOBOPS_RAW_RETENTION_DAYS`` (default: the 14-day retention) are
+    deleted by the retention job.
     """
 
     __tablename__ = "raw_fetch"

@@ -182,12 +182,15 @@ make skills-backfill           # DRY=1 only prints the summary
 
 Every day at **03:00 IST** the worker deletes postings closed more than 14 days ago
 (with their listings) and raw responses fetched more than 14 days ago
-(`JOBOPS_RETENTION_DAYS`). Open postings and run history are kept. A posting that any
+(`JOBOPS_RETENTION_DAYS`). Raw responses take most of the database and are only needed to
+replay a recent run, so they can go sooner: set `JOBOPS_RAW_RETENTION_DAYS` (for example 7).
+Try it with a dry run first; it says how many rows and megabytes would go and how many stay. Open postings and run history are kept. A posting that any
 other table points at (saved, applied to or tracked, from M4/M5 on) is never deleted;
 those tables are found in the database catalog, so new ones are covered automatically.
 
 ```sh
 uv run python -m jobops.retention --dry-run   # what would be deleted
+uv run python -m jobops.retention --dry-run --raw-days 7   # with raw responses kept 7 days
 uv run python -m jobops.retention             # delete now
 ```
 
