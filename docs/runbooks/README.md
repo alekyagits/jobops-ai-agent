@@ -10,5 +10,6 @@ Step-by-step fixes for known problems. Start from [`template.md`](template.md).
 | A job board changed its format | [source-contract](source-contract.md) |
 | A parser was fixed: read the stored answers again | [replay](replay.md) |
 | Old data is not cleaned up | [retention](retention.md) |
+| Back up the database, or restore it after a loss | [backup](backup.md) |
 | The scoring backlog is growing | [scoring-backlog](scoring-backlog.md) |
 | Find out what JobOps did: dashboard, alerts, traces, logs | [telemetry](telemetry.md) |

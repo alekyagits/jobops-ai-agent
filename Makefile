@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check skills-backfill agent resume tailor-helper
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -26,6 +26,9 @@ help:
 	@echo agent - let one agent use the MCP server: make agent NAME=my-agent, or NAME=off
 	@echo tailor-helper - make the resumes asked for with the Tailor resume button
 	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [DRY=1]
+	@echo backup - save the database to backups/, and to the bucket if one is set
+	@echo backups - list the backups here and in the bucket
+	@echo restore - fill an empty database: make restore FILE=name.dump [TO=new_database]
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - lockfile matches pyproject, ruff, format check and pyright
 	@echo skills-backfill - re-read what each stored job can be searched by, DRY=1 to only count
@@ -94,6 +97,15 @@ discover:
 
 discover-list:
 	uv run python -m jobops.discovery list $(if $(ALL),--all)
+
+backup:
+	uv run python -m jobops.backup create
+
+backups:
+	uv run python -m jobops.backup list
+
+restore:
+	uv run python -m jobops.backup restore "$(FILE)" $(if $(TO),--to $(TO))
 
 replay:
 	uv run python -m jobops.replay $(if $(RUN),--run $(RUN)) $(if $(SOURCE),--source $(SOURCE)) $(if $(DRY),--dry-run)
