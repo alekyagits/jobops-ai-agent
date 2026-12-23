@@ -22,6 +22,8 @@ profiles/*
 !profiles/example.yaml
 *.pdf
 *.dump
+*.dump.part
+/backups/
 *.sql.gz
 
 # OS / editors

@@ -61,6 +61,16 @@ class Settings(BaseSettings):
     #: Raw responses only: kept this many days instead (JOB-90). They take most of the
     #: database and are only needed to replay a recent run. Unset: JOBOPS_RETENTION_DAYS.
     jobops_raw_retention_days: int | None = Field(default=None, ge=1)
+    #: Private bucket for backups on S3-compatible storage (JOB-92). Set all four or none;
+    #: empty keeps backups on this computer only.
+    jobops_backup_endpoint: str = Field(default="", pattern=r"^(https?://[^/?#\s]+/?)?$")
+    jobops_backup_bucket: str = ""
+    jobops_backup_key_id: str = ""
+    jobops_backup_secret_key: SecretStr = SecretStr("")
+    #: "auto" for Cloudflare R2; the part after "s3." of the endpoint for Backblaze B2.
+    jobops_backup_region: str = "auto"
+    #: Backups of the last this many days that have one are kept, here and in the bucket.
+    jobops_backup_keep_days: int = Field(default=14, ge=1)
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: Folder with one prompt file per role for role tailoring (JOB-73). Git-ignored.
@@ -123,6 +133,19 @@ class Settings(BaseSettings):
                 "anyone who reaches it could use the MCP server. Run make agent NAME=... "
                 "to create a token"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _whole_backup_bucket(self) -> Settings:
+        values = {
+            "JOBOPS_BACKUP_ENDPOINT": self.jobops_backup_endpoint,
+            "JOBOPS_BACKUP_BUCKET": self.jobops_backup_bucket,
+            "JOBOPS_BACKUP_KEY_ID": self.jobops_backup_key_id,
+            "JOBOPS_BACKUP_SECRET_KEY": self.jobops_backup_secret_key.get_secret_value(),
+        }
+        missing = [name for name, value in values.items() if not value]
+        if missing and len(missing) < len(values):
+            raise ValueError(f"backups to a bucket also need {', '.join(missing)}")
         return self
 
     @model_validator(mode="after")

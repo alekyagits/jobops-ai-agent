@@ -198,6 +198,18 @@ uv run python -m jobops.retention             # delete now
 Database tests create and drop their own throwaway database, so they need the stack
 up (`make up`); without a reachable Postgres they are skipped.
 
+### Backup and restore
+
+```sh
+make backup                          # save the database to backups/ (git-ignored)
+make backups                         # list them
+make restore FILE=<name> TO=new_db   # fill a new or empty database, never an existing one
+```
+
+With `JOBOPS_BACKUP_*` set in `.env`, each backup is also uploaded to a private bucket
+(Cloudflare R2 or Backblaze B2). The last 14 days are kept in both places. `.env`, `profiles/`
+and `prompts/` are not in a backup. See [docs/runbooks/backup.md](docs/runbooks/backup.md).
+
 ## Profiles
 
 A profile holds one job seeker's target roles, experience band, locations, scoring weights

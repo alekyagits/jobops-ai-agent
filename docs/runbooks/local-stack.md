@@ -60,7 +60,7 @@ of every container; `SMOKE_KEEP=1` leaves the containers for a closer look.
 `make migrations-check` upgrades to head, checks that the models match the migrations,
 downgrades to base and upgrades again. CI runs the same steps in the `migrations` job.
 It works on the database in `.env`, so on the local stack it empties and rebuilds every
-table: dump anything you want to keep first.
+table: run `make backup` first (see [backup](backup.md)).
 
 ## Before pushing
 
