@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,21 +13,29 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
 from jobops.db import upgrade
-from jobops.settings import get_settings
+from jobops.settings import Settings, get_settings
 
 PROMPTS = Path(__file__).parent / "fixtures" / "role_tailoring" / "prompts"
+
+
+def forget_the_env_file() -> None:
+    """Tests see the default settings, not the ones in a developer's .env, which change what
+    the code does (a token, retention days). Only the database login is taken from it."""
+    mine = Settings()
+    for name in Settings.model_fields:
+        if name.startswith("postgres_"):
+            os.environ.setdefault(name.upper(), str(getattr(mine, name)))
+    Settings.model_config["env_file"] = None
+    get_settings.cache_clear()
+
+
+forget_the_env_file()
 
 
 @pytest.fixture(autouse=True)
 def made_up_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
     """Short made-up role prompts: the real ones are only on their owner's computer."""
     monkeypatch.setattr("jobops.role_tailoring.prompts.prompts_dir", lambda: PROMPTS)
-
-
-@pytest.fixture(autouse=True)
-def no_real_mcp_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests never read the MCP token in a developer's .env; the token tests set their own."""
-    monkeypatch.setenv("JOBOPS_MCP_TOKEN", "")
 
 
 @pytest.fixture(scope="module")

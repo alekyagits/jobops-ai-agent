@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.scoring.ranking import ProfileChoice, list_profiles
-from jobops.settings import IST
+from jobops.settings import get_settings
 from jobops.tracker import MOVES, Stage, furthest, move, tracked_jobs
 from jobops.web.guards import HEADERS, local_only, own_page_only
 
@@ -31,8 +31,8 @@ SECTIONS: tuple[Stage, ...] = (
 
 
 def day(when: datetime) -> str:
-    """``16 Dec 2026``, as the calendar shows it in India."""
-    local = when.astimezone(IST)
+    """``16 Dec 2026``, as the calendar shows it in ``JOBOPS_TIMEZONE``."""
+    local = when.astimezone(get_settings().jobops_timezone)
     return f"{local.day} {local:%b %Y}"
 
 
