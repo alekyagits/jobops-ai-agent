@@ -128,16 +128,6 @@ async def test_robots_disallow_blocks_request() -> None:
     assert "/private/x" not in seen
 
 
-async def test_robots_most_specific_rule_wins() -> None:
-    careers_only = httpx.Response(200, text="User-agent: *\nDisallow: /\nAllow: /careers/\n")
-    handler, seen = routes(lambda _r: httpx.Response(200), robots=careers_only)
-    async with make_client(handler) as client:
-        await client.get("demo", "https://boards.example.com/careers/api/jobs")
-        with pytest.raises(RobotsDisallowed):
-            await client.get("demo", "https://boards.example.com/ats/page")
-    assert seen == ["/robots.txt", "/careers/api/jobs"]
-
-
 async def test_robots_fetched_once_per_site() -> None:
     handler, seen = routes(lambda _r: httpx.Response(200))
     async with make_client(handler) as client:

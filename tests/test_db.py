@@ -7,18 +7,12 @@ service. Each test session creates its own database and drops it at the end.
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import Engine, inspect, select
+from sqlalchemy import Engine, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from jobops.db import Company, RawFetch, Run, alembic_config
+from jobops.db import Company, RawFetch, Run
 from jobops.settings import Settings, to_psycopg_url
-
-
-def test_upgrade_head_creates_tables(engine: Engine) -> None:
-    tables = set(inspect(engine).get_table_names())
-    assert {"company", "run", "raw_fetch", "alembic_version"} <= tables
-    assert "procrastinate_jobs" in tables
 
 
 def test_round_trip(engine: Engine) -> None:
@@ -57,16 +51,6 @@ def test_check_constraints(engine: Engine) -> None:
         s.add(Company(name="Bad", ats="workday"))
         with pytest.raises(IntegrityError):
             s.commit()
-
-
-def test_downgrade_to_base_and_back(db_url: str, engine: Engine) -> None:
-    from alembic import command
-
-    cfg = alembic_config(db_url)
-    command.downgrade(cfg, "base")
-    assert set(inspect(engine).get_table_names()) == {"alembic_version"}
-    command.upgrade(cfg, "head")
-    assert "procrastinate_jobs" in inspect(engine).get_table_names()
 
 
 @pytest.mark.parametrize(

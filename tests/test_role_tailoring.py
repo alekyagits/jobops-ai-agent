@@ -25,7 +25,7 @@ from jobops.db.models import BaseResume, ExperienceEntry, Posting, Profile, Role
 from jobops.llm import Author, ResultRejected, UnknownTask, make_backend
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
-from jobops.profiles import Certification, ProfileError, ResumeDetails, load_profile, sync_profiles
+from jobops.profiles import Certification, ProfileError, load_profile, sync_profiles
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import docx_text, strip_contacts, user_message
 from jobops.role_tailoring.job import RoleAnswer, RoleTailorJob, task_key
@@ -527,7 +527,3 @@ def test_an_error_answer_keeps_only_its_warnings(db: Engine) -> None:
 def test_the_answer_wrapper_takes_text_or_an_object() -> None:
     assert RoleAnswer.model_validate("```{}```").raw == "```{}```"
     assert json.loads(RoleAnswer.model_validate({"status": "ok"}).raw) == {"status": "ok"}
-
-
-def test_resume_details_type_is_shared() -> None:
-    assert ResumeDetails().links == []

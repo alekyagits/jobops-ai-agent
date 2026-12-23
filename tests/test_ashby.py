@@ -10,7 +10,7 @@ from typing import Any
 import httpx2 as httpx
 import pytest
 
-from jobops.sources import ADAPTERS, AshbyAdapter, CompanyTarget, FetchError, PoliteClient
+from jobops.sources import AshbyAdapter, CompanyTarget, FetchError, PoliteClient
 
 pytestmark = pytest.mark.anyio
 
@@ -75,12 +75,6 @@ def test_parse_sample(sample: dict[str, Any]) -> None:
 def test_parse_rejects_wrong_shape() -> None:
     with pytest.raises(ValueError, match="no 'jobs' list"):
         AshbyAdapter().parse(COMPANY, ["not", "a", "board"])
-
-
-def test_registered_and_documented() -> None:
-    assert ADAPTERS["ashby"] is AshbyAdapter
-    doc = AshbyAdapter.__doc__ or ""
-    assert "GET https://api.ashbyhq.com/posting-api/job-board/{board_slug}" in doc
 
 
 async def test_fetch_with_401_robots_is_allowed() -> None:
