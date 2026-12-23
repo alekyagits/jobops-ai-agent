@@ -1,0 +1,91 @@
+# Publishes the image a server runs, after every merge into develop (JOB-93, ADR 0010).
+#
+# Built and tested on a real amd64 and a real arm64 machine, then published under one name,
+# so each server pulls the build for its own processor. Nothing is published unless both pass.
+#
+#   ghcr.io/<owner>/<repo>:develop       the latest merge
+#   ghcr.io/<owner>/<repo>:sha-<commit>  one exact version, to pin or to go back to
+name: Publish image
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - .dockerignore
+      - .github/workflows/image.yml
+      - Dockerfile
+      - README.md
+      - compose*.yaml
+      - grafana/**
+      - pyproject.toml
+      - scripts/ci/**
+      - src/**
+      - uv.lock
+  workflow_dispatch:
+
+# One at a time and never cancelled half way, so an older build cannot replace a newer one.
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  POSTGRES_IMAGE: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/develop'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: sha-${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The source label links the package to this repository.
+      - run: >-
+          docker build --pull --tag "$IMAGE:$TAG"
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - run: python3 scripts/ci/check_image_files.py "$IMAGE:$TAG"
+      - run: IMAGE="$IMAGE:$TAG" sh scripts/ci/smoke.sh
+      - run: IMAGE="$IMAGE:$TAG" sh scripts/ci/smoke_prod.sh
+      - run: docker save --output jobops-image.tar "$IMAGE:$TAG"
+      - run: >-
+          docker run --rm --volume "$PWD:/work" --workdir /work "$TRIVY_IMAGE" image
+          --input jobops-image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          docker logout ghcr.io
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    env:
+      TAG: sha-${{ github.sha }}
+      TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "$IMAGE:$TAG" --tag "$IMAGE:develop" \
+            "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          docker buildx imagetools inspect "$IMAGE:develop"
+          docker logout ghcr.io

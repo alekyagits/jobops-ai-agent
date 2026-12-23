@@ -1,0 +1,18 @@
+# Only for scripts/ci/smoke_prod.sh: the production stack without open ports or internet.
+services:
+  app:
+    ports: !reset []
+  worker:
+    environment:
+      JOBOPS_CATCH_UP: "false"
+    healthcheck:
+      interval: 5s
+      start_period: 5s
+  db:
+    ports: !reset []
+  lgtm:
+    ports: !reset []
+
+networks:
+  default:
+    internal: true

@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -10,6 +10,7 @@ help:
 	@echo ps    - show service status
 	@echo build - rebuild the app image
 	@echo smoke - build the image, then run it like make up: migrate, app healthy, worker up
+	@echo smoke-prod - build the image, then start the production stack as a server would
 	@echo migrate - apply database migrations from the host (port from .env)
 	@echo migrations-check - upgrade, check models match, downgrade to base, upgrade again
 	@echo watchlist - sync src/jobops/data/watchlist.yaml into the company table
@@ -58,6 +59,10 @@ tailor-helper:
 # Needs sh (Git Bash on Windows). Uses its own network and containers, not the stack.
 smoke:
 	$(COMPOSE) build app && sh scripts/ci/smoke.sh
+
+# The same, with compose.prod.yaml. Also checks that no private file is in the image.
+smoke-prod:
+	$(COMPOSE) build app && uv run python scripts/ci/check_image_files.py jobops:dev && sh scripts/ci/smoke_prod.sh
 
 migrate:
 	uv run python -m jobops.db upgrade head
