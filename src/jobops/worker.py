@@ -1,5 +1,8 @@
-"""Scheduler and worker: ingestion at 08:00, 13:00 and 19:00 IST, plus catch-up (R1),
-and the daily retention cleanup at 03:00 IST (R10).
+"""Scheduler and worker: ingestion at 08:00, 13:00 and 19:00, plus catch-up (R1),
+and the daily retention cleanup at 03:00 (R10).
+
+These are times in ``JOBOPS_TIMEZONE`` (default: India), not on the server's own clock, which
+is often UTC (JOB-91).
 
 Procrastinate (a Postgres-backed task queue) defers ``ingest.scheduled`` at each slot,
 and this worker runs it. One task is one run over every source: sources already run
@@ -17,7 +20,7 @@ worker marks such runs failed (JOB-65). A failed run is caught up, but a slot ge
 ``MAX_RUNS_PER_SLOT`` runs, so one that keeps killing the worker does not hit the job
 boards over and over.
 
-The cleanup runs at 03:00 IST, when a computer is often off. So a starting worker also queues
+The cleanup runs at 03:00, when a computer is often off. So a starting worker also queues
 one cleanup when none has finished in the last ``CLEANUP_EVERY`` (JOB-68).
 
 Sleep (JOB-77): Procrastinate waits for the next slot with a timer that stops while the
@@ -32,7 +35,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Sequence
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import cache
 
 from procrastinate import App, PsycopgConnector
@@ -44,10 +47,12 @@ from sqlalchemy.orm import Session
 from jobops.db import make_engine
 from jobops.db.models import Run
 from jobops.ingest import fail_interrupted_runs, run_pipeline, start_counters
-from jobops.settings import IST, get_settings
+from jobops.settings import get_settings
 
 log = logging.getLogger(__name__)
 
+#: Slots, crons and log lines are in this time zone. Read once: a change needs a restart.
+ZONE = get_settings().jobops_timezone
 SLOTS = (time(8, 0), time(13, 0), time(19, 0))
 CRON = "0 8,13,19 * * *"
 #: Shared by both ingest tasks: Procrastinate refuses to queue a second one while one
@@ -81,11 +86,11 @@ def engine() -> Engine:
     return make_engine()
 
 
-@app.periodic(cron=CRON, periodic_id="ingest", tzinfo=IST)
+@app.periodic(cron=CRON, periodic_id="ingest", tzinfo=ZONE)
 @app.task(name="ingest.scheduled", queueing_lock=QUEUEING_LOCK)
 async def scheduled_ingest(timestamp: int) -> int:
     """Periodic run. ``timestamp`` is the slot Procrastinate deferred it for."""
-    log.info("scheduled run for slot %s", datetime.fromtimestamp(timestamp, IST).isoformat())
+    log.info("scheduled run for slot %s", datetime.fromtimestamp(timestamp, ZONE).isoformat())
     run_id, _report = await run_pipeline(engine(), trigger="scheduled")
     return run_id
 
@@ -96,7 +101,7 @@ async def catch_up_ingest() -> int:
     return run_id
 
 
-@app.periodic(cron=RETENTION_CRON, periodic_id="retention", tzinfo=IST)
+@app.periodic(cron=RETENTION_CRON, periodic_id="retention", tzinfo=ZONE)
 @app.task(name="retention.purge", queueing_lock="retention")
 async def scheduled_retention(timestamp: int) -> int:
     """Delete closed postings and raw responses past retention. Returns rows deleted."""
@@ -113,11 +118,11 @@ async def catch_up_retention() -> int:
 
 
 def last_slot(now: datetime) -> datetime:
-    """The most recent 08:00/13:00/19:00 IST slot at or before ``now``."""
-    local = now.astimezone(IST)
+    """The most recent 08:00/13:00/19:00 slot in ``ZONE`` at or before ``now``."""
+    local = now.astimezone(ZONE)
     for day in (local.date(), local.date() - timedelta(days=1)):
         for slot in reversed(SLOTS):
-            candidate = datetime.combine(day, slot, IST)
+            candidate = datetime.combine(day, slot, ZONE)
             if candidate <= local:
                 return candidate
     raise AssertionError("unreachable: yesterday's 19:00 is always in the past")
@@ -171,7 +176,7 @@ async def maybe_catch_up(now: datetime | None = None) -> bool:
     if not get_settings().jobops_catch_up:
         log.info("catch-up is off (JOBOPS_CATCH_UP=false)")
         return False
-    now = now or datetime.now(IST)
+    now = now or datetime.now(UTC)
     if not await asyncio.to_thread(needs_catch_up, engine(), now):
         return False
     from procrastinate.exceptions import AlreadyEnqueued
@@ -180,7 +185,7 @@ async def maybe_catch_up(now: datetime | None = None) -> bool:
         await catch_up_ingest.defer_async()
     except AlreadyEnqueued:
         return False
-    log.info("missed the %s IST run: queued one catch-up run", last_slot(now).strftime("%H:%M"))
+    log.info("missed the %s run: queued one catch-up run", last_slot(now).strftime("%H:%M %Z"))
     return True
 
 
@@ -206,7 +211,7 @@ def needs_cleanup(db: Engine, now: datetime) -> bool:
 
 async def maybe_clean_up(now: datetime | None = None) -> bool:
     """Queue one cleanup if the daily one was missed. Returns True if queued."""
-    now = now or datetime.now(IST)
+    now = now or datetime.now(UTC)
     if not await asyncio.to_thread(needs_cleanup, engine(), now):
         return False
     from procrastinate.exceptions import AlreadyEnqueued
@@ -235,7 +240,7 @@ def recently_active(db: Engine, tasks: Sequence[str], since: datetime) -> bool:
 
 async def check_missed(now: datetime | None = None) -> None:
     """Queue the run and the cleanup that a running worker missed, if any."""
-    now = now or datetime.now(IST)
+    now = now or datetime.now(UTC)
     if get_settings().jobops_catch_up and not await asyncio.to_thread(
         recently_active, engine(), TASK_NAMES, now - INGEST_QUIET
     ):

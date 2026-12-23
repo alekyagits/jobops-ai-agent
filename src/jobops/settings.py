@@ -19,7 +19,7 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{32,256}")
 HOST_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 
 #: The time zone of the schedule and of the dates on the pages.
-IST = ZoneInfo("Asia/Kolkata")
+INDIA = ZoneInfo("Asia/Kolkata")
 
 
 class Settings(BaseSettings):
@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     #: Queue one catch-up run on worker start when a slot was missed (R1.2). Off only
     #: where the worker must not fetch, such as the CI image smoke test.
     jobops_catch_up: bool = True
+    #: The clock the schedule and the dates on the pages follow, whatever the server's own
+    #: time zone is (JOB-91). An IANA name, such as Asia/Kolkata.
+    jobops_timezone: ZoneInfo = INDIA
     #: Closed postings and raw responses older than this are deleted (R10).
     jobops_retention_days: int = Field(default=14, ge=1)
     #: Raw responses only: kept this many days instead (JOB-90). They take most of the

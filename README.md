@@ -117,7 +117,8 @@ off in the watchlist close at once. Each run's counts include `closed`.
 ### Scheduler
 
 The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
-periodic task). When it starts after a missed slot (the laptop was off), it queues exactly
+periodic task). These are India times on any server, even one whose clock is in UTC; set
+`JOBOPS_TIMEZONE` (for example `Europe/London`) for another time zone. When it starts after a missed slot (the laptop was off), it queues exactly
 one catch-up run. A running worker also checks the clock every minute, so a slot missed
 while the laptop slept is caught up soon after it wakes. If the worker was killed during a
 run, it marks that run failed at its next start and catches up, with at most 3 runs per

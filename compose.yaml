@@ -16,6 +16,7 @@ services:
       JOBOPS_AGENT: ${JOBOPS_AGENT:-off}
       JOBOPS_SCORE_LIMIT: ${JOBOPS_SCORE_LIMIT:-30}
       JOBOPS_MAX_POSTING_AGE_DAYS: ${JOBOPS_MAX_POSTING_AGE_DAYS:-60}
+      JOBOPS_TIMEZONE: ${JOBOPS_TIMEZONE:-Asia/Kolkata}
       JOBOPS_APP_URL: ${JOBOPS_APP_URL:-http://127.0.0.1:8000}
       JOBOPS_ALLOWED_HOSTS: ${JOBOPS_ALLOWED_HOSTS:-["127.0.0.1", "localhost"]}
       JOBOPS_MCP_TOKEN: ${JOBOPS_MCP_TOKEN:-}
@@ -29,7 +30,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Scheduler + worker: ingestion at 08:00, 13:00 and 19:00 IST, catch-up on start.
+  # Scheduler + worker: ingestion at 08:00, 13:00 and 19:00 (JOBOPS_TIMEZONE), catch-up on start.
   worker:
     image: jobops:dev
     command: ["python", "-m", "jobops.worker"]
@@ -39,6 +40,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobops}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-jobops}
       JOBOPS_USER_AGENT: ${JOBOPS_USER_AGENT:-jobops/0.1 (+https://example.com/contact)}
+      JOBOPS_TIMEZONE: ${JOBOPS_TIMEZONE:-Asia/Kolkata}
       # Retention (R10, JOB-90); empty raw days: the same as JOBOPS_RETENTION_DAYS
       JOBOPS_RETENTION_DAYS: ${JOBOPS_RETENTION_DAYS:-14}
       JOBOPS_RAW_RETENTION_DAYS: ${JOBOPS_RAW_RETENTION_DAYS:-}

@@ -18,7 +18,7 @@ from sqlalchemy import Engine
 
 from jobops.manual import LIMITS, JobForm, LinkError, add_job, read_link
 from jobops.scoring.ranking import list_profiles
-from jobops.settings import IST
+from jobops.settings import get_settings
 from jobops.web.guards import HEADERS, local_only, own_page_only
 
 #: Room for the longest description, with every character sent as %XX%XX%XX.
@@ -66,7 +66,7 @@ def add_router(
                 "errors": errors or {},
                 "notice": notice,
                 "limits": LIMITS,
-                "today": clock().astimezone(IST).date().isoformat(),
+                "today": clock().astimezone(get_settings().jobops_timezone).date().isoformat(),
             },
             status_code=status,
             headers=HEADERS,
@@ -93,7 +93,7 @@ def add_router(
     @router.post("/add", dependencies=[Depends(own_page_only)])
     def add(request: Request, values: FormValues) -> Response:  # pyright: ignore[reportUnusedFunction]
         form, now = JobForm.from_values(values), clock()
-        errors = form.problems(now.astimezone(IST).date())
+        errors = form.problems(now.astimezone(get_settings().jobops_timezone).date())
         if errors:
             return page(request, form, errors, status=422)
         posting_id = add_job(engine, form, now)
