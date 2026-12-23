@@ -55,6 +55,16 @@ The smoke network has no route to the internet, catch-up is off
 starts, so no job board is contacted. On failure it names the step and prints the logs
 of every container; `SMOKE_KEEP=1` leaves the containers for a closer look.
 
+`make smoke-prod` starts the whole production stack (`compose.prod.yaml`) under its own project
+name, with no open ports and no internet, and waits until every service is healthy. It first
+checks that no private file is in any layer of the image. Run it when a compose file changes.
+
+| Message | Meaning |
+| --- | --- |
+| `...: not in git` | A file under `src/jobops` is packaged but not committed. Commit it, or move it out of `src/` |
+| `...: looks private` | A dump, resume, profile, prompt or `.env` was copied into the image. Fix `.dockerignore` or the `Dockerfile` before pushing |
+| worker `unhealthy: last heartbeat ...` | The worker hangs or lost the database: `docker compose logs worker` |
+
 ## Before changing a migration
 
 `make migrations-check` upgrades to head, checks that the models match the migrations,

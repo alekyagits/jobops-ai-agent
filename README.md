@@ -38,6 +38,21 @@ make down                # stop (data volumes are kept)
 
 Secrets live only in `.env`, which is git-ignored.
 
+### On a server
+
+Every merge into `develop` publishes an image for amd64 and arm64 to GitHub Container Registry.
+`compose.prod.yaml` runs it on top of `compose.yaml`: nothing is built on the server, services
+always restart, logs have a size limit, and ports stay on 127.0.0.1. In the server's `.env`:
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.prod.yaml
+```
+
+After that, `docker compose pull` and `docker compose up -d --wait` start it. `make smoke-prod`
+tests that stack locally, next to a running one. The image never holds `.env`, `profiles/`,
+`prompts/` or `resumes/`; CI checks every layer. See
+[ADR 0010](docs/adr/0010-one-image-for-both-processors.md).
+
 ### Database migrations
 
 `make up` applies migrations automatically: a one-shot `migrate` service runs

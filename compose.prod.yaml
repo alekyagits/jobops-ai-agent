@@ -1,0 +1,43 @@
+# Production: what a server changes on top of compose.yaml (JOB-93).
+#
+# On the server, put this in .env, and every `docker compose` and `make` command uses both:
+#
+#   COMPOSE_FILE=compose.yaml:compose.prod.yaml
+#
+# The image comes from the registry and is never built here. The server needs only the two
+# compose files, grafana/, .env and prompts/. Ports stay on 127.0.0.1, as in compose.yaml.
+
+x-server: &server
+  restart: always
+  # Without a limit, logs grow until the disk is full
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+services:
+  app:
+    <<: *server
+    build: !reset null
+    image: &image ${JOBOPS_IMAGE:-ghcr.io/alekyagits/jobops-ai-agent:develop}
+
+  worker:
+    <<: *server
+    image: *image
+    # The worker serves no HTTP: it is healthy while it reports to the database
+    healthcheck: !override
+      test: ["CMD", "python", "-m", "jobops.worker_health"]
+      interval: 60s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+
+  migrate:
+    image: *image
+
+  db:
+    <<: *server
+
+  lgtm:
+    <<: *server

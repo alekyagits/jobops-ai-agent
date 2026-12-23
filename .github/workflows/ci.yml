@@ -55,7 +55,7 @@ jobs:
           {
             echo "data=$(has "$ci|^profiles/|^src/jobops/data/|^src/jobops/profiles\.py$|^src/jobops/watchlist\.py$")"
             echo "migrations=$(has "$ci|^pyproject\.toml$|^uv\.lock$|^src/jobops/db/")"
-            echo "image=$(has "$ci|^\.dockerignore$|^Dockerfile$|^compose\.yaml$|^pyproject\.toml$|^uv\.lock$|^scripts/ci/")"
+            echo "image=$(has "$ci|^\.dockerignore$|^Dockerfile$|^compose\..*yaml$|^grafana/|^pyproject\.toml$|^uv\.lock$|^scripts/ci/")"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -188,17 +188,25 @@ jobs:
           gitleaks git --redact --verbose --no-banner /repo'
 
   # Build the production image, run it the way `make up` does, and fail on HIGH or
-  # CRITICAL vulnerabilities that already have a fix. The runner has Docker itself.
+  # CRITICAL vulnerabilities that already have a fix. The runner has Docker itself. Both
+  # kinds of machine, because the image published after a merge must run on either.
   image:
     needs: changes
     if: needs.changes.outputs.image == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     env:
       IMAGE: jobops:${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build --pull --tag "$IMAGE" .
+      # The image is public: no profiles, prompts, resumes or .env in any layer.
+      - run: python3 scripts/ci/check_image_files.py "$IMAGE"
       - run: sh scripts/ci/smoke.sh
+      - run: sh scripts/ci/smoke_prod.sh
       - run: docker save --output jobops-image.tar "$IMAGE"
       - run: >-
           docker run --rm --volume "$PWD:/work" --workdir /work "$TRIVY_IMAGE" image
