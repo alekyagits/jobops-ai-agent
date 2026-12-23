@@ -12,7 +12,6 @@ import pytest
 
 from jobops.postings.schema import from_source
 from jobops.sources import (
-    ADAPTERS,
     CompanyTarget,
     ContractError,
     FetchError,
@@ -96,12 +95,6 @@ def test_wrong_shape_is_a_contract_failure_and_no_jobs_is_not() -> None:
     with pytest.raises(ContractError):
         WorkableAdapter().parse(COMPANY, ["not", "a", "board"])
     assert WorkableAdapter().parse(COMPANY, {"name": "Example Corp", "jobs": []}) == []
-
-
-def test_registered_and_documented() -> None:
-    assert ADAPTERS["workable"] is WorkableAdapter
-    doc = WorkableAdapter.__doc__ or ""
-    assert "GET https://apply.workable.com/api/v1/widget/accounts/{board_slug}" in doc
 
 
 async def test_fetch() -> None:

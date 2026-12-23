@@ -44,7 +44,8 @@ def sample_postings(source: str) -> list[SourcePosting]:
 
 
 def test_every_registered_adapter_has_a_sample() -> None:
-    assert set(SAMPLES) == set(ADAPTERS), "add a sample for each new adapter here"
+    classes = {source: adapter for source, (adapter, _) in SAMPLES.items()}
+    assert classes == dict(ADAPTERS), "add a sample for each new adapter here"
 
 
 @pytest.mark.parametrize("source", sorted(SAMPLES))

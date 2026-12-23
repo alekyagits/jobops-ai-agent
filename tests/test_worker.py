@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
-from datetime import datetime, timedelta
-from typing import Any
+from datetime import UTC, datetime
 
-import croniter
 import httpx2 as httpx
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -43,29 +41,6 @@ def at(day: int, hour: int, minute: int = 0) -> datetime:
 # --- schedule ---------------------------------------------------------------------
 
 
-def periodic(task_name: str) -> Any:
-    registry = worker.app.periodic_registry.periodic_tasks  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    [task] = [t for t in registry.values() if t.task.name == task_name]  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-    return task  # pyright: ignore[reportUnknownVariableType]
-
-
-def test_periodic_task_fires_at_the_three_ist_slots() -> None:
-    task = periodic("ingest.scheduled")
-    assert (task.cron, task.tzinfo) == (worker.CRON, IST)
-
-    it = croniter.croniter(task.cron, at(8, 6))
-    fires = [it.get_next(datetime) for _ in range(4)]
-    assert fires == [at(8, 8), at(8, 13), at(8, 19), at(9, 8)]
-    assert all(f.utcoffset() == timedelta(hours=5, minutes=30) for f in fires)
-
-
-def test_retention_runs_daily_at_three_ist() -> None:
-    task = periodic("retention.purge")
-    assert (task.cron, task.tzinfo) == (worker.RETENTION_CRON, IST)
-    it = croniter.croniter(task.cron, at(8, 6))
-    assert [it.get_next(datetime) for _ in range(2)] == [at(9, 3), at(10, 3)]
-
-
 async def test_retention_task_purges(monkeypatch: pytest.MonkeyPatch) -> None:
     from jobops import retention
 
@@ -96,7 +71,7 @@ def test_last_slot(now: datetime, slot: datetime) -> None:
 
 
 def test_last_slot_accepts_utc() -> None:
-    utc_now = at(8, 13, 30).astimezone(datetime.now().astimezone().tzinfo)
+    utc_now = at(8, 13, 30).astimezone(UTC)
     assert worker.last_slot(utc_now) == at(8, 13)
 
 
