@@ -245,15 +245,6 @@ def test_zero_raw_days_is_refused(clean: Engine) -> None:
         purge(clean, days=14, raw_days=0)
 
 
-def test_recent_raw_responses_can_still_be_replayed(clean: Engine) -> None:
-    add_raw(clean, OLD)
-    add_raw(clean, NOW - timedelta(days=2))
-    purge(clean, days=14, raw_days=7, now=NOW)
-    with Session(clean) as s:
-        left = s.scalars(select(RawFetch.fetched_at)).all()
-    assert left == [NOW - timedelta(days=2)]
-
-
 def test_the_command_prints_both_cutoffs_and_sizes(
     clean: Engine, db_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

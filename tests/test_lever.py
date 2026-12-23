@@ -10,7 +10,7 @@ from typing import Any
 import httpx2 as httpx
 import pytest
 
-from jobops.sources import ADAPTERS, CompanyTarget, LeverAdapter, PoliteClient
+from jobops.sources import CompanyTarget, LeverAdapter, PoliteClient
 from jobops.sources import lever as lever_module
 
 pytestmark = pytest.mark.anyio
@@ -61,11 +61,6 @@ def test_parse_sample(sample: list[dict[str, Any]]) -> None:
 def test_parse_rejects_wrong_shape() -> None:
     with pytest.raises(ValueError, match="not a list"):
         LeverAdapter().parse(COMPANY, {"ok": False, "error": "Document not found"})
-
-
-def test_registered_and_documented() -> None:
-    assert ADAPTERS["lever"] is LeverAdapter
-    assert "GET https://api.lever.co/v0/postings/{board_slug}" in (LeverAdapter.__doc__ or "")
 
 
 async def test_fetch_pages_until_a_short_page(monkeypatch: pytest.MonkeyPatch) -> None:

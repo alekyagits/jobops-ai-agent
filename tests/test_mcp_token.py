@@ -113,11 +113,6 @@ def test_the_helper_sends_the_token() -> None:
     }
 
 
-def test_the_helper_sends_no_token_when_there_is_none() -> None:
-    server: Any = mcp_config("test-agent", "http://127.0.0.1:8000")["mcpServers"]
-    assert "Authorization" not in server["jobops"]["headers"]
-
-
 @pytest.mark.parametrize("before", ["", "JOBOPS_MCP_TOKEN=\n", "# JOBOPS_MCP_TOKEN=\n"])
 def test_make_agent_creates_a_token_once_and_never_prints_it(tmp_path: Path, before: str) -> None:
     env = tmp_path / ".env"

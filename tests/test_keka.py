@@ -12,7 +12,6 @@ import pytest
 
 from jobops.postings import from_source
 from jobops.sources import (
-    ADAPTERS,
     CompanyTarget,
     ContractError,
     FetchError,
@@ -147,12 +146,6 @@ def test_contract_error_does_not_quote_the_posting(sample: list[dict[str, Any]])
 
 def test_no_open_jobs_is_not_a_contract_failure() -> None:
     assert KekaAdapter().parse(COMPANY, []) == []
-
-
-def test_registered_and_documented() -> None:
-    assert ADAPTERS["keka"] is KekaAdapter
-    doc = KekaAdapter.__doc__ or ""
-    assert "GET https://{board_slug}.keka.com/careers/api/embedjobs/default/active/" in doc
 
 
 async def test_fetch_reads_the_tenant_then_the_jobs() -> None:

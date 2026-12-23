@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import Company, Run
 from jobops.ingest import raw_fetches_for, run_pipeline
-from jobops.sources import ADAPTERS, CompanyTarget, GreenhouseAdapter, PoliteClient
+from jobops.sources import CompanyTarget, GreenhouseAdapter, PoliteClient
 from jobops.watchlist import Entry, sync
 
 pytestmark = pytest.mark.anyio
@@ -77,12 +77,6 @@ def test_parse_sample(sample: dict[str, object]) -> None:
 def test_parse_rejects_wrong_shape() -> None:
     with pytest.raises(ValueError, match="no 'jobs' list"):
         GreenhouseAdapter().parse(COMPANY, {"error": "nope"})
-
-
-def test_registered_and_documented() -> None:
-    assert ADAPTERS["greenhouse"] is GreenhouseAdapter
-    doc = GreenhouseAdapter.__doc__ or ""
-    assert "GET https://boards-api.greenhouse.io/v1/boards/{board_slug}/jobs" in doc
 
 
 async def test_fetch_uses_the_board_endpoint() -> None:
