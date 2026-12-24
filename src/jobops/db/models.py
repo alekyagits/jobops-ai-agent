@@ -409,6 +409,10 @@ class ApplicationEvent(Base):
     from_state: Mapped[str | None] = mapped_column(String(16))
     to_state: Mapped[str] = mapped_column(String(16))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    #: The company's email the person accepted this change from (JOB-120).
+    job_email_id: Mapped[int | None] = mapped_column(
+        ForeignKey("job_email.id", ondelete="SET NULL")
+    )
 
 
 class JobNote(Base):
@@ -456,6 +460,7 @@ class JobEmail(Base):
     )
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     kind: Mapped[str | None] = mapped_column(String(16))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class JobEmailCandidate(Base):

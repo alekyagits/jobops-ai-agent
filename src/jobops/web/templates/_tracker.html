@@ -12,6 +12,7 @@
 {% if not counts.values() | sum %}
 <p class="empty">No jobs here yet. Choose Save or Applied on a job in <a href="/?{{ query }}">the list</a> to track it.</p>
 {% endif %}
+{% include "_mail.html" %}
 {% for stage, jobs in sections if jobs %}
 <section id="{{ stage }}" aria-labelledby="{{ stage }}-title">
   <h2 id="{{ stage }}-title">{{ stage | capitalize }}</h2>
@@ -29,12 +30,19 @@
         {% endfor %}
       </form>
       <details class="history">
-        <summary>History</summary>
+        <summary>History{% if job.posting_id in mail.by_job %} and emails{% endif %}</summary>
         <ol>
           {% for change in job.changes %}
-          <li><time datetime="{{ change.at.isoformat() }}">{{ day(change.at) }}</time> {{ change.after | capitalize }}</li>
+          <li><time datetime="{{ change.at.isoformat() }}">{{ day(change.at) }}</time> {{ change.after | capitalize }}{% if change.from_email %}, from an email{% endif %}</li>
           {% endfor %}
         </ol>
+        {% if job.posting_id in mail.by_job %}
+        <ul class="mails" aria-label="Emails">
+          {% for m in mail.by_job[job.posting_id] %}
+          <li><time datetime="{{ m.received_at.isoformat() }}">{{ day(m.received_at) }}</time> {{ mail_kinds[m.kind] }}: {{ m.subject or "(no subject)" }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
       </details>
     </li>
     {% endfor %}

@@ -982,9 +982,19 @@ summary::marker { color: var(--muted); }
 
 .history { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--line); font-size: var(--step--1); }
 .history summary { width: fit-content; cursor: pointer; color: var(--muted); }
-.history ol { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
-.history li { padding: 0.125rem 0; }
+.history ol, .history ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.history li { padding: 0.125rem 0; overflow-wrap: anywhere; }
 .history time { display: inline-block; min-width: 6.5rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.from-mail p { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
+.from-mail .subject { font-weight: 500; }
+.from-mail .actions { align-items: center; }
+.from-mail .actions > p { flex-basis: 100%; margin: 0; }
+.from-mail fieldset { display: flex; flex-wrap: wrap; gap: var(--space-2); flex-basis: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.from-mail legend { margin-bottom: var(--space-2); padding: 0; }
+.from-mail fieldset button { max-width: 100%; white-space: normal; text-align: left; }
+.unmatched { margin-top: var(--space-5); }
+.unmatched summary { width: fit-content; cursor: pointer; color: var(--muted); }
 
 /* Narrow screens */
 

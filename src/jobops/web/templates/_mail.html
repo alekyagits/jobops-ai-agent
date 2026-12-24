@@ -1,0 +1,53 @@
+{# Emails that wait for an answer (JOB-120). Their text was written by strangers: it is shown
+   as plain text, and nothing in it becomes a link. #}
+{% macro about(mail) %}
+      <p class="subject">{{ mail.subject or "(no subject)" }}</p>
+      <p class="meta">From {{ mail.sender or "an unknown sender" }}, <time datetime="{{ mail.received_at.isoformat() }}">{{ day(mail.received_at) }}</time></p>
+{% endmacro %}
+{% macro button(path, text, label, class="") %}
+        <button formaction="/tracker/email/{{ path }}?{{ query }}" hx-post="/tracker/email/{{ path }}?{{ query }}"{% if class %} class="{{ class }}"{% endif %} aria-label="{{ text }}: {{ label }}">{{ text }}</button>
+{% endmacro %}
+{% if mail.suggestions %}
+<section id="emails" aria-labelledby="emails-title">
+  <h2 id="emails-title">From your emails</h2>
+  <ul class="tracked">
+    {% for s in mail.suggestions %}
+    <li class="from-mail">
+      <h3>{{ mail_kinds[s.mail.kind] }}</h3>
+      {{ about(s.mail) }}
+      <form class="actions" method="post" hx-target="#tracker" hx-swap="outerHTML">
+        {% if s.jobs | length > 1 %}
+        <fieldset>
+          <legend>Which job is it about?</legend>
+          {% for job in s.jobs %}
+          {{ button(s.mail.id ~ "/job/" ~ job.posting_id, job.title, s.mail.subject) }}
+          {% endfor %}
+        </fieldset>
+        {% else %}
+        {% set job = s.jobs[0] %}
+        <p>For <a href="/jobs/{{ job.posting_id }}?{{ query }}">{{ job.title }}</a>, {{ job.company }}.{% if s.to %} Move it to {{ s.to | capitalize }}?{% else %} Read the email, and move the job below if needed.{% endif %}</p>
+        {% if s.to %}{{ button(s.mail.id ~ "/accept/" ~ job.posting_id ~ "/" ~ s.to, "Accept", (s.to | capitalize) ~ " for " ~ job.title, "primary") }}{% endif %}
+        {% endif %}
+        {{ button(s.mail.id ~ "/ignore", "Ignore", s.mail.subject, "quiet") }}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if mail.unmatched %}
+<details class="unmatched"{% if open_unmatched %} open{% endif %}>
+  <summary>Emails that fit no job ({{ mail.unmatched | length }})</summary>
+  <p class="meta">Mark a job as Applied, and its emails are looked at again within the hour.</p>
+  <ul class="tracked">
+    {% for m in mail.unmatched %}
+    <li class="from-mail">
+      {{ about(m) }}
+      <form class="actions" method="post" hx-target="#tracker" hx-swap="outerHTML">
+        {{ button(m.id ~ "/ignore", "Ignore", m.subject, "quiet") }}
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
