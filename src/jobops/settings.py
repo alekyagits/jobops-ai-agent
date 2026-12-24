@@ -71,6 +71,14 @@ class Settings(BaseSettings):
     jobops_backup_region: str = "auto"
     #: Backups of the last this many days that have one are kept, here and in the bucket.
     jobops_backup_keep_days: int = Field(default=14, ge=1)
+    #: Separate mailbox for job emails, read over IMAP with TLS and never changed (JOB-117).
+    #: Off unless switched on; the worker then also needs the host, the user and the password.
+    jobops_mail_enabled: bool = False
+    jobops_mail_host: str = ""
+    jobops_mail_port: int = Field(default=993, ge=1, le=65535)
+    jobops_mail_user: str = ""
+    jobops_mail_password: SecretStr = SecretStr("")
+    jobops_mail_folder: str = Field(default="INBOX", pattern=r"^[ !#-\[\]-~]{1,200}$")
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: Folder with one prompt file per role for role tailoring (JOB-73). Git-ignored.

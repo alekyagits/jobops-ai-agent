@@ -440,6 +440,10 @@ one. **Tracker** at the top shows how many jobs are at each stage, moves them al
 each job's dated history. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
 posting is never deleted.
 
+JobOps can also read the replies companies send, from a separate mailbox for job emails. It is off
+until you set it up ([runbook](docs/runbooks/job-mailbox.md)), it never changes the mailbox, and it
+stores only the sender, subject, date and message id. For now it only records them.
+
 Postings older than 60 days are left out here, in `make top` and in scoring sessions, since
 many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
 `.env` and run `make up` to change the limit.
