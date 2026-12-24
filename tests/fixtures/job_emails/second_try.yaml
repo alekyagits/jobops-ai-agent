@@ -1,0 +1,96 @@
+# Made-up emails the second rules had not seen (JOB-119). Those got 6 of 24 right and the other
+# 18 "unclear", and the rules were widened because of it, so these are examples now.
+# Every company and person is invented.
+received:
+  - subject: We have your application
+    text: |
+      Hello Asha, your application for Cloud Engineer (R-1042) has reached us safely. Our recruiters read
+      every application and this can take up to three weeks.
+  - subject: Thank you from Sampleworks
+    text: |
+      Thank you for considering Sampleworks as your next employer. Your details are now with the hiring
+      manager. In case of a match, someone will write to you about an interview.
+  - subject: Application submitted - Platform Engineer
+    text: |
+      This email confirms that you applied for Platform Engineer. Please do not reply to this message. You can
+      withdraw your application from your account.
+  - subject: Hi from the Fictional Labs talent team
+    text: |
+      Thanks for throwing your hat in the ring! We're going through applications this week. Not every applicant
+      will be interviewed, but everyone gets an answer.
+interview:
+  - subject: Fictional Labs - intro call
+    text: |
+      Hi Asha, thanks for applying. I'd like to set up an intro call to tell you more about the team. Does
+      Tuesday afternoon work?
+  - subject: Interview schedule | Sampleworks | L1
+    text: |
+      Dear Asha, please find your interview details. Date: 6 January. Time: 3:00 PM IST. Mode: Google Meet.
+      Kindly accept the invite.
+  - subject: Shortlisted for Java Developer
+    text: |
+      Greetings from Sampleworks! Your resume has been shortlisted. There will be a walk-in drive on Saturday
+      at our office, reporting time 9 am.
+  - subject: Following up
+    text: |
+      Hi, I'm hiring for the role you applied to and would like to know more about your last project. When can we
+      speak?
+  - subject: You made it to round two
+    text: |
+      Great job in the first conversation! Next up is a system design interview with Meera. Book it with the
+      link below.
+assessment:
+  - subject: Your Sampleworks challenge is ready
+    text: |
+      You have 7 days to finish the challenge. It has three programming questions. Good luck!
+  - subject: Fictional Labs - technical assessment
+    text: |
+      Hi Asha, the next stage is a technical assessment on our platform. Use the link below to begin. The link
+      expires on Friday.
+  - subject: Homework for the Data Analyst role
+    text: |
+      We'd like to see how you work. Attached is a small dataset with four questions. Please return your
+      answers in two days.
+rejection:
+  - subject: Fictional Labs application update
+    text: |
+      Dear Asha, thank you for giving us the chance to consider you. On this occasion your application has not
+      been taken further. We hope you will think of us again.
+  - subject: Your interview with Sampleworks
+    text: |
+      Thank you for making time for the interviews. The team liked talking to you. We ended up hiring a candidate
+      with deeper Kubernetes knowledge. Let's keep in touch.
+  - subject: Platform Engineer (R-1042)
+    text: |
+      We have now filled this vacancy. Your application is therefore closed. Our careers page lists more roles.
+  - subject: A note on your application
+    text: |
+      We appreciate your interest. At this time we are going with applicants whose background is closer to what
+      we need.
+  - subject: Assessment result
+    text: |
+      Thank you for completing the online assessment. Your score was below the level we need, so we can't invite
+      you to the next interview.
+  - subject: Update on your job offer discussion
+    text: |
+      After the final interview the hiring team decided against making an offer. We know this is disappointing.
+  - subject: Application outcome
+    text: |
+      Sorry, it's a no from us this time. We'd be glad to have a chat in six months when you have more
+      experience.
+offer:
+  - subject: Your offer from Fictional Labs
+    text: |
+      Hi Asha, it's official: we want you on the team! Your offer letter is attached. Let's schedule a call to
+      answer your questions.
+  - subject: Letter of intent
+    text: |
+      We are happy to inform you that you have been selected for the post of Cloud Engineer with an annual
+      salary of 12 lakh. Please confirm your joining date.
+unclear:
+  - subject: Password reset
+    text: Click the link to reset the password of your candidate account.
+  - subject: Joining us for the webinar?
+    text: Our engineers talk about databases next Thursday. Everyone is welcome.
+  - subject: Question about your notice period
+    text: Could you tell us your current notice period and expected salary?

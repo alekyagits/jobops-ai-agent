@@ -427,6 +427,9 @@ class JobNote(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+JOB_EMAIL_KINDS = ("received", "interview", "assessment", "rejection", "offer", "unclear")
+
+
 class JobEmail(Base):
     """One message in the job mailbox, stored once (JOB-117). Never its text.
 
@@ -435,7 +438,10 @@ class JobEmail(Base):
     """
 
     __tablename__ = "job_email"
-    __table_args__ = (Index("ix_job_email_mailbox", "mailbox", "uid_validity", "uid"),)
+    __table_args__ = (
+        CheckConstraint(_in("kind", JOB_EMAIL_KINDS), name="kind"),
+        Index("ix_job_email_mailbox", "mailbox", "uid_validity", "uid"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     mailbox: Mapped[str] = mapped_column(Text)
@@ -449,6 +455,7 @@ class JobEmail(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str | None] = mapped_column(String(16))
 
 
 class JobEmailCandidate(Base):
