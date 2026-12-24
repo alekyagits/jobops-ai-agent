@@ -1,0 +1,105 @@
+# Made-up emails, written to build the rules in jobops/mail_meaning.py (JOB-119).
+# Every company and person is invented.
+received:
+  - subject: Thank you for applying to Example Corp
+    text: |
+      Hi Asha,
+
+      Thank you for applying to the Backend Engineer role at Example Corp. We have received your
+      application and our team will review it. If your profile is a good fit, we will reach out to
+      schedule an interview.
+
+      Best, The Example Corp team
+  - subject: Application received
+    text: |
+      Your application for DevOps Engineer has been submitted. Only shortlisted candidates will be
+      contacted. We never ask for payment before a job offer. Beware of fake offer letters.
+  - subject: Thanks for your interest in Sample Data
+    text: |
+      We're reviewing your application now. What to expect:
+      1. We look at your resume
+      2. If there is a match, we invite you to a phone call
+      3. Successful candidates get an offer letter
+  - subject: We got your application!
+    text: |
+      Thanks for submitting your resume. If you are not selected for this position, keep an eye on our
+      jobs page. We wish you the best.
+  - subject: Your application to Example Labs
+    text: |
+      We've received your application. Our hiring process usually has a coding test and two interviews.
+      We'll be in touch either way.
+interview:
+  - subject: Interview invitation - Backend Engineer
+    text: |
+      Hi Asha,
+      Thank you for applying. We were impressed with your background and would like to invite you to a
+      30 minute video call with our hiring manager. Please pick a time that suits you here.
+  - subject: Next steps at Example Corp
+    text: |
+      Thanks for your interest in the role! I'd love to chat with you about it. Could you share your
+      availability for this week?
+  - subject: "Confirmed: interview on Monday"
+    text: Your interview is confirmed for Monday at 10:00. The meeting link is below.
+  - subject: Quick question
+    text: |
+      I'm a recruiter at Sample Data. Are you free for a short call on Thursday? Let me know if 3 pm works.
+  - subject: Update on your application
+    text: |
+      Good news! You are moving to the next round. We want to schedule a technical interview with two of
+      our engineers.
+assessment:
+  - subject: Coding challenge for Example Corp
+    text: |
+      Hello, as a next step please complete the online assessment within 5 days. The link is below.
+  - subject: Your application
+    text: |
+      Thank you for applying. We would like you to take a short coding test before we schedule an interview.
+  - subject: "Invitation: Example Corp technical test"
+    text: You have been invited to a HackerRank test for the role of SDET. It takes 90 minutes.
+  - subject: Take-home assignment
+    text: Please find the assignment attached. Submit your take-home by Friday.
+rejection:
+  - subject: Your application to Example Corp
+    text: |
+      Hi Asha,
+      Thank you for taking the time to apply and for your interest in Example Corp. We were impressed by
+      your skills. Unfortunately, we have decided to move forward with other candidates whose experience
+      matches our needs more closely. We wish you the best in your search.
+  - subject: Update on Backend Engineer
+    text: |
+      Thank you for interviewing with us. After careful consideration, we will not be moving forward with
+      your application at this time.
+  - subject: Thank you for your interest
+    text: |
+      It was great to meet you during the interview. We are unable to offer you a position right now. We
+      will keep your resume on file.
+  - subject: Application status
+    text: We regret to inform you that you have not been selected for this role.
+  - subject: Your application
+    text: Thank you for applying. This position has been filled, so we won't be scheduling an interview.
+  - subject: Interview feedback
+    text: |
+      We won’t be progressing your application to the next round. Please don't be discouraged and apply again.
+offer:
+  - subject: Offer from Example Corp
+    text: |
+      Dear Asha, we are delighted to offer you the position of Backend Engineer. Please find your offer
+      letter attached.
+  - subject: Great news
+    text: |
+      Following your interviews, the team would like to extend you an offer. We would like to offer you the
+      role starting in February.
+unclear:
+  - subject: Hello
+    text: Please see the attached document.
+  - subject: Your interview
+    text: |
+      Unfortunately our interviewer is ill today. Can we reschedule your interview for Friday?
+  - subject: Mixed news
+    text: |
+      We decided to move forward with other candidates for Backend Engineer. We would like to invite you to
+      an interview for another team.
+  - subject: Bewerbung
+    text: Vielen Dank fuer Ihre Bewerbung. Wir melden uns bald.
+  - subject: New jobs for you
+    text: 12 new jobs match your saved search this week.

@@ -1,7 +1,7 @@
 # Runbook: Connect the job mailbox, or it is not read
 
 - **Applies to:** `jobops.mailbox`, the worker's hourly check, `make mail-check`
-- **Last checked:** 2026-12-24 (JOB-118)
+- **Last checked:** 2026-12-24 (JOB-119)
 
 ## Symptoms
 
@@ -15,7 +15,7 @@ It reads a **separate** mailbox that holds nothing but job emails, so it never s
 mail. The folder is opened read-only: messages stay unread and in place, and nothing is sent,
 moved or deleted. JobOps stores four things in the `job_email` table: the sender, the subject, the
 arrival date and the message id. They are in your backups too. The text is read only to find out
-which application the email is about, and is never stored or logged.
+which application the email is about and what it means, and is never stored or logged.
 
 The worker checks when it starts and at 10 minutes past every hour. It goes on after the last
 message it stored, so it catches up after days off. The first check goes back 30 days. One check
@@ -40,10 +40,27 @@ An unmatched email of the last 30 days is tried again after you mark a job as ap
 results:
 
 ```sh
-docker compose exec db psql -U jobops -d jobops -c "SELECT e.received_at::date, e.sender, e.subject, count(c.*) AS jobs FROM job_email e LEFT JOIN job_email_candidate c ON c.job_email_id = e.id GROUP BY e.id ORDER BY e.id DESC LIMIT 20"
+docker compose exec db psql -U jobops -d jobops -c "SELECT e.received_at::date, e.sender, e.subject, e.kind, count(c.*) AS jobs FROM job_email e LEFT JOIN job_email_candidate c ON c.job_email_id = e.id GROUP BY e.id ORDER BY e.id DESC LIMIT 20"
 ```
 
 `jobs` is 1 for a match, more for a choice and 0 for unmatched.
+
+## What an email means
+
+`kind` in the same list is one of these. Nothing changes in the tracker by itself.
+
+| Kind | Leads to |
+| --- | --- |
+| `received` | No change |
+| `interview`, `assessment` | Interviewing |
+| `rejection` | Rejected |
+| `offer` | Offer |
+| `unclear` | No change: read the email yourself |
+
+Written rules decide, for English emails. On 23 made-up emails they had not seen, they got 19
+right and called the other 4 `unclear`; all 6 rejections were right. Real emails may differ. To
+teach them a new wording, add a made-up email like it to `tests/fixtures/job_emails/examples.yaml`
+and widen the rules in `src/jobops/mail_meaning.py`. Never copy a real email there.
 
 ## Check
 
@@ -113,4 +130,5 @@ still unread in the mailbox. After `make up` the worker logs `mailbox checked`.
 
 - [Catch-up](catch-up.md): the worker's other schedules.
 - [Back up and restore](backup.md)
-- Code: `src/jobops/mailbox.py`, `src/jobops/mail_matching.py`, `src/jobops/worker.py`.
+- Code: `src/jobops/mailbox.py`, `src/jobops/mail_matching.py`,
+  `src/jobops/mail_meaning.py`, `src/jobops/worker.py`.

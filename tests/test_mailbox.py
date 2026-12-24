@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 from procrastinate.testing import InMemoryConnector
 from pydantic import ValidationError
-from sqlalchemy import Engine, delete, select, text
+from sqlalchemy import Engine, delete, select, text, update
 from sqlalchemy.orm import Session
 
 from jobops import mailbox, worker
@@ -479,6 +479,7 @@ def test_new_messages_are_matched_and_their_text_is_not_kept(
         report = check(db, settings())
     assert (report.matched, report.to_choose, report.unmatched) == (1, 1, 1)
     assert matches(db) == {"One": ["SRE"], "Two": ["Backend Engineer", "SRE"], "Three": []}
+    assert {m.kind for m in stored(db)} == {"unclear"}
     assert "Private words" not in caplog.text
     with db.connect() as conn:
         assert not conn.scalar(
@@ -516,6 +517,22 @@ def test_a_message_forwarded_by_hand_is_stored_as_the_companys(
     assert check(db, settings()).matched == 1
     assert stored(db)[0].sender == "Sample Data <hr@sampledata.com>"
     assert matches(db) == {"Interview": ["QA"]}
+
+
+def test_what_a_message_means_is_stored_also_for_one_from_before(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    put(db, jobs["QA"])
+    server.add(1, "Update", From="hr@sampledata.com")
+    server.texts[1] = b"\r\nThis position has been filled.\r\n"
+    check(db, settings())
+    assert stored(db)[0].kind == "rejection"
+    with Session(db) as s:  # matched before there were kinds
+        s.execute(update(JobEmail).values(kind=None))
+        s.commit()
+    assert check(db, settings()).matched == 1
+    assert stored(db)[0].kind == "rejection"
+    assert matches(db) == {"Update": ["QA"]}
 
 
 def test_removing_a_job_from_the_tracker_removes_its_match(

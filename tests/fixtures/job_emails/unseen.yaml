@@ -1,0 +1,90 @@
+# Made-up emails the rules had not seen (JOB-119). No rule may be changed because of them: they
+# show how the rules do on wordings nobody planned for. When a rule must be changed because of
+# one, move that email to examples.yaml and write a new one here.
+# Every company and person is invented.
+received:
+  - subject: Thank you for applying to Inventa
+    text: |
+      Hi Asha, thank you for your interest in Inventa! We have received your application for Site Reliability
+      Engineer and are delighted that you would consider joining us. If your qualifications match our needs, a
+      recruiter will contact you.
+  - subject: "Inventa: application acknowledgement"
+    text: |
+      Dear applicant, we acknowledge receipt of your application. You will hear from us if you are shortlisted.
+  - subject: Your application for Data Engineer at Madeup Software
+    text: |
+      Thanks for applying! Our team is reviewing your background and will get back to you soon.
+  - subject: Thanks for your application!
+    text: |
+      It means a lot that you want to work with us. We aim to answer within ten working days.
+interview:
+  - subject: Interview with Madeup Software
+    text: |
+      Hi Asha, we reviewed your application and would like to move forward with a phone interview. Please use this
+      link to schedule a time.
+  - subject: Inventa - availability for a call
+    text: |
+      Hello Asha, I am a recruiter at Inventa. Your background looks interesting for our DevOps role. Could you
+      send me a few times that suit you next week?
+  - subject: "Invitation: Technical interview (Inventa) @ Mon 4 Jan 2027"
+    text: |
+      You have been invited to the following event. Technical interview. Joining info: video link.
+  - subject: Next round
+    text: |
+      Congratulations! You have cleared the first round. Your second round is planned for Friday at 4 pm with
+      our architect.
+  - subject: Your application at Madeup Software
+    text: |
+      We liked your profile and want to get to know you better. Please choose a slot in my calendar for a 45
+      minute conversation.
+assessment:
+  - subject: Online test invitation - Inventa
+    text: |
+      Dear Asha, you are invited to take the Inventa online test for Software Engineer. Duration: 90 minutes.
+      The test must be completed before 5 January.
+  - subject: Madeup Software coding assignment
+    text: |
+      Thanks for your time today. As discussed, here is the coding assignment. Please push your work to a private
+      repository and share it with us by Monday.
+  - subject: Complete your assessment
+    text: |
+      Reminder: your assessment for Backend Developer is still open. It expires in 24 hours.
+rejection:
+  - subject: Your application to Inventa
+    text: |
+      Hi Asha, thank you for applying for the Site Reliability Engineer position. After careful review, we have
+      decided not to move forward with your application. We encourage you to apply again in the future.
+  - subject: Update from Madeup Software
+    text: |
+      Thank you for the time you invested in our interview process. Although your skills are impressive, we have
+      selected another candidate for this position.
+  - subject: Regarding your interview
+    text: |
+      We appreciate the opportunity to interview you. Unfortunately, you were not selected for the next round. We
+      wish you success in your job search.
+  - subject: Data Engineer role
+    text: |
+      The hiring team has paused this search and the position is no longer available. We are sorry for the
+      inconvenience.
+  - subject: Application status update
+    text: |
+      Your profile was considered carefully, but it is not a match for our current openings. We will keep your
+      details for future roles.
+  - subject: Your Inventa online test
+    text: |
+      Thank you for taking our online test. We regret that we cannot take your application further.
+offer:
+  - subject: Job offer - Madeup Software
+    text: |
+      Dear Asha, following your interviews we are pleased to offer you the position of Data Engineer. Please
+      review the attached letter and reply by 10 January.
+  - subject: Congratulations from Inventa
+    text: |
+      We are excited to extend an offer for you to join Inventa as Site Reliability Engineer!
+unclear:
+  - subject: Complete your profile
+    text: Your candidate profile is 60% complete. Add your skills to be found by recruiters.
+  - subject: Merry Christmas from Inventa
+    text: Our office is closed until 2 January. We wish you happy holidays.
+  - subject: Job alert
+    text: Madeup Software has posted a new role, Senior Data Engineer. View the job.

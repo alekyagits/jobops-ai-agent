@@ -10,7 +10,8 @@ arrived and its message id. All of it was written by a stranger, so it is data: 
 and cut to a fixed length, and nothing in it is followed.
 
 Then each message is matched to the applications it can be about (``jobops.mail_matching``,
-JOB-118). That needs its text, which is read for this alone and never stored or logged. An
+JOB-118) and sorted by what it means (``jobops.mail_meaning``, JOB-119). That needs its text,
+which is read for this alone and never stored or logged. An
 unmatched message of the last ``FIRST_LOOK`` is tried again after an application was added or
 changed: the company's email often comes before the person marks the job as applied.
 
@@ -62,6 +63,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting
 from jobops.mail_matching import Applied, Email, match, original
+from jobops.mail_meaning import Kind, classify
 from jobops.postings.schema import html_to_text
 from jobops.settings import Settings, get_settings
 
@@ -327,7 +329,7 @@ def _match_pending(
                 JobEmail.mailbox == folder,
                 JobEmail.uid_validity == validity,
                 JobEmail.received_at > datetime.now(UTC) - FIRST_LOOK,
-                or_(JobEmail.matched_at.is_(None), unmatched_before_a_change),
+                or_(JobEmail.kind.is_(None), unmatched_before_a_change),
             )
             .order_by(JobEmail.uid)
             .limit(MAX_MESSAGES)
@@ -336,7 +338,7 @@ def _match_pending(
     for id_, uid, sender, subject in waiting:
         email = original(Email(sender, subject, _read_text(box, uid)))
         found = match(email, applied)
-        _store_match(engine, id_, email, found, now)
+        _store_match(engine, id_, email, found, classify(email.subject, email.text), now)
         results[0 if len(found) == 1 else 1 if found else 2] += 1
     return results[0], results[1], results[2]
 
@@ -377,7 +379,7 @@ def _decoded(part: Message) -> str:
 
 
 def _store_match(
-    engine: Engine, id_: int, email: Email, found: Sequence[Applied], now: datetime
+    engine: Engine, id_: int, email: Email, found: Sequence[Applied], kind: Kind, now: datetime
 ) -> None:
     """``now`` is from before the applications were compared, so a later change counts."""
     with engine.begin() as conn:
@@ -389,6 +391,7 @@ def _store_match(
                 sender=_plain(email.sender)[:MAX_TEXT],
                 subject=_plain(email.subject)[:MAX_TEXT],
                 matched_at=now,
+                kind=kind,
             )
         )
         conn.execute(delete(JobEmailCandidate).where(JobEmailCandidate.job_email_id == id_))

@@ -1,0 +1,91 @@
+# Made-up emails the first rules had not seen (JOB-119). Those got 11 of 23 right, and the rules
+# were widened because of it, so these are examples now. unseen.yaml took their place.
+# Every company and person is invented.
+received:
+  - subject: "Your application was sent to Mockingbird Systems"
+    text: |
+      We've got it! Thanks for applying for the SRE opening. A recruiter will look at your details over the
+      next two weeks. You can check the status in your candidate portal at any time.
+  - subject: Thank you for your application - Placeholder Inc
+    text: |
+      Dear candidate, this is an automatic confirmation that your resume was received. Due to the high number
+      of applications, we can contact only candidates who fit the requirements.
+  - subject: Application confirmation
+    text: |
+      Hello Asha, thank you for your interest in joining Placeholder. Your profile is under review. Should we
+      wish to take things further, someone will call to arrange a conversation.
+  - subject: Thanks for applying!
+    text: |
+      We're excited that you want to join us. While you wait, read about our culture and how we interview.
+interview:
+  - subject: Placeholder Inc | Python Developer | Discussion
+    text: |
+      Hi Asha, your profile has been shortlisted for the first round. Kindly confirm your availability for a
+      telephonic discussion tomorrow between 2 and 5 pm.
+  - subject: Chat with Mockingbird?
+    text: |
+      Hey, I came across your application and think you could be a great addition. Do you have 20 minutes this
+      week to talk? Here's my calendar.
+  - subject: Your upcoming conversation with Ravi
+    text: |
+      Looking forward to speaking with you! Date: 4 January, 11:00. Join with the video link.
+  - subject: Final round with Placeholder
+    text: |
+      The team enjoyed meeting you. As a next step we'd like you to meet our head of engineering. Which of these
+      times work for you?
+  - subject: "Re: Application for QA Engineer"
+    text: |
+      Thanks for your patience. We would like to proceed with a face to face interview at our Hyderabad office
+      on Wednesday. Please carry a photo ID.
+assessment:
+  - subject: Action needed - Placeholder Inc skills test
+    text: |
+      Congratulations on clearing the first stage. Your test link is active for 72 hours. Use a laptop with a
+      camera.
+  - subject: Next step for the Data Engineer role
+    text: |
+      We ask everyone to do a small exercise. You'll find the instructions in the repository. Please send us
+      your solution by Sunday.
+  - subject: Mockingbird online assessment
+    text: |
+      Thanks for applying. To continue, complete the online coding assessment. It takes about an hour.
+rejection:
+  - subject: Regarding your application
+    text: |
+      Hi Asha, thanks so much for your interest in Mockingbird and the time you've put in. We had many strong
+      applicants, and we've chosen to go ahead with someone else this time. Please stay in touch.
+  - subject: Python Developer at Placeholder
+    text: |
+      We have reviewed your profile and, sadly, it does not meet the requirements of this role. We encourage you
+      to apply for other openings.
+  - subject: Thank you for speaking with us
+    text: |
+      We really enjoyed the interview. The decision was hard, but we will be pursuing candidates with more
+      production experience. All the best for the future.
+  - subject: Update from Placeholder
+    text: |
+      Due to a change in our plans, we are no longer hiring for the DevOps Engineer role and have closed all
+      applications.
+  - subject: Your candidacy
+    text: |
+      After reviewing your coding test, the panel has decided not to continue with your candidacy. We would be
+      happy to schedule a call to give you feedback.
+  - subject: Offer update
+    text: |
+      Unfortunately, we can't extend an offer to you at this point, though the team was pleased to meet you.
+offer:
+  - subject: Welcome to Placeholder!
+    text: |
+      Congratulations Asha! We're thrilled to offer you the role of Software Engineer. The compensation details
+      are attached. Please sign by Friday.
+  - subject: Employment offer - Mockingbird Systems
+    text: |
+      It is our pleasure to offer you employment as a DevOps Engineer. Kindly accept the offer letter by return
+      email.
+unclear:
+  - subject: Verify your email address
+    text: Your code is 123456. It expires in 10 minutes.
+  - subject: Documents needed
+    text: Please send your last three payslips and a copy of your degree.
+  - subject: How was your experience?
+    text: Tell us how we did in a two minute survey.
