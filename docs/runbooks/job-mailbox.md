@@ -1,7 +1,7 @@
 # Runbook: Connect the job mailbox, or it is not read
 
 - **Applies to:** `jobops.mailbox`, the worker's hourly check, `make mail-check`
-- **Last checked:** 2026-12-24 (JOB-119)
+- **Last checked:** 2026-12-24 (JOB-120)
 
 ## Symptoms
 
@@ -47,7 +47,10 @@ docker compose exec db psql -U jobops -d jobops -c "SELECT e.received_at::date, 
 
 ## What an email means
 
-`kind` in the same list is one of these. Nothing changes in the tracker by itself.
+`kind` in the same list is one of these. The tracker page shows the emails under "From your
+emails" with the stage they lead to. Nothing changes until you click **Accept**; **Ignore** puts an
+email away for good. When several jobs fit, choose the job first. Emails that fit no job have a
+short list of their own, for 30 days.
 
 | Kind | Leads to |
 | --- | --- |

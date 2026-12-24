@@ -46,6 +46,7 @@ class Change:
     before: Stage | None
     after: Stage
     at: datetime
+    from_email: bool = False  # accepted from a company's email (JOB-120)
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,14 @@ def move(engine: Engine, profile_id: int, posting_id: int, to: Stage, now: datet
     return moved
 
 
-def change_stage(s: Session, profile_id: int, posting_id: int, to: Stage, now: datetime) -> bool:
+def change_stage(
+    s: Session,
+    profile_id: int,
+    posting_id: int,
+    to: Stage,
+    now: datetime,
+    job_email_id: int | None = None,
+) -> bool:
     """``move`` inside the caller's transaction. The stage it is already at is no change."""
     if to in FIRST:
         entered = s.scalar(
@@ -102,7 +110,15 @@ def change_stage(s: Session, profile_id: int, posting_id: int, to: Stage, now: d
     ).one_or_none()
     if app is None or to not in MOVES[cast("Stage", app.state)]:
         return False
-    s.add(ApplicationEvent(application_id=app.id, from_state=app.state, to_state=to, at=now))
+    s.add(
+        ApplicationEvent(
+            application_id=app.id,
+            from_state=app.state,
+            to_state=to,
+            at=now,
+            job_email_id=job_email_id,
+        )
+    )
     app.state, app.changed_at = to, now
     return True
 
@@ -119,7 +135,12 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
         changes: dict[int, list[Change]] = defaultdict(list)
         for e in events:
             changes[e.application_id].append(
-                Change(cast("Stage | None", e.from_state), cast("Stage", e.to_state), e.at)
+                Change(
+                    cast("Stage | None", e.from_state),
+                    cast("Stage", e.to_state),
+                    e.at,
+                    from_email=e.job_email_id is not None,
+                )
             )
         rows = s.execute(
             select(Application, Posting.title, Posting.company_name, Posting.status)
