@@ -5,9 +5,14 @@ over IMAP. Nothing in it is ever changed: the folder is opened with ``EXAMINE``,
 the server refuse changes, and headers are read with ``BODY.PEEK``, which leaves messages
 unread.
 
-Only four things are asked for and stored in ``job_email``: the sender, the subject, when the
-message arrived and its message id. All of it was written by a stranger, so it is data: it is
-cleaned and cut to a fixed length, and nothing in it is followed.
+Only four things are stored in ``job_email``: the sender, the subject, when the message
+arrived and its message id. All of it was written by a stranger, so it is data: it is cleaned
+and cut to a fixed length, and nothing in it is followed.
+
+Then each message is matched to the applications it can be about (``jobops.mail_matching``,
+JOB-118). That needs its text, which is read for this alone and never stored or logged. An
+unmatched message of the last ``FIRST_LOOK`` is tried again after an application was added or
+changed: the company's email often comes before the person marks the job as applied.
 
 Each message is stored once, by its message id. The highest IMAP number (UID) stored for the
 folder says where the next check goes on, so a check after days off picks up all that arrived
@@ -28,21 +33,36 @@ import logging
 import re
 import ssl
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.errors import HeaderParseError
 from email.header import decode_header, make_header
-from email.parser import BytesHeaderParser
+from email.message import Message
+from email.parser import BytesHeaderParser, BytesParser
 from typing import Any
 
 from opentelemetry import trace
-from sqlalchemy import Boolean, Engine, func, literal_column, select
+from sqlalchemy import (
+    Boolean,
+    Engine,
+    and_,
+    delete,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import JobEmail
+from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting
+from jobops.mail_matching import Applied, Email, match, original
+from jobops.postings.schema import html_to_text
 from jobops.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -55,7 +75,10 @@ TIMEOUT_S = 30.0
 #: Longest sender or subject stored, and message id stored as it is.
 MAX_TEXT = 500
 MAX_ID = 200
+#: Most of one message read for matching; attachments after it are not downloaded.
+MAX_BODY_BYTES = 200_000
 
+_BODY = f"(BODY.PEEK[]<0.{MAX_BODY_BYTES}>)"
 _HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)])"
 _ARRIVED = re.compile(rb'INTERNALDATE "\s*([^"]+)"')
 _UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+")
@@ -81,6 +104,9 @@ class MailReport:
     new: int
     known: int  # seen before, for example moved back into the folder
     more: bool  # MAX_MESSAGES was reached: the next check goes on
+    matched: int = 0  # about one application
+    to_choose: int = 0  # about one of several
+    unmatched: int = 0
 
 
 def check(engine: Engine, settings: Settings | None = None) -> MailReport:
@@ -103,11 +129,19 @@ def check(engine: Engine, settings: Settings | None = None) -> MailReport:
                 new += 1
             else:
                 known += 1
+        matched, to_choose, unmatched = _match_pending(box, engine, folder, validity)
         span.set_attribute("jobops.mail.new", new)
         span.set_attribute("jobops.mail.known", known)
-    report = MailReport(new, known, more=len(uids) > MAX_MESSAGES)
+        span.set_attribute("jobops.mail.matched", matched)
+        span.set_attribute("jobops.mail.to_choose", to_choose)
+        span.set_attribute("jobops.mail.unmatched", unmatched)
+    report = MailReport(new, known, len(uids) > MAX_MESSAGES, matched, to_choose, unmatched)
     # Counts only: senders and subjects are personal and stay out of the logs.
     log.info("mailbox checked: %d new, %d already known", new, known)
+    if matched or to_choose or unmatched:
+        log.info(
+            "job emails: %d matched, %d to choose, %d unmatched", matched, to_choose, unmatched
+        )
     return report
 
 
@@ -240,7 +274,11 @@ def _text(value: Any) -> str:
         raw = str(make_header(decode_header(raw)))
     except (HeaderParseError, LookupError, ValueError):
         log.debug("a header could not be decoded and is kept as sent")
-    clean = raw.encode("utf-8", "replace").decode("utf-8")  # lone surrogates
+    return _plain(raw)
+
+
+def _plain(text: str) -> str:
+    clean = text.encode("utf-8", "replace").decode("utf-8")  # lone surrogates
     return " ".join(_UNPRINTABLE.sub(" ", clean).split())
 
 
@@ -264,6 +302,105 @@ def _store(engine: Engine, folder: str, validity: int, envelope: Envelope) -> bo
         return bool(conn.scalar(statement))
 
 
+def _match_pending(
+    box: imaplib.IMAP4, engine: Engine, folder: str, validity: int
+) -> tuple[int, int, int]:
+    """Match what is waiting for it. Returns how many matched, are a choice, and did not."""
+    now = datetime.now(UTC)
+    with Session(engine) as s:
+        applied = [
+            Applied(id_, company, title)
+            for id_, company, title in s.execute(
+                select(Application.id, Posting.company_name, Posting.title)
+                .join(Posting, Posting.id == Application.posting_id)
+                .where(Application.state != "saved")
+                .order_by(Application.id)
+            )
+        ]
+        unmatched_before_a_change = and_(
+            ~exists().where(JobEmailCandidate.job_email_id == JobEmail.id),
+            exists().where(Application.changed_at > JobEmail.matched_at),
+        )
+        waiting = s.execute(
+            select(JobEmail.id, JobEmail.uid, JobEmail.sender, JobEmail.subject)
+            .where(
+                JobEmail.mailbox == folder,
+                JobEmail.uid_validity == validity,
+                JobEmail.received_at > datetime.now(UTC) - FIRST_LOOK,
+                or_(JobEmail.matched_at.is_(None), unmatched_before_a_change),
+            )
+            .order_by(JobEmail.uid)
+            .limit(MAX_MESSAGES)
+        ).all()
+    results = [0, 0, 0]
+    for id_, uid, sender, subject in waiting:
+        email = original(Email(sender, subject, _read_text(box, uid)))
+        found = match(email, applied)
+        _store_match(engine, id_, email, found, now)
+        results[0 if len(found) == 1 else 1 if found else 2] += 1
+    return results[0], results[1], results[2]
+
+
+def _read_text(box: imaplib.IMAP4, uid: int) -> str:
+    """The message's text, in memory only. Empty when it was deleted since."""
+    parts: list[Any] = _uid(box, "FETCH", str(uid), _BODY)
+    raw: list[bytes] = []
+    for part in parts:
+        if part and not isinstance(part, bytes):
+            raw.append(part[1])
+    return message_text(b"".join(raw))
+
+
+def message_text(raw: bytes) -> str:
+    """The plain text of a message, else its HTML as text. Never fails."""
+    plain: list[str] = []
+    html: list[str] = []
+    for part in BytesParser().parsebytes(raw).walk():
+        if part.get_content_disposition() == "attachment":
+            continue
+        kind = part.get_content_type()
+        if kind == "text/plain":
+            plain.append(_decoded(part))
+        elif kind == "text/html":
+            html.append(html_to_text(_decoded(part)) or "")
+    text = "\n".join(plain)
+    return text if text.strip() else "\n".join(html)
+
+
+def _decoded(part: Message) -> str:
+    data: Any = part.get_payload(decode=True)
+    raw = data if isinstance(data, bytes) else b""
+    try:
+        return raw.decode(part.get_content_charset() or "utf-8", "replace")
+    except LookupError:  # a charset that does not exist
+        return raw.decode("utf-8", "replace")
+
+
+def _store_match(
+    engine: Engine, id_: int, email: Email, found: Sequence[Applied], now: datetime
+) -> None:
+    """``now`` is from before the applications were compared, so a later change counts."""
+    with engine.begin() as conn:
+        conn.execute(
+            update(JobEmail)
+            .where(JobEmail.id == id_)
+            .values(
+                # For a message forwarded by hand: the company's, not the person's.
+                sender=_plain(email.sender)[:MAX_TEXT],
+                subject=_plain(email.subject)[:MAX_TEXT],
+                matched_at=now,
+            )
+        )
+        conn.execute(delete(JobEmailCandidate).where(JobEmailCandidate.job_email_id == id_))
+        # An application removed from the tracker meanwhile is left out.
+        still_there = select(literal(id_), Application.id).where(
+            Application.id.in_([a.id for a in found])
+        )
+        conn.execute(
+            insert(JobEmailCandidate).from_select(["job_email_id", "application_id"], still_there)
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     from jobops.db import make_engine
     from jobops.telemetry import configure_logging
@@ -281,6 +418,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mailbox: {exc}", file=sys.stderr)
         return 1
     print(f"mailbox: {report.new} new, {report.known} already known")
+    print(
+        f"matched: {report.matched}, to choose: {report.to_choose}, unmatched: {report.unmatched}"
+    )
     if report.more:
         print("There are more messages: run it again, or let the worker go on.")
     if not settings.jobops_mail_enabled:

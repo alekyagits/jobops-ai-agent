@@ -16,23 +16,29 @@ import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 from procrastinate.testing import InMemoryConnector
 from pydantic import ValidationError
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.orm import Session
 
 from jobops import mailbox, worker
-from jobops.db.models import JobEmail
+from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting, Profile
 from jobops.mailbox import MailboxError, check, parse_headers
+from jobops.postings import NormalizedPosting
+from jobops.postings.dedupe import store_postings
+from jobops.profiles import sync_profiles
 from jobops.settings import Settings, get_settings
+from jobops.tracker import Stage, change_stage
 
 SECRET = "made-up-password"  # noqa: S105
-ARRIVED = datetime(2026, 12, 24, 4, 30, tzinfo=UTC)
+EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
+ARRIVED = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+INDIA = timezone(timedelta(hours=5, minutes=30))
 READS = {"CAPABILITY", "LOGIN", "EXAMINE", "UID SEARCH", "UID FETCH", "LOGOUT"}
 
 
@@ -50,6 +56,7 @@ class FakeServer:
     folder: str = "INBOX"
     port: int = 0
     commands: list[str] = field(default_factory=list[str])
+    texts: dict[int, bytes] = field(default_factory=dict[int, bytes])
     gone: set[int] = field(default_factory=set[int])  # deleted between search and fetch
     late_uid: bool = False  # some servers send the date after the headers
     drop_on: str = ""  # hang up at this command
@@ -97,11 +104,15 @@ class FakeServer:
         return [uid for uid in uids if uid >= min(first, max(uids))]
 
     def fetch(self, uid: int, line: str) -> bytes:
-        assert "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)]" in line
         if uid in self.gone:
             return b""
         raw = self.messages[uid]
-        date = b'INTERNALDATE "24-Dec-2026 10:00:00 +0530"'
+        if "BODY.PEEK[]<0.200000>" in line:
+            raw = raw.removesuffix(b"\r\n") + self.texts.get(uid, b"\r\n")
+            return b"* 1 FETCH (UID %d BODY[]<0> {%d}\r\n%s)\r\n" % (uid, len(raw), raw)
+        assert "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)]" in line
+        local = ARRIVED.astimezone(INDIA).strftime("%d-%b-%Y %H:%M:%S %z")
+        date = f'INTERNALDATE "{local}"'.encode()
         body = b"BODY[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)] {%d}\r\n%s" % (len(raw), raw)
         parts = (body, b" " + date) if self.late_uid else (date + b" ", body)
         return b"* 1 FETCH (UID %d %s%s)\r\n" % (uid, *parts)
@@ -395,3 +406,154 @@ def test_the_command_says_what_to_do_next(
     monkeypatch.setattr(mailbox, "get_settings", lambda: settings(jobops_mail_host=""))
     assert mailbox.main(["check"]) == 1
     assert "JOBOPS_MAIL_HOST" in capsys.readouterr().err
+
+
+# --- matching (JOB-118) ---
+
+
+@pytest.fixture
+def jobs(db: Engine) -> Iterator[dict[str, int]]:
+    """Two jobs at Example Corp and one at Sample Data, as posting ids by title."""
+
+    def wipe() -> None:
+        with Session(db) as s:
+            for table in (Application, Posting, Profile):
+                s.execute(delete(table))
+            s.commit()
+
+    wipe()
+    sync_profiles(db, [EXAMPLE])
+    titles = {"Backend Engineer": "Example Corp", "SRE": "Example Corp", "QA": "Sample Data"}
+    store_postings(
+        db,
+        [
+            NormalizedPosting(
+                source="greenhouse",
+                external_id=title,
+                company=company,
+                title=title,
+                apply_url="https://boards.example.com/1",
+            )
+            for title, company in titles.items()
+        ],
+    )
+    with Session(db) as s:
+        found = {p.title: p.id for p in s.scalars(select(Posting))}
+    yield found
+    wipe()
+
+
+def put(engine: Engine, posting_id: int, stage: Stage = "applied") -> None:
+    with Session(engine) as s:
+        profile = s.scalars(select(Profile.id)).one()
+        change_stage(s, profile, posting_id, stage, datetime.now(UTC))
+        s.commit()
+
+
+def matches(engine: Engine) -> dict[str, list[str]]:
+    """Subject -> titles of the jobs it can be about."""
+    with Session(engine) as s:
+        found: dict[str, list[str]] = {m.subject: [] for m in s.scalars(select(JobEmail))}
+        rows = s.execute(
+            select(JobEmail.subject, Posting.title)
+            .join(JobEmailCandidate, JobEmailCandidate.job_email_id == JobEmail.id)
+            .join(Application, Application.id == JobEmailCandidate.application_id)
+            .join(Posting, Posting.id == Application.posting_id)
+            .order_by(Posting.title)
+        )
+        for subject, title in rows:
+            found[subject].append(title)
+    return found
+
+
+def test_new_messages_are_matched_and_their_text_is_not_kept(
+    db: Engine, server: FakeServer, jobs: dict[str, int], caplog: pytest.LogCaptureFixture
+) -> None:
+    for posting in jobs.values():
+        put(db, posting)
+    server.add(1, "One", From="hr@examplecorp.com")
+    server.texts[1] = b"\r\nAbout the SRE role. Private words.\r\n"
+    server.add(2, "Two", From="hr@examplecorp.com")
+    server.add(3, "Three", From="alerts@account.example")
+    with caplog.at_level(logging.DEBUG):
+        report = check(db, settings())
+    assert (report.matched, report.to_choose, report.unmatched) == (1, 1, 1)
+    assert matches(db) == {"One": ["SRE"], "Two": ["Backend Engineer", "SRE"], "Three": []}
+    assert "Private words" not in caplog.text
+    with db.connect() as conn:
+        assert not conn.scalar(
+            text("SELECT count(*) FROM job_email e WHERE e::text LIKE '%Private words%'")
+        )
+
+
+def test_an_unmatched_message_is_tried_again_once_the_job_is_marked_applied(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    put(db, jobs["QA"], "saved")  # saved is not applied
+    server.add(1, "Your application", From="hr@sampledata.com")
+    assert check(db, settings()).unmatched == 1
+    fetches = len([c for c in server.commands if "BODY.PEEK[]" in c])
+    again = check(db, settings())
+    assert (again.matched, again.unmatched) == (0, 0)
+    assert len([c for c in server.commands if "BODY.PEEK[]" in c]) == fetches  # nothing changed
+
+    put(db, jobs["QA"])
+    assert check(db, settings()).matched == 1
+    assert matches(db) == {"Your application": ["QA"]}
+    put(db, jobs["SRE"])  # a match is not looked at again
+    assert check(db, settings()).matched == 0
+
+
+def test_a_message_forwarded_by_hand_is_stored_as_the_companys(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    put(db, jobs["QA"])
+    server.add(1, "Fwd: Interview", From="Me <me@mail.example>")
+    server.texts[1] = (
+        b"Content-Type: text/html\r\n\r\n<div>---------- Forwarded message ---------<br>"
+        b"From: <b>Sample Data</b> &lt;hr@sampledata.com&gt;<br>Subject: Interview<br></div>"
+    )
+    assert check(db, settings()).matched == 1
+    assert stored(db)[0].sender == "Sample Data <hr@sampledata.com>"
+    assert matches(db) == {"Interview": ["QA"]}
+
+
+def test_removing_a_job_from_the_tracker_removes_its_match(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    put(db, jobs["QA"])
+    server.add(1, "Hello", From="hr@sampledata.com")
+    check(db, settings())
+    with Session(db) as s:
+        s.execute(delete(Application))
+        s.commit()
+    assert matches(db) == {"Hello": []}
+
+
+def test_the_plain_text_part_is_used_and_attachments_are_not() -> None:
+    raw = (
+        b"Content-Type: multipart/mixed; boundary=X\r\n\r\n"
+        b"--X\r\nContent-Type: text/html\r\n\r\n<p>As HTML</p>\r\n"
+        b"--X\r\nContent-Type: text/plain; charset=no-such\r\n\r\nAs text\r\n"
+        b"--X\r\nContent-Type: text/plain\r\nContent-Disposition: attachment\r\n\r\nFile\r\n"
+        b"--X--\r\n"
+    )
+    assert mailbox.message_text(raw).strip() == "As text"
+    cut_off = raw[: raw.index(b"--X\r\nContent-Type: text/plain; charset")]
+    assert mailbox.message_text(cut_off).strip() == "As HTML"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"\xff\xfe\x00",
+        b"Content-Type: multipart/mixed\r\n\r\nno boundary",
+        b"Content-Type: text/plain; charset*=bad''%ff\r\n\r\nhello",
+        b"Content-Transfer-Encoding: base64\r\n\r\n!!!!",
+        b"Content-Disposition: \xff\r\nContent-Type: \xff/\xff\r\n\r\nx",
+        b"Content-Type: message/rfc822\r\n\r\nSubject: inner\r\n\r\ninner text",
+    ],
+)
+def test_any_message_can_be_read(raw: bytes) -> None:
+    assert isinstance(mailbox.message_text(raw), str)

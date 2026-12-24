@@ -448,6 +448,25 @@ class JobEmail(Base):
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JobEmailCandidate(Base):
+    """An application a job email can be about (JOB-118).
+
+    One row for an email is a match, several are a choice for the person, and none, once
+    ``job_email.matched_at`` is set, means that it matched nothing.
+    """
+
+    __tablename__ = "job_email_candidate"
+    __table_args__ = (Index("ix_job_email_candidate_application_id", "application_id"),)
+
+    job_email_id: Mapped[int] = mapped_column(
+        ForeignKey("job_email.id", ondelete="CASCADE"), primary_key=True
+    )
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("application.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class TailoredOutput(Base):
