@@ -1,7 +1,7 @@
 # Runbook: Connect the job mailbox, or it is not read
 
 - **Applies to:** `jobops.mailbox`, the worker's hourly check, `make mail-check`
-- **Last checked:** 2026-12-24 (JOB-117)
+- **Last checked:** 2026-12-24 (JOB-118)
 
 ## Symptoms
 
@@ -13,12 +13,37 @@
 
 It reads a **separate** mailbox that holds nothing but job emails, so it never sees your personal
 mail. The folder is opened read-only: messages stay unread and in place, and nothing is sent,
-moved or deleted. JobOps asks only for the sender, the subject, the arrival date and the message
-id, and stores those four in the `job_email` table. They are in your backups too.
+moved or deleted. JobOps stores four things in the `job_email` table: the sender, the subject, the
+arrival date and the message id. They are in your backups too. The text is read only to find out
+which application the email is about, and is never stored or logged.
 
 The worker checks when it starts and at 10 minutes past every hour. It goes on after the last
 message it stored, so it catches up after days off. The first check goes back 30 days. One check
 reads at most 200 messages.
+
+## Which application an email is about
+
+JobOps compares each email with the jobs you marked as applied. It is careful, because a wrong
+match is worse than none:
+
+| Result | When |
+| --- | --- |
+| Matched | The company has one application, or the email names the title of one |
+| To choose | The company has several, and the email does not say which |
+| Unmatched | No company you applied to is named where it counts |
+
+The company is taken from the sender. The subject counts when it is about an application, and the
+text only when the email came through a job system such as Greenhouse or Lever. For an email you
+forward by hand, the company's sender in the forwarded part is used.
+
+An unmatched email of the last 30 days is tried again after you mark a job as applied. To see the
+results:
+
+```sh
+docker compose exec db psql -U jobops -d jobops -c "SELECT e.received_at::date, e.sender, e.subject, count(c.*) AS jobs FROM job_email e LEFT JOIN job_email_candidate c ON c.job_email_id = e.id GROUP BY e.id ORDER BY e.id DESC LIMIT 20"
+```
+
+`jobs` is 1 for a match, more for a choice and 0 for unmatched.
 
 ## Check
 
@@ -34,6 +59,7 @@ docker compose logs worker | grep -i mailbox     # what the worker did
 | `could not reach` | Wrong host or port, or no internet | Compare with your mail provider's IMAP page |
 | `certificate verify failed` | Not the real server, or a program that inspects traffic | Do not go on; check the host name |
 | `has no folder` | Wrong `JOBOPS_MAIL_FOLDER` | Use the folder's exact name; Gmail labels are folders |
+| `unmatched` for a company you applied to | The job is not marked as applied, or the sender is unusual | Mark it as applied; it is tried again within the hour |
 | `0 new` but an email is missing | It was not forwarded | Check the forwarding filter and the spam folder |
 
 ## Fix
@@ -87,4 +113,4 @@ still unread in the mailbox. After `make up` the worker logs `mailbox checked`.
 
 - [Catch-up](catch-up.md): the worker's other schedules.
 - [Back up and restore](backup.md)
-- Code: `src/jobops/mailbox.py`, `src/jobops/worker.py`.
+- Code: `src/jobops/mailbox.py`, `src/jobops/mail_matching.py`, `src/jobops/worker.py`.
