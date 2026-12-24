@@ -11,8 +11,8 @@
 
 ## What a backup holds
 
-Everything in the database: jobs, scores, resumes, applications, notes, profiles as they were
-last synced, and stored job board answers. It does **not** hold `.env`, `profiles/`, `prompts/`
+Everything in the database: jobs, scores, resumes, applications, notes, senders and
+subjects from the job mailbox, profiles as they were last synced, and stored job board answers. It does **not** hold `.env`, `profiles/`, `prompts/`
 or `resumes/`: copy those yourself.
 
 A backup holds personal data. `backups/` is git-ignored; keep the bucket private.

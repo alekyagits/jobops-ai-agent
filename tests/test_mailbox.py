@@ -1,0 +1,397 @@
+"""The job mailbox (JOB-117), read by the real IMAP client from a small made-up server.
+
+The server knows only the commands that read. Anything that could change a message is refused
+and fails the test."""
+
+from __future__ import annotations
+
+import imaplib
+import logging
+import os
+import re
+import socketserver
+import ssl
+import subprocess
+import sys
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from procrastinate.testing import InMemoryConnector
+from pydantic import ValidationError
+from sqlalchemy import Engine, delete, select
+from sqlalchemy.orm import Session
+
+from jobops import mailbox, worker
+from jobops.db.models import JobEmail
+from jobops.mailbox import MailboxError, check, parse_headers
+from jobops.settings import Settings, get_settings
+
+SECRET = "made-up-password"  # noqa: S105
+ARRIVED = datetime(2026, 12, 24, 4, 30, tzinfo=UTC)
+READS = {"CAPABILITY", "LOGIN", "EXAMINE", "UID SEARCH", "UID FETCH", "LOGOUT"}
+
+
+@pytest.fixture(scope="module")
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@dataclass
+class FakeServer:
+    """What the server holds, and what it was asked."""
+
+    messages: dict[int, bytes] = field(default_factory=dict[int, bytes])
+    validity: int = 1
+    folder: str = "INBOX"
+    port: int = 0
+    commands: list[str] = field(default_factory=list[str])
+    gone: set[int] = field(default_factory=set[int])  # deleted between search and fetch
+    late_uid: bool = False  # some servers send the date after the headers
+    drop_on: str = ""  # hang up at this command
+
+    def add(self, uid: int, subject: str = "Thank you for applying", **headers: str) -> None:
+        lines = {
+            "From": "Example Corp <jobs@example.com>",
+            "Subject": subject,
+            "Message-ID": f"<{uid}@example.com>",
+            **{name.replace("_", "-"): value for name, value in headers.items()},
+        }
+        raw = "".join(f"{name}: {value}\r\n" for name, value in lines.items() if value)
+        self.messages[uid] = raw.encode() + b"\r\n"
+
+    def answer(self, line: str) -> tuple[bytes, str]:
+        """(untagged part, "OK ..." or "NO ...")"""
+        words = line.split()
+        name = " ".join(words[:2]).upper() if words[0].upper() == "UID" else words[0].upper()
+        self.commands.append(line.replace(SECRET, "***"))
+        if name not in READS:
+            return b"", "BAD read-only server"
+        if name == "CAPABILITY":
+            return b"* CAPABILITY IMAP4REV1\r\n", "OK"
+        if name == "LOGIN" and SECRET not in line:
+            return b"", f"NO wrong password {words[-1]}"
+        if name == "EXAMINE":
+            if line.split(" ", 1)[1] != f'"{self.folder}"':
+                return b"", "NO no such folder"
+            about = f"* {len(self.messages)} EXISTS\r\n* OK [UIDVALIDITY {self.validity}] ok\r\n"
+            return about.encode(), "OK [READ-ONLY] done"
+        if name == "UID SEARCH":
+            found = self.search(words[2:])
+            return f"* SEARCH {' '.join(map(str, found))}\r\n".encode(), "OK"
+        if name == "UID FETCH":
+            return self.fetch(int(words[2]), line), "OK"
+        return b"", "OK"
+
+    def search(self, words: list[str]) -> list[int]:
+        uids = sorted(self.messages, reverse=True)  # the order is up to the server
+        if words[0] == "SINCE":
+            datetime.strptime(words[1], "%d-%b-%Y")
+            return uids
+        first = int(words[1].removesuffix(":*"))
+        # As the standard says, "7:*" is the newest message even when that is below 7.
+        return [uid for uid in uids if uid >= min(first, max(uids))]
+
+    def fetch(self, uid: int, line: str) -> bytes:
+        assert "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)]" in line
+        if uid in self.gone:
+            return b""
+        raw = self.messages[uid]
+        date = b'INTERNALDATE "24-Dec-2026 10:00:00 +0530"'
+        body = b"BODY[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)] {%d}\r\n%s" % (len(raw), raw)
+        parts = (body, b" " + date) if self.late_uid else (date + b" ", body)
+        return b"* 1 FETCH (UID %d %s%s)\r\n" % (uid, *parts)
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
+    fake = FakeServer()
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            self.wfile.write(b"* OK ready\r\n")
+            for raw in self.rfile:
+                tag, line = raw.decode().strip().split(" ", 1)
+                if fake.drop_on and fake.drop_on in line:
+                    return
+                untagged, status = fake.answer(line)
+                self.wfile.write(untagged + f"{tag} {status} done\r\n".encode())
+                if line == "LOGOUT":
+                    return
+
+    def connect(host: str, port: int, *, ssl_context: Any, timeout: float) -> imaplib.IMAP4:
+        assert (host, port) == ("mail.example.com", 993)
+        assert ssl_context.verify_mode == ssl.CERT_REQUIRED
+        assert ssl_context.check_hostname
+        return imaplib.IMAP4("127.0.0.1", fake.port, timeout=5)
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler) as tcp:
+        tcp.daemon_threads = True
+        fake.port = tcp.server_address[1]
+        threading.Thread(target=tcp.serve_forever, args=(0.05,), daemon=True).start()
+        monkeypatch.setattr(imaplib, "IMAP4_SSL", connect)
+        yield fake
+        tcp.shutdown()
+
+
+def settings(**changes: Any) -> Settings:
+    values: dict[str, Any] = {
+        "jobops_mail_enabled": True,
+        "jobops_mail_host": "mail.example.com",
+        "jobops_mail_user": "Jobs@example.com",
+        "jobops_mail_password": SECRET,
+    }
+    return Settings(**(values | changes))
+
+
+@pytest.fixture
+def db(engine: Engine) -> Engine:
+    with engine.begin() as conn:
+        conn.execute(delete(JobEmail))
+    return engine
+
+
+def stored(engine: Engine) -> list[JobEmail]:
+    with Session(engine) as s:
+        return list(s.scalars(select(JobEmail).order_by(JobEmail.uid)))
+
+
+def counts(engine: Engine, **changes: Any) -> tuple[int, int]:
+    report = check(engine, settings(**changes))
+    return report.new, report.known
+
+
+def test_a_message_is_stored_once_and_the_next_check_goes_on_after_it(
+    db: Engine, server: FakeServer
+) -> None:
+    server.add(5)
+    server.add(6, "Interview")
+    assert counts(db) == (2, 0)
+    assert counts(db) == (0, 0)
+    server.add(9, "Offer")
+    assert counts(db) == (1, 0)
+
+    rows = stored(db)
+    assert [r.subject for r in rows] == ["Thank you for applying", "Interview", "Offer"]
+    assert rows[0].sender == "Example Corp <jobs@example.com>"
+    assert rows[0].message_id == "<5@example.com>"
+    assert rows[0].received_at == ARRIVED
+    searches = [c for c in server.commands if c.startswith("UID SEARCH")]
+    since = (datetime.now(UTC) - timedelta(days=30)).strftime("%d-%b-%Y")
+    assert searches == [f"UID SEARCH SINCE {since}", "UID SEARCH UID 7:*", "UID SEARCH UID 7:*"]
+
+
+def test_only_commands_that_read_are_sent(db: Engine, server: FakeServer) -> None:
+    server.add(1)
+    check(db, settings())
+    sent = {re.sub(r"^(UID \w+|\w+).*", r"\1", c) for c in server.commands}
+    assert sent <= READS
+    assert "EXAMINE" in sent
+
+
+def test_a_renumbered_mailbox_stores_nothing_twice(db: Engine, server: FakeServer) -> None:
+    server.add(5)
+    server.add(6)
+    check(db, settings())
+    server.validity = 2
+    server.messages = {1: server.messages[5], 2: server.messages[6]}
+    server.add(3, "New one", Message_ID="<new@example.com>")
+    assert counts(db) == (1, 2)
+    assert counts(db) == (0, 0)  # and the new numbers are where the next check goes on
+    assert len(stored(db)) == 3
+
+
+def test_another_mailbox_starts_from_its_own_beginning(db: Engine, server: FakeServer) -> None:
+    server.add(50)
+    check(db, settings())
+    server.messages.clear()
+    server.add(2)
+    assert counts(db, jobops_mail_user="other@example.com") == (1, 0)
+
+
+def test_many_messages_take_several_checks(
+    db: Engine, server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mailbox, "MAX_MESSAGES", 2)
+    for uid in (1, 2, 3):
+        server.add(uid)
+    first = check(db, settings())
+    assert (first.new, first.more) == (2, True)
+    assert [r.uid for r in stored(db)] == [1, 2]
+    second = check(db, settings())
+    assert (second.new, second.more) == (1, False)
+
+
+def test_a_message_deleted_meanwhile_and_a_late_date_are_fine(
+    db: Engine, server: FakeServer
+) -> None:
+    server.add(1)
+    server.add(2)
+    server.gone = {1}
+    server.late_uid = True
+    assert counts(db) == (1, 0)
+    assert stored(db)[0].received_at == ARRIVED
+
+
+def test_an_empty_mailbox_and_a_folder_with_a_space(db: Engine, server: FakeServer) -> None:
+    server.folder = "Job mail"
+    assert counts(db, jobops_mail_folder="Job mail") == (0, 0)
+
+
+def test_a_wrong_password_is_explained_without_showing_it(db: Engine, server: FakeServer) -> None:
+    for wrong in ("wrong-one", "wr\u00f6ng"):  # the server repeats the first; imaplib the second
+        with pytest.raises(MailboxError, match="refused the sign-in") as caught:
+            check(db, settings(jobops_mail_password=wrong))
+        assert wrong not in str(caught.value)
+        assert caught.value.__cause__ is None
+
+
+def test_other_failures_are_explained(
+    db: Engine, server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(MailboxError, match="no folder 'Jobs'"):
+        check(db, settings(jobops_mail_folder="Jobs"))
+    with pytest.raises(MailboxError, match="JOBOPS_MAIL_USER, JOBOPS_MAIL_PASSWORD"):
+        check(db, settings(jobops_mail_user="", jobops_mail_password=""))
+    server.add(1)
+    server.drop_on = "UID FETCH"
+    with pytest.raises(MailboxError, match="stopped answering"):
+        check(db, settings())
+
+    def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise ssl.SSLCertVerificationError("certificate verify failed")
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", refuse)
+    with pytest.raises(MailboxError, match=r"could not reach mail\.example\.com: .*certificate"):
+        check(db, settings())
+
+
+def test_nothing_personal_is_logged(
+    db: Engine, server: FakeServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    server.add(1, "Very private subject")
+    with caplog.at_level(logging.DEBUG):
+        check(db, settings())
+    assert "1 new" in caplog.text
+    for private in ("private subject", "example.com", SECRET):
+        assert private not in caplog.text
+
+
+def envelope(raw: str | bytes) -> mailbox.Envelope:
+    return parse_headers(1, raw if isinstance(raw, bytes) else raw.encode(), ARRIVED)
+
+
+def test_encoded_and_folded_headers_become_one_plain_line() -> None:
+    found = envelope(
+        "From: =?utf-8?q?Caf=C3=A9_Corp?= <jobs@example.com>\r\n"
+        "Subject: =?utf-8?b?WW91ciBhcHBsaWNhdGlvbg==?=\r\n for Backend\r\n\tEngineer\r\n"
+        "Message-ID:\r\n <a@example.com>\r\n\r\n"
+    )
+    assert found.sender == "Café Corp <jobs@example.com>"
+    assert found.subject == "Your application for Backend Engineer"
+    assert found.message_id == "<a@example.com>"
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        b"=?no-such-charset?q?hello?=",
+        b"=?utf-8?b?not base64!?=",
+        b"raw bytes \xff\xfe hello",
+        b"=?utf-8?q?null=00_and_=E2=80=AEturned?= hello",
+        b"hello " + b"x" * 5000,
+    ],
+)
+def test_any_subject_can_be_stored(db: Engine, server: FakeServer, subject: bytes) -> None:
+    server.messages[1] = b"Subject: " + subject + b"\r\nMessage-ID: <1@example.com>\r\n\r\n"
+    assert counts(db) == (1, 0)
+    kept = stored(db)[0].subject
+    assert len(kept) <= mailbox.MAX_TEXT
+    assert not re.search(r"[\x00-\x1f\u202e]", kept)
+
+
+def test_a_missing_or_huge_message_id_still_tells_messages_apart() -> None:
+    bare = envelope("From: a@example.com\r\nSubject: One\r\n\r\n")
+    other = envelope("From: a@example.com\r\nSubject: Two\r\n\r\n")
+    huge = envelope(f"Message-ID: <{'x' * 9000}@example.com>\r\n\r\n")
+    assert bare.message_id == envelope("From: a@example.com\r\nSubject: One\r\n\r\n").message_id
+    assert len({bare.message_id, other.message_id, huge.message_id}) == 3
+    assert all(len(e.message_id) < 100 for e in (bare, other, huge))
+
+
+def test_it_is_off_by_default_and_odd_folder_names_are_refused() -> None:
+    assert not Settings().jobops_mail_enabled
+    assert SECRET not in repr(settings())
+    for folder in ("", 'IN"BOX', "a\r\nLOGOUT", "a\\b"):
+        with pytest.raises(ValidationError):
+            settings(jobops_mail_folder=folder)
+
+
+@pytest.mark.parametrize("enabled", ["true", "false"])
+def test_the_hourly_check_is_scheduled_only_when_switched_on(enabled: str) -> None:
+    code = (
+        "from jobops.worker import app\n"
+        "print(sorted(t.periodic_id for t in app.periodic_registry.periodic_tasks.values()))"
+    )
+    env = {"JOBOPS_MAIL_ENABLED": enabled, "DATABASE_URL": "postgresql://nobody@127.0.0.1/none"}
+    out = subprocess.run(  # noqa: S603 - our own interpreter and code
+        [sys.executable, "-c", code],
+        env={**os.environ, **env},
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ("mail" in out.stdout) == (enabled == "true")
+
+
+@pytest.mark.anyio
+async def test_a_mailbox_that_cannot_be_read_is_only_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(_engine: object) -> None:
+        raise MailboxError("could not reach mail.example.com")
+
+    monkeypatch.setattr(mailbox, "check", broken)
+    monkeypatch.setattr(worker, "engine", lambda: None)
+    assert await worker.check_mail(0) == 0
+    assert "could not reach mail.example.com" in caplog.text
+
+
+@pytest.mark.anyio
+async def test_a_starting_worker_queues_one_check_when_switched_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connector = InMemoryConnector()
+    get_settings.cache_clear()
+    try:
+        with worker.app.replace_connector(connector):
+            assert not await worker.maybe_check_mail()
+            monkeypatch.setenv("JOBOPS_MAIL_ENABLED", "true")
+            get_settings.cache_clear()
+            assert [await worker.maybe_check_mail() for _ in range(2)] == [True, False]
+    finally:
+        get_settings.cache_clear()
+    assert [j["task_name"] for j in connector.jobs.values()] == ["mail.check"]
+
+
+def test_the_command_says_what_to_do_next(
+    db: Engine,
+    server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("jobops.db.make_engine", lambda: db)
+    monkeypatch.setattr(mailbox, "get_settings", lambda: settings(jobops_mail_enabled=False))
+    server.add(1)
+    assert mailbox.main(["check"]) == 0
+    out = capsys.readouterr().out
+    assert "1 new" in out
+    assert "JOBOPS_MAIL_ENABLED=true" in out
+    monkeypatch.setattr(mailbox, "get_settings", lambda: settings(jobops_mail_host=""))
+    assert mailbox.main(["check"]) == 1
+    assert "JOBOPS_MAIL_HOST" in capsys.readouterr().err

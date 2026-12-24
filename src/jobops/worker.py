@@ -23,6 +23,9 @@ boards over and over.
 The cleanup runs at 03:00, when a computer is often off. So a starting worker also queues
 one cleanup when none has finished in the last ``CLEANUP_EVERY`` (JOB-68).
 
+With ``JOBOPS_MAIL_ENABLED=true`` the worker also reads the job mailbox, once at the start and
+then every hour (JOB-117). A mailbox that cannot be read is a warning; runs carry on.
+
 Sleep (JOB-77): Procrastinate waits for the next slot with a timer that stops while the
 computer sleeps, so after waking it fires hours late and skips the slots it missed. So a
 running worker also makes both checks above by the real clock, every ``CHECK_EVERY``.
@@ -65,6 +68,8 @@ RETENTION_CRON = "0 3 * * *"
 #: A starting worker queues a cleanup when none has finished for this long (JOB-68).
 CLEANUP_EVERY = timedelta(hours=24)
 CLEANUP_TASKS = ("retention.purge", "retention.catch_up")
+#: Every hour, away from the full hours of the ingest slots.
+MAIL_CRON = "10 * * * *"
 #: How often a running worker looks for missed work, in seconds (JOB-77).
 CHECK_EVERY = 60.0
 #: The running checks leave a task alone for this long after its last queue event. That
@@ -115,6 +120,23 @@ async def scheduled_retention(timestamp: int) -> int:
 async def catch_up_retention() -> int:
     """The same cleanup, queued by a starting worker when the daily one was missed."""
     return await scheduled_retention(0)
+
+
+@app.task(name="mail.check", queueing_lock="mail")
+async def check_mail(timestamp: int = 0) -> int:
+    """Store new messages of the job mailbox. Returns how many were new."""
+    from jobops.mailbox import MailboxError, check
+
+    try:
+        report = await asyncio.to_thread(check, engine())
+    except MailboxError as exc:
+        log.warning("the job mailbox was not read, trying again within the hour: %s", exc)
+        return 0
+    return report.new
+
+
+if get_settings().jobops_mail_enabled:  # a switched-off mailbox leaves no jobs in the queue
+    app.periodic(cron=MAIL_CRON, periodic_id="mail", tzinfo=ZONE)(check_mail)
 
 
 def last_slot(now: datetime) -> datetime:
@@ -224,6 +246,19 @@ async def maybe_clean_up(now: datetime | None = None) -> bool:
     return True
 
 
+async def maybe_check_mail() -> bool:
+    """Queue one mailbox check if the mailbox is switched on. Returns True if queued."""
+    if not get_settings().jobops_mail_enabled:
+        return False
+    from procrastinate.exceptions import AlreadyEnqueued
+
+    try:
+        await check_mail.defer_async()
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
 def recently_active(db: Engine, tasks: Sequence[str], since: datetime) -> bool:
     """True when a job of these tasks was queued, started or ended after ``since``."""
     with Session(db) as s:
@@ -264,6 +299,7 @@ async def main_async() -> None:
         await recover()
         await maybe_catch_up()
         await maybe_clean_up()
+        await maybe_check_mail()
         watch = asyncio.create_task(watch_clock())
         try:
             await app.run_worker_async(install_signal_handlers=True)

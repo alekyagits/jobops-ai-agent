@@ -427,6 +427,29 @@ class JobNote(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class JobEmail(Base):
+    """One message in the job mailbox, stored once (JOB-117). Never its text.
+
+    ``mailbox``, ``uid_validity`` and ``uid`` say where it was last seen, so that the next
+    check goes on from there. ``sender`` and ``subject`` were written by a stranger.
+    """
+
+    __tablename__ = "job_email"
+    __table_args__ = (Index("ix_job_email_mailbox", "mailbox", "uid_validity", "uid"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    mailbox: Mapped[str] = mapped_column(Text)
+    uid_validity: Mapped[int] = mapped_column(BigInteger)
+    uid: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[str] = mapped_column(Text, unique=True)
+    sender: Mapped[str] = mapped_column(Text)
+    subject: Mapped[str] = mapped_column(Text)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class TailoredOutput(Base):
     """Resume content tailored to one posting for one profile (R9, JOB-51).
 

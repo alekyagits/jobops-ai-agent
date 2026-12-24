@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -30,6 +30,7 @@ help:
 	@echo backup - save the database to backups/, and to the bucket if one is set
 	@echo backups - list the backups here and in the bucket
 	@echo restore - fill an empty database: make restore FILE=name.dump [TO=new_database]
+	@echo mail-check - read new messages from the job mailbox once
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - lockfile matches pyproject, ruff, format check and pyright
 	@echo skills-backfill - re-read what each stored job can be searched by, DRY=1 to only count
@@ -102,6 +103,9 @@ discover:
 
 discover-list:
 	uv run python -m jobops.discovery list $(if $(ALL),--all)
+
+mail-check:
+	uv run python -m jobops.mailbox check
 
 backup:
 	uv run python -m jobops.backup create
