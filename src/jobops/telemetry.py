@@ -43,10 +43,11 @@ from jobops import __version__
 # Fields every LogRecord has; anything else passed via `extra=` is copied into the JSON.
 _RESERVED = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
 
-# Health checks run every few seconds; keep them out of traces. The address Google sends the
-# browser back to holds a one-time sign-in code: keep that out of traces and logs too.
-SIGN_IN_CALLBACK = "/sign-in/google/callback"
-EXCLUDED_URLS = f"healthz,{SIGN_IN_CALLBACK}"
+# These addresses hold a one-time code or token: the one Google sends the browser back to, and
+# the links in emails. Keep them out of traces and logs.
+SECRET_ADDRESSES = ("/sign-in/google/callback", "/sign-in/activate", "/sign-in/reset")
+# Health checks run every few seconds; keep them out of traces too.
+EXCLUDED_URLS = ",".join(("healthz", *SECRET_ADDRESSES))
 
 
 _log_fields: ContextVar[Mapping[str, object] | None] = ContextVar("log_fields", default=None)
@@ -73,12 +74,12 @@ class ContextFilter(logging.Filter):
 
 
 class NoSignInCode(logging.Filter):
-    """Cut the query off that address in uvicorn's access log."""
+    """Cut the query off those addresses in uvicorn's access log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         match record.args:
-            case (client, method, str(path), *rest) if path.startswith(SIGN_IN_CALLBACK):
-                record.args = (client, method, SIGN_IN_CALLBACK, *rest)
+            case (client, method, str(path), *rest) if path.startswith(SECRET_ADDRESSES):
+                record.args = (client, method, path.partition("?")[0], *rest)
             case _:
                 pass
         return True

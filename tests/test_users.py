@@ -90,7 +90,16 @@ PERSONAL = {
 }
 PARTLY_SHARED = {"posting", "posting_source", "job_skills"}
 SHARED_TABLES = {"company"}
-SYSTEM_ONLY = {"run", "raw_fetch", "discovered_company", "user_session", "agent_key"}
+SYSTEM_ONLY = {
+    "run",
+    "raw_fetch",
+    "discovered_company",
+    "user_session",
+    "agent_key",
+    "user_password",
+    "email_link",
+    "sign_in_try",
+}
 
 
 def profile_file(folder: Path, slug: str) -> Path:

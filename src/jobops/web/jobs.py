@@ -32,6 +32,7 @@ from starlette.datastructures import QueryParams
 
 from jobops.decisions import ACTIONS, Action, decide
 from jobops.notes import MAX_LENGTH, find_note, save_note
+from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
 from jobops.postings.skills import default_index
 from jobops.resume import render
@@ -48,9 +49,11 @@ from jobops.scoring.ranking import (
     ranked_jobs,
     skill_counts,
 )
+from jobops.settings import get_settings
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.password import password_router
 from jobops.web.sign_in import sign_in_router
 from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
@@ -266,16 +269,22 @@ def _posting_id(text: str) -> int | None:
 
 
 def _signed_in(request: Request) -> dict[str, Any]:
-    """For the header of every page: who is signed in, if anybody."""
-    return {"signed_in": getattr(request.state, "signed_in", None)}
+    """For every page: who is signed in, if anybody, and the ways to sign in."""
+    settings = get_settings()
+    return {
+        "signed_in": getattr(request.state, "signed_in", None),
+        "with_google": settings.google_sign_in_on,
+        "with_password": settings.password_sign_in_on,
+    }
 
 
 def jobs_router(
     system: Engine,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     google: httpx.BaseTransport | None = None,
+    post: Callable[[Mail], object] = send,
 ) -> APIRouter:
-    """Every page. ``google`` replaces the network to Google in tests."""
+    """Every page. ``google`` and ``post`` replace Google and the mail server in tests."""
     router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
     templates = Jinja2Templates(directory=HERE / "templates", context_processors=[_signed_in])
     visit = visits(system)
@@ -582,6 +591,7 @@ def jobs_router(
 
     # Before the next route, which takes every other POST under a job.
     router.include_router(sign_in_router(system, templates, clock, google))
+    router.include_router(password_router(system, templates, clock, post))
     router.include_router(tailor_router(system, templates, clock))
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])

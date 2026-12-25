@@ -66,6 +66,15 @@ def ask_to_sign_in(request: Request) -> HTTPException:
     return HTTPException(303, "sign in first", headers=HEADERS | {"Location": SIGN_IN})
 
 
+def let_in(system: Engine, request: Request, user_id: int, now: datetime) -> Response:
+    """Start a session for a user who has shown who they are, and go to the job list."""
+    log.info("signed in", extra={"user_id": user_id})
+    token = start_session(system, user_id, now, request.cookies.get(_cookie("session"), ""))
+    response = RedirectResponse("/", status_code=303, headers=HEADERS)
+    _set_cookie(response, "session", token, int(LONGEST.total_seconds()))
+    return response
+
+
 def signed_in_only(system: Engine) -> Callable[[Request], None]:
     """For a page that shows nobody's data, but is not for strangers either."""
 
@@ -109,7 +118,7 @@ def sign_in_router(
     @router.get("/sign-in/google")
     def to_google(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
         settings = get_settings()
-        if not settings.sign_in_on:
+        if not settings.google_sign_in_on:
             return go("/")
         # Google comes back to JOBOPS_APP_URL. A cookie set for localhost is not sent to
         # 127.0.0.1, so begin there too.
@@ -123,7 +132,7 @@ def sign_in_router(
 
     @router.get(CALLBACK)
     def from_google(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
-        if not get_settings().sign_in_on:
+        if not get_settings().google_sign_in_on:
             return go("/")
         attempt = Attempt.from_cookie(request.cookies.get(_cookie("attempt"), ""))
         now = clock()
@@ -140,15 +149,7 @@ def sign_in_router(
                     request, "This Google account is not invited. Try another one.", 403
                 )
             else:
-                log.info("signed in", extra={"user_id": user_id})
-                old = request.cookies.get(_cookie("session"), "")
-                response = go("/")
-                _set_cookie(
-                    response,
-                    "session",
-                    start_session(system, user_id, now, old),
-                    int(LONGEST.total_seconds()),
-                )
+                response = let_in(system, request, user_id, now)
         _set_cookie(response, "attempt", "", 0)  # each attempt works once
         return response
 

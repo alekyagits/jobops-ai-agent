@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_sign_in.html" import alert, password_field %}
+{% block title %}Activate your account - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Activate your account</h1>
+  {{ alert(problem) }}
+  <p>Type the password you chose when you signed up.</p>
+  <form method="post" action="/sign-in/activate">
+    <input type="hidden" name="token" value="{{ token }}">
+    {{ password_field("JobOps password") }}
+    <button type="submit">Activate</button>
+  </form>
+  <p class="links">Did not sign up yourself, or forgot it? <a href="/sign-up">Sign up again</a></p>
+</section>
+{% endblock %}

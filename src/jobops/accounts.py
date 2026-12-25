@@ -33,7 +33,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db import make_engine
-from jobops.db.models import AgentKey, User, UserSession
+from jobops.db.models import AgentKey, EmailLink, User, UserPassword, UserSession
 
 IDLE = timedelta(days=7)
 LONGEST = timedelta(days=30)
@@ -180,10 +180,17 @@ def _user(s: Session, name: str) -> User:
     return user
 
 
-def invite(engine: Engine, name: str, email: str) -> bool:
-    """Let this Google address sign in as ``name``. True when the user is new.
+def _lock(s: Session, user_id: int) -> None:
+    """End their sessions, password and links."""
+    for table in (UserSession, UserPassword, EmailLink):
+        s.execute(delete(table).where(table.user_id == user_id))
 
-    Another address than before signs the user out and forgets the earlier account."""
+
+def invite(engine: Engine, name: str, email: str) -> bool:
+    """Let this address sign up and sign in as ``name``. True when the user is new.
+
+    Another address than before signs the user out, and forgets the Google account and the
+    password."""
     email = email.strip().lower()
     if not NAME.fullmatch(name):
         raise AccountError("NAME must be lowercase letters, digits and dashes, such as bela")
@@ -199,7 +206,7 @@ def invite(engine: Engine, name: str, email: str) -> bool:
             s.add(User(name=name, email=email))
         elif user.email != email:
             user.email, user.google_sub = email, None
-            s.execute(delete(UserSession).where(UserSession.user_id == user.id))
+            _lock(s, user.id)
         s.commit()
     return new
 
@@ -221,7 +228,7 @@ def uninvite(engine: Engine, name: str) -> None:
     with Session(engine) as s:
         user = _user(s, name)
         user.email = user.google_sub = None
-        s.execute(delete(UserSession).where(UserSession.user_id == user.id))
+        _lock(s, user.id)
         s.execute(delete(AgentKey).where(AgentKey.user_id == user.id))
         s.commit()
 
@@ -238,16 +245,18 @@ def overview(engine: Engine, now: datetime) -> list[str]:
             .scalar_subquery()
         )
         rows = s.execute(
-            select(User, live, AgentKey.user_id)
+            select(User, live, AgentKey.user_id, UserPassword.user_id)
             .outerjoin(AgentKey, AgentKey.user_id == User.id)
+            .outerjoin(UserPassword, UserPassword.user_id == User.id)
             .order_by(User.id)
         ).all()
     return [
         f"{user.name}: {user.email or 'not invited'}"
-        + (", never signed in" if user.email and not user.google_sub else "")
+        + (", never signed in" if user.email and not (user.google_sub or password) else "")
+        + (", has a password" if password else "")
         + f", signed in on {sessions} browser(s)"
         + (", has an agent key" if key else "")
-        for user, sessions, key in rows
+        for user, sessions, key, password in rows
     ]
 
 
@@ -264,7 +273,7 @@ def main(argv: list[str] | None = None) -> None:
         match args.command:
             case "invite":
                 new = invite(engine, args.name, args.email)
-                print(f"{args.name} can sign in now" + (" (a new user)" if new else ""))
+                print(f"{args.name} can sign up or sign in now" + (" (a new user)" if new else ""))
             case "sign-out":
                 print(f"{args.name} is signed out of {sign_out(engine, args.name)} browser(s)")
             case "uninvite":
