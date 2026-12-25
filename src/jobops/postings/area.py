@@ -32,8 +32,9 @@ from opentelemetry import trace
 from sqlalchemy import Engine, and_, delete, exists, func, select
 
 from jobops.db.models import Posting, PostingSource
-from jobops.postings.location import canonical_city
+from jobops.postings.location import canonical_city, parse_location
 from jobops.postings.schema import NormalizedPosting
+from jobops.postings.us_places import COUNTRY as UNITED_STATES
 from jobops.retention import _tracked  # pyright: ignore[reportPrivateUsage]
 from jobops.settings import get_settings
 
@@ -42,11 +43,15 @@ tracer = trace.get_tracer(__name__)
 
 
 def canonical_label(label: str) -> str:
-    """``"Bangalore,  India"`` -> ``"Bengaluru, India"``; other labels only lose extra spaces."""
+    """``"Bangalore,  India"`` -> ``"Bengaluru, India"``, ``"Austin, TX"`` -> ``"Austin, TX, United
+    States"``; other labels only lose extra spaces."""
     text = " ".join(label.split())
     place, sep, rest = text.partition(",")
     city = canonical_city(place)
-    return f"{city}{sep}{rest}" if city else text
+    if city:
+        return f"{city}{sep}{rest}"
+    places = parse_location([text]).places
+    return places[0].label if len(places) == 1 and places[0].country == UNITED_STATES else text
 
 
 def target_area(labels: Iterable[str] | None = None) -> frozenset[str]:

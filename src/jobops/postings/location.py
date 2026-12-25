@@ -9,8 +9,10 @@ Sources write places in many ways: "Bangalore, IND", "Bengaluru, Karnataka, Indi
 * Remote places say where the remote work is allowed: ``Remote, India``,
   ``Remote, Anywhere`` (no country given, or "worldwide"), ``Remote, APAC``, or the
   place the source named (``Remote, United States``).
-* Other places are kept as written, with spaces tidied. Only India is canonicalised:
-  that is where the profiles look (Hyderabad, Bangalore, remote India).
+* US places get one label each: ``Austin, TX, United States``, ``Texas, United States`` or
+  ``United States`` (``jobops.postings.us_places``). Remote work that names a state keeps it:
+  ``Remote, TX, United States`` is not open to the whole country.
+* Other places are kept as written, with spaces tidied.
 
 Work mode comes from the source's own flag when it has one (Lever, Ashby), then from
 words in the location ("Hybrid in ...", "Onsite in ...", "Remote - ..."), then from clear
@@ -28,11 +30,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
+from jobops.postings.us_places import COUNTRY as UNITED_STATES
+from jobops.postings.us_places import read_us
+
 log = logging.getLogger(__name__)
 
 WorkMode = Literal["onsite", "hybrid", "remote", "unknown"]
 WORK_MODES: tuple[WorkMode, ...] = ("onsite", "hybrid", "remote", "unknown")
-RemoteScope = Literal["india", "anywhere", "apac", "elsewhere"]
+RemoteScope = Literal["india", "us", "anywhere", "apac", "elsewhere"]
 
 #: Canonical Indian city -> spellings seen in postings (regex fragments).
 CITY_ALIASES: dict[str, tuple[str, ...]] = {
@@ -94,7 +99,6 @@ REMOTE_WORDS = re.compile(
     re.I,
 )
 REMOTE_SEP = re.compile(r"[()\[\]/|,;:]|\s-\s|-")
-US = re.compile(r"^(?:US|USA|U\.S\.A?\.?)$", re.I)
 
 #: Description phrases that state the work arrangement outright.
 DESC_HYBRID = re.compile(
@@ -135,7 +139,7 @@ class Place:
 
     label: str
     city: str | None = None
-    in_india: bool = False
+    country: str | None = None  # "India" or "United States"; other countries are not read
     remote: bool = False
     scope: RemoteScope | None = None  # set on remote places only
 
@@ -155,9 +159,9 @@ class LocationInfo:
 
     @property
     def remote_scope(self) -> RemoteScope | None:
-        """Widest remote reach: anywhere, then India, then APAC, then elsewhere."""
+        """Widest remote reach: anywhere, then a country we search, APAC, elsewhere."""
         scopes = {p.scope for p in self.places if p.remote}
-        for scope in ("anywhere", "india", "apac", "elsewhere"):
+        for scope in ("anywhere", "india", "us", "apac", "elsewhere"):
             if scope in scopes:
                 return scope
         return None
@@ -208,26 +212,37 @@ def _parse_part(part: str) -> tuple[list[Place], WorkMode | None]:
 
     cities = [city for city, pattern in _CITIES if pattern.search(part)]
     in_india = bool(cities) or bool(INDIA.search(part))
-    if remote:
-        label, scope = _remote_place(part, in_india)
-        return [Place(label, None, in_india, True, scope)], hint
+    if in_india and remote:
+        return [Place("Remote, India", None, "India", True, "india")], hint
     if cities:
-        return [Place(f"{city}, India", city, True) for city in cities], hint
+        return [Place(f"{city}, India", city, "India") for city in cities], hint
     if in_india:
-        return [Place("India", None, True)], hint
+        return [Place("India", None, "India")], hint
+    american = read_us(part, remote)
+    if remote or (american and ANYWHERE.search(part)):  # "Anywhere in the US" is remote too
+        if american:
+            states = dict.fromkeys(p.state for p in american)
+            return [_remote_us(state) for state in states], hint or "remote"
+        label, scope = _remote_place(part)
+        return [Place(label, None, None, True, scope)], hint
+    if american:
+        return [Place(p.label, p.city, UNITED_STATES) for p in american], hint
     label = _strip_mode_words(part)
     return ([Place(label)] if label else []), hint
 
 
-def _remote_place(part: str, in_india: bool) -> tuple[str, RemoteScope]:
-    if in_india:
-        return "Remote, India", "india"
+def _remote_us(state: str | None = None) -> Place:
+    label = ", ".join(x for x in ("Remote", state, UNITED_STATES) if x)
+    return Place(label, None, UNITED_STATES, True, "us")
+
+
+def _remote_place(part: str) -> tuple[str, RemoteScope]:
     if ANYWHERE.search(part):
         return "Remote, Anywhere", "anywhere"
     if APAC.search(part):
         return "Remote, APAC", "apac"
     pieces = (" ".join(p.split()) for p in REMOTE_SEP.split(REMOTE_WORDS.sub(" ", part)))
-    rest = [("United States" if US.match(p) else p) for p in pieces if p]
+    rest = [p for p in pieces if p]
     if not rest:
         return "Remote, Anywhere", "anywhere"
     return "Remote, " + ", ".join(dict.fromkeys(rest)), "elsewhere"
@@ -262,7 +277,10 @@ def _work_mode(
 
 
 def _remote_if_mode(place: Place, mode: WorkMode) -> Place:
-    """A remote-flagged posting placed in an Indian city is remote within India."""
-    if mode == "remote" and not place.remote and place.in_india:
-        return Place("Remote, India", None, True, True, "india")
+    """A remote-flagged posting placed in a city is remote within that city's country."""
+    if mode == "remote" and not place.remote:
+        if place.country == "India":
+            return Place("Remote, India", None, "India", True, "india")
+        if place.country == UNITED_STATES:
+            return _remote_us()
     return place

@@ -76,13 +76,13 @@ def normalize_title(title: str) -> str:
 
 
 def fingerprint(posting: NormalizedPosting) -> str:
+    return job_key(posting.company, posting.title, posting.locations)
+
+
+def job_key(company: str, title: str, locations: Iterable[str]) -> str:
     """SHA-256 of company, normalized title and the sorted canonical locations."""
     key = json.dumps(
-        [
-            normalize_company(posting.company),
-            normalize_title(posting.title),
-            sorted(set(posting.locations)),
-        ],
+        [normalize_company(company), normalize_title(title), sorted(set(locations))],
         separators=(",", ":"),
     )
     return hashlib.sha256(key.encode()).hexdigest()
