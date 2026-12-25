@@ -4,7 +4,9 @@
 <h1>No such profile</h1>
 <p class="empty">Pick one of the profiles above, or <a href="/">go to the first one</a>.</p>
 {% else %}
-<h1>No profiles yet</h1>
-<p class="empty">Copy <code>profiles/example.yaml</code> to <code>profiles/&lt;id&gt;.yaml</code>, edit it, then run <code>make profiles</code>.</p>
+<h1>Welcome to JobOps</h1>
+<p class="empty">Say where you want to work and upload your resume. JobOps then finds jobs that fit it.</p>
+<p><a class="open here" href="/start">Get started</a></p>
+{% if not signed_in %}<p class="empty">Or write a profile file: copy <code>profiles/example.yaml</code> to <code>profiles/&lt;id&gt;.yaml</code>, edit it, then run <code>make profiles</code>.</p>{% endif %}
 {% endif %}
 {% endblock %}

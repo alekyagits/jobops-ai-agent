@@ -28,6 +28,7 @@ from jobops.db.models import (
     EvalResult,
     JobEmail,
     JobEmailCandidate,
+    Onboarding,
     Posting,
     PostingSource,
     Prescore,
@@ -87,6 +88,7 @@ PERSONAL = {
     "eval_label",
     "job_email",
     "job_email_candidate",
+    "onboarding",
 }
 PARTLY_SHARED = {"posting", "posting_source", "job_skills"}
 SHARED_TABLES = {"company"}
@@ -142,7 +144,7 @@ def people(engine: Engine, tmp_path: Path) -> Iterator[People]:
     def wipe() -> None:
         with Session(engine) as s:
             s.execute(delete(User).where(User.name != "owner"))
-            for table in (Profile, JobEmail, Posting):
+            for table in (Profile, JobEmail, Posting, Onboarding):
                 s.execute(delete(table))
             s.commit()
 
@@ -223,6 +225,9 @@ def fill(p: People) -> None:
                     rules_version=1,
                     weights={},
                     details={"top": MARK},
+                ),
+                Onboarding(
+                    user_id=p.asha, region=MARK, locations=[], resume_text=MARK, updated_at=NOW
                 ),
                 email,
                 JobEmail(user_id=p.asha, kind="unclear", **mail(2, f"{MARK} unmatched")),
@@ -313,7 +318,8 @@ def test_no_page_or_button_reaches_ashas_data(
         about = f"{method} {address}: {answer.status_code}"
         assert answer.status_code < 500, about
         assert MARK not in answer.text and "asha" not in answer.text, about
-        if who == "asha" and path not in FORMS:
+        # A new user's pages take no profile from the address
+        if who == "asha" and path not in FORMS and not path.startswith("/start"):
             assert answer.status_code == 404, about
         if who != "asha" and str(people.jobs[PRIVATE]) in path.split("/"):
             assert answer.status_code == 404 or "/email/" in path, about
@@ -456,6 +462,8 @@ def test_a_change_that_forgets_whose_rows_leaves_the_others(people: People, tabl
     for statement in (f"DELETE FROM {table}", f"UPDATE {table} SET id = -id"):  # noqa: S608
         if table == "job_email_candidate":
             statement = statement.replace("id = -id", "application_id = -1")
+        if table == "onboarding":
+            statement = statement.replace("id = -id", "user_id = -1")
         try:
             with people.as_bela.begin() as conn:
                 assert conn.execute(text(statement)).rowcount >= 0

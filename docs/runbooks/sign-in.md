@@ -98,6 +98,15 @@ From then on every sign-in asks for a code. Agents are not affected: they use th
   make new-phone NAME=bela
   ```
 
+## A new user's first pages
+
+A user without a profile sees **Get started**: they pick a country, places and ways to work, then
+upload one resume (Word or PDF, up to 5 MB). JobOps keeps only its text. They can pick from the
+countries in `JOBOPS_REGIONS` and the places in `JOBOPS_TARGET_LOCATIONS`, or the ones each country
+brings along. Checking the details and creating the profile is still to come (JOB-126).
+
+If a file is refused, the page says why. For "cannot be read", saving it again from Word helps.
+
 ## Give a user's agent its key
 
 `JOBOPS_MCP_TOKEN` in `.env` belongs to the user in `JOBOPS_USER`. Everyone else gets a key:
@@ -156,6 +165,7 @@ Open JobOps in a private window: it shows the sign-in page. After the code, your
 
 ## Related
 
+- [ADR 0015: Uploaded resumes are read in a process of their own](../adr/0015-uploaded-resumes-are-read-in-a-process-of-their-own.md)
 - [ADR 0014: A code at every sign-in](../adr/0014-a-code-at-every-sign-in.md)
 - [ADR 0013: Passwords with an activation link](../adr/0013-passwords-with-an-activation-link.md)
 - [ADR 0012: Sign in with Google](../adr/0012-sign-in-with-google.md)

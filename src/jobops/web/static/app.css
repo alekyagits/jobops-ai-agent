@@ -1075,6 +1075,19 @@ summary::marker { color: var(--muted); }
 .sign-in .links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-5) 0 0; font-size: var(--step--1); }
 .sign-in .or { margin: var(--space-5) 0; color: var(--muted); font-size: var(--step--1); text-align: center; }
 
+/* The first pages of a new user */
+
+.open.here::after { content: none; }
+.start fieldset { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.start legend { margin-bottom: var(--space-2); padding: 0; font-size: 1rem; font-weight: 600; }
+.start .tick { display: flex; align-items: center; gap: var(--space-2); min-height: 2rem; font-size: 1rem; font-weight: 400; }
+.start legend .tick { font-weight: 600; }
+.start .tick input { width: 1.125rem; min-height: 0; height: 1.125rem; margin: 0; accent-color: var(--accent); }
+.start fieldset:has(input[type="radio"]) > .tick { margin-left: var(--space-5); }
+.read { max-width: var(--measure); max-height: 24rem; overflow: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font: inherit; font-size: var(--step--1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.start-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-5); font-size: var(--step--1); }
+.start-more button { border: 0; padding: 0; background: none; color: var(--error); font: inherit; text-decoration: underline; cursor: pointer; }
+
 /* Narrow screens */
 
 @media (max-width: 30rem) {

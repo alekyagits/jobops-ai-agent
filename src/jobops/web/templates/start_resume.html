@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Your resume - JobOps{% endblock %}
+{% block main %}
+<h1>{% if saved.resume_text %}Your resume is in{% else %}Upload your resume{% endif %}</h1>
+<p class="intro">Step 2 of 3. {% if saved.resume_text %}This is what JobOps read. If parts are missing, upload another file.{% else %}JobOps keeps its text and deletes the file. Only you can see it.{% endif %}</p>
+{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+{% if saved.resume_text %}
+<pre class="read" tabindex="0" aria-label="The text of your resume">{{ saved.resume_text }}</pre>
+<p class="notice" role="status">Step 3, checking your details, comes with the next update of JobOps. Your answers are saved until then.</p>
+{% endif %}
+<form class="add start" method="post" action="/start/resume" enctype="multipart/form-data">
+  <label>{% if saved.resume_text %}Another file{% else %}Word (.docx) or PDF, up to 5 MB{% endif %}
+    <input type="file" name="resume" required accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+  </label>
+  <div><button class="primary" type="submit">Upload</button></div>
+</form>
+<div class="start-more">
+  <a href="/start">Change country or places</a>
+  <form method="post" action="/start/forget"><button type="submit">Delete my answers{% if saved.resume_text %} and resume{% endif %}</button></form>
+</div>
+{% endblock %}
