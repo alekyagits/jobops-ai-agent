@@ -132,6 +132,44 @@ class SignInTry(Base):
     tried_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Authenticator(Base):
+    """The authenticator app of a user (``jobops.second_step``, JOB-123). ``secret`` is
+    encrypted; a code of ``last_step`` or earlier was used already."""
+
+    __tablename__ = "authenticator"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    secret: Mapped[str] = mapped_column(String(200))
+    last_step: Mapped[int] = mapped_column(BigInteger)
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BackupCode(Base):
+    """A code for a user without their phone; using it deletes it (JOB-123)."""
+
+    __tablename__ = "backup_code"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class PendingSignIn(Base):
+    """A sign-in after its first step, which opens no page yet (JOB-123). ``new_secret`` is
+    the encrypted secret of the app to connect, for a user who has none."""
+
+    __tablename__ = "pending_sign_in"
+    __table_args__ = (Index("ix_pending_sign_in_user_id", "user_id"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    new_secret: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AgentKey(Base):
     """The key a user's agent sends to the MCP server, as a hash (JOB-101)."""
 

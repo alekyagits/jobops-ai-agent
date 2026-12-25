@@ -54,6 +54,7 @@ from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.password import password_router
+from jobops.web.second_step import second_step_router
 from jobops.web.sign_in import sign_in_router
 from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
@@ -592,6 +593,7 @@ def jobs_router(
     # Before the next route, which takes every other POST under a job.
     router.include_router(sign_in_router(system, templates, clock, google))
     router.include_router(password_router(system, templates, clock, post))
+    router.include_router(second_step_router(system, templates, clock))
     router.include_router(tailor_router(system, templates, clock))
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])

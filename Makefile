@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check users invite uninvite sign-out agent-key email-test
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check users invite uninvite sign-out agent-key email-test secret-key new-phone
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -35,6 +35,8 @@ help:
 	@echo invite - let an address sign up and sign in: make invite NAME=bela EMAIL=address
 	@echo uninvite - end their sign-in and agent key, keep their data: make uninvite NAME=bela
 	@echo sign-out - end all their sessions: make sign-out NAME=bela
+	@echo secret-key - create the key that protects the authenticator secrets, in .env
+	@echo new-phone - let a user connect a new authenticator app: make new-phone NAME=bela
 	@echo email-test - send a test email: make email-test TO=address
 	@echo agent-key - new key for their agent, shown once: make agent-key NAME=bela [OFF=1]
 	@echo test  - run the test suite (database tests need the stack up)
@@ -124,6 +126,12 @@ uninvite:
 
 sign-out:
 	uv run python -m jobops.accounts sign-out "$(NAME)"
+
+secret-key:
+	uv run python scripts/set_secret_key.py
+
+new-phone:
+	uv run python -m jobops.accounts new-phone "$(NAME)"
 
 email-test:
 	uv run python -m jobops.outbox "$(TO)"

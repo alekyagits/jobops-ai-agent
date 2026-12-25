@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     jobops_smtp_port: int = Field(default=465, ge=1, le=65535)
     jobops_smtp_user: str = Field(default="", pattern=r"^([^@\s<>]+@[^@\s<>]+)?$")
     jobops_smtp_password: SecretStr = SecretStr("")
+    #: Encrypts the authenticator secrets in the database (JOB-123). ``make secret-key``
+    #: creates it; with another key, every user has to connect their app again.
+    jobops_secret_key: SecretStr = SecretStr("")
     #: Whose data the mailbox, the tailor helper, ``make profiles`` and ``JOBOPS_MCP_TOKEN``
     #: use, and without a sign-in also the pages (JOB-100). The database starts with ``owner``.
     jobops_user: str = Field(default="owner", min_length=1, max_length=64)
@@ -156,6 +159,14 @@ class Settings(BaseSettings):
             )
         return token
 
+    @field_validator("jobops_secret_key")
+    @classmethod
+    def _whole_secret_key(cls, key: SecretStr) -> SecretStr:
+        value = key.get_secret_value()
+        if value and not re.fullmatch(r"[A-Za-z0-9_-]{43}=", value):
+            raise ValueError("JOBOPS_SECRET_KEY is not a key that make secret-key created")
+        return key
+
     @model_validator(mode="after")
     def _token_off_only_here(self) -> Settings:
         others = sorted(set(self.jobops_allowed_hosts) - set(LOCAL_HOSTS))
@@ -188,6 +199,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "JOBOPS_MCP_TOKEN is empty while sign-in is on: any agent could read "
                 "JOBOPS_USER's data. Run make agent NAME=... to create a token"
+            )
+        if self.sign_in_on and not self.jobops_secret_key.get_secret_value():
+            raise ValueError(
+                "JOBOPS_SECRET_KEY is empty while sign-in is on: it protects everyone's "
+                "authenticator. Run make secret-key to create it"
             )
         others = sorted(set(self.jobops_allowed_hosts) - set(LOCAL_HOSTS))
         if others and not self.sign_in_on:

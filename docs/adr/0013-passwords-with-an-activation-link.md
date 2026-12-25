@@ -1,6 +1,6 @@
 # 0013: Passwords with an activation link, next to Google
 
-- **Status:** Accepted
+- **Status:** Accepted; [ADR 0014](0014-a-code-at-every-sign-in.md) adds a second step
 - **Date:** 2026-12-25
 - **Jira:** JOB-122
 

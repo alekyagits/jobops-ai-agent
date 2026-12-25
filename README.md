@@ -254,7 +254,8 @@ The database starts with one user, `owner`. On your own computer there is no sig
 everyone who opens the app is the user in `JOBOPS_USER`, and `make profiles` gives the files to
 that user. Anywhere else the app starts only with **sign-in**, for the people you invite: with
 Google ([ADR 0012](docs/adr/0012-sign-in-with-google.md)), or with a password and an activation
-link by email ([ADR 0013](docs/adr/0013-passwords-with-an-activation-link.md)). The
+link by email ([ADR 0013](docs/adr/0013-passwords-with-an-activation-link.md)). Both then ask for
+a code from an authenticator app ([ADR 0014](docs/adr/0014-a-code-at-every-sign-in.md)). The
 [sign-in runbook](docs/runbooks/sign-in.md) has the steps.
 
 ```sh

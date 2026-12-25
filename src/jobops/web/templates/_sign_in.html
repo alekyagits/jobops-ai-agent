@@ -15,3 +15,8 @@
 {{ password_field("Confirm password", "again", "new-password") }}
 {% endmacro %}
 {% macro alert(problem) %}{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}{% endmacro %}
+{% macro code_field(label) %}
+<label>{{ label }}
+  <input type="text" name="code" maxlength="30" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus>
+</label>
+{% endmacro %}

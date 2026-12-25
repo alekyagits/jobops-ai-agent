@@ -1,8 +1,8 @@
 # Runbook: Switch on sign-in, or someone cannot sign in
 
-- **Applies to:** `jobops.accounts`, `jobops.credentials`, `jobops.outbox`, `jobops.web.sign_in`,
-  the MCP server's keys
-- **Last checked:** 2026-12-25 (JOB-122)
+- **Applies to:** `jobops.accounts`, `jobops.credentials`, `jobops.second_step`, `jobops.outbox`,
+  `jobops.web.sign_in`, the MCP server's keys
+- **Last checked:** 2026-12-25 (JOB-123)
 
 ## Symptoms
 
@@ -14,7 +14,17 @@
 ## Switch it on
 
 There are two ways to sign in, and you can use one or both: **with Google**, and **with a
-password**. Both need an invite.
+password**. Both need an invite, and both then ask for a code from an authenticator app.
+
+First create the key that protects the authenticator secrets. With sign-in on, the app does not
+start without it:
+
+```sh
+make secret-key
+```
+
+It adds `JOBOPS_SECRET_KEY` to `.env`. **Keep a copy in a password manager.** It is not in the
+database backups, and without it everyone has to connect their app again.
 
 ### With Google
 
@@ -74,6 +84,20 @@ and types the password once more. The link leads to `JOBOPS_APP_URL`: while that
 With Google, an address must be a Gmail one, or belong to a company that uses Google for its
 email. Google does not vouch for others, so JobOps refuses them.
 
+## The authenticator app
+
+After the first sign-in, JobOps shows a QR code. The user scans it with Google Authenticator or
+a similar app, types the 6-digit code, and saves the 10 backup codes, which are shown only once.
+From then on every sign-in asks for a code. Agents are not affected: they use their key.
+
+- **Phone lost:** sign in with a backup code. Each works once.
+- **Phone and backup codes lost, or a new phone:** make sure that it is really this user who is
+  asking, then let them connect a new app. It signs them out everywhere:
+
+  ```sh
+  make new-phone NAME=bela
+  ```
+
 ## Give a user's agent its key
 
 `JOBOPS_MCP_TOKEN` in `.env` belongs to the user in `JOBOPS_USER`. Everyone else gets a key:
@@ -103,14 +127,17 @@ docker compose logs app --since 10m | grep -E "sign-in|email"  # what went wrong
 | The same, for a user who signed in before | They use another account now. `make uninvite NAME=...`, then invite them again |
 | No activation or reset email | Look in spam. Then check `make users` for the address, `make email-test TO=...`, and the log for `an email was not sent` |
 | "This link was used already or is older than 30 minutes" | Sign up again, or ask for a new link |
-| "Too many tries" | Wait 15 minutes, or use Google or **Forgot your password?** |
+| "Too many tries" | Wait 15 minutes. For a password, Google or **Forgot your password?** works meanwhile |
+| "This code is wrong or was used already" | Wait for the next code. If all are wrong, set the phone's clock to automatic |
+| "Your authenticator cannot be checked" | `JOBOPS_SECRET_KEY` changed. Put the old key back, or run `make new-phone` for every user |
 | "This sign-in took too long or began in another window" | Start again from the sign-in page; the browser must accept cookies |
-| The app does not start | Its log names the setting: both Google values, `JOBOPS_MCP_TOKEN` and, off this computer, an `https://` address are needed |
+| The app does not start | Its log names the setting: both Google values, `JOBOPS_MCP_TOKEN`, `JOBOPS_SECRET_KEY` and, off this computer, an `https://` address are needed |
 
 ## A lost laptop or a key in the wrong hands
 
 ```sh
 make sign-out NAME=bela           # ends every session of this user at once
+make new-phone NAME=bela          # the same, and the lost phone no longer gives valid codes
 make agent-key NAME=bela          # replaces their key
 make uninvite NAME=bela           # no sign-in and no key; the data stays
 ```
@@ -124,11 +151,12 @@ The database holds only hashes of session tokens and keys, so a backup does not 
 
 ## Verify
 
-Open JobOps in a private window: it shows the sign-in page. After signing in, your name and
+Open JobOps in a private window: it shows the sign-in page. After the code, your name and
 **Sign out** are at the top, and `make users` counts one more browser.
 
 ## Related
 
+- [ADR 0014: A code at every sign-in](../adr/0014-a-code-at-every-sign-in.md)
 - [ADR 0013: Passwords with an activation link](../adr/0013-passwords-with-an-activation-link.md)
 - [ADR 0012: Sign in with Google](../adr/0012-sign-in-with-google.md)
 - [ADR 0011: Keep people apart in the code and in the database](../adr/0011-keep-people-apart-in-the-database.md)

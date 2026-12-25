@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from authenticator import SECRET_KEY
 from jobops.db import make_engine
 from jobops.mcp_server import create_server, http_app
 from jobops.settings import Settings
@@ -23,6 +24,7 @@ SERVER = "jobs.example.org"
 GOOGLE = {
     "jobops_google_client_id": "test.apps.googleusercontent.com",
     "jobops_google_client_secret": "test-secret",
+    "jobops_secret_key": SECRET_KEY,
 }
 INITIALIZE = {
     "jsonrpc": "2.0",

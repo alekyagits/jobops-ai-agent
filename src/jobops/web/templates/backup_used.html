@@ -1,0 +1,10 @@
+{% extends "auth.html" %}
+{% block title %}Backup code used - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>You are signed in</h1>
+  <p class="notice" role="status">That backup code is used up. {% if left %}You have {{ left }} left.{% else %}It was your last one.{% endif %}</p>
+  <p>If your phone is lost, ask the person who runs JobOps to reset your authenticator. You then connect a new phone and get new codes.</p>
+  <a class="next" href="/">Go to your jobs</a>
+</section>
+{% endblock %}

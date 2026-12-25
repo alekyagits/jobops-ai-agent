@@ -1,0 +1,14 @@
+{% extends "auth.html" %}
+{% block title %}Save your backup codes - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Save your backup codes</h1>
+  <p>Your app is connected. If you lose your phone, sign in with one of these codes. Each works once.</p>
+  <ul class="codes">
+    {% for code in codes %}<li>{{ code }}</li>
+    {% endfor %}
+  </ul>
+  <p class="notice" role="status">They are shown only now. Keep them in a password manager or on paper, not on the phone with the app.</p>
+  <a class="next" href="/">I saved them</a>
+</section>
+{% endblock %}

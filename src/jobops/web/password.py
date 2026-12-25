@@ -27,7 +27,7 @@ from jobops.outbox import Mail, send
 from jobops.passwords import problem_with
 from jobops.settings import get_settings
 from jobops.web.guards import HEADERS, local_only, own_page_only
-from jobops.web.sign_in import let_in
+from jobops.web.sign_in import ask_for_code
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ def password_router(
             problem = "This is not the password you chose when you signed up."
             return page(request, "activate.html", 400, problem=problem, token=token)
         log.info("account activated", extra={"user_id": user_id})
-        return let_in(system, request, user_id, now)
+        return ask_for_code(system, user_id, now)
 
     @router.post("/sign-in/password", dependencies=posted)
     def sign_in(request: Request, form: Values) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -141,7 +141,7 @@ def password_router(
             log.warning("sign-in refused: wrong address or password")
             problem = "The email address or the password is wrong."
             return page(request, "sign_in.html", 400, problem=problem, email=email)
-        return let_in(system, request, user_id, now)
+        return ask_for_code(system, user_id, now)
 
     @router.get("/sign-in/forgot")
     def forgot_form(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]

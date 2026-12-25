@@ -1,0 +1,15 @@
+{% extends "auth.html" %}
+{% from "_sign_in.html" import alert, code_field %}
+{% block title %}Enter your code - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Enter your code</h1>
+  {{ alert(problem) }}
+  <p>Type the 6-digit code for JobOps from your authenticator app. Without your phone, use one of your backup codes.</p>
+  <form method="post" action="/sign-in/code">
+    {{ code_field("Code") }}
+    <button type="submit">Continue</button>
+  </form>
+  <p class="links"><a href="/sign-in">Start again</a></p>
+</section>
+{% endblock %}
