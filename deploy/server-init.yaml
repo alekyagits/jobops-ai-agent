@@ -1,0 +1,104 @@
+#cloud-config
+# First boot of the JobOps server (JOB-94): Ubuntu 24.04 on an Oracle Cloud A1 (Arm) machine.
+#
+# Paste this whole file into "Cloud-init script" when creating the server; the steps are in
+# docs/runbooks/server.md. It runs once, takes a few minutes, and holds no secrets.
+#
+# The firewall is not touched on purpose. Oracle's network lets in SSH only, Oracle's Ubuntu
+# image refuses everything else too, and Oracle warns that ufw can keep the server from booting.
+
+timezone: Asia/Kolkata
+
+write_files:
+  # The first file to name a setting wins, so this comes before the image's own files.
+  - path: /etc/ssh/sshd_config.d/10-jobops.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      X11Forwarding no
+
+  # Security updates every day, and a restart at 04:00 when one needs it: no run is due then.
+  - path: /etc/apt/apt.conf.d/52-jobops
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+
+  # Containers keep running while Docker itself is updated, and logs cannot fill the disk.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "live-restore": true,
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "5"}
+      }
+
+  - path: /usr/local/sbin/jobops-setup
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Docker from Docker's own repository: https://docs.docker.com/engine/install/ubuntu/
+      set -euo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt="apt-get -o DPkg::Lock::Timeout=300 -y"
+      fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+      key=/etc/apt/keyrings/docker.asc
+
+      $apt update
+      $apt install ca-certificates curl gnupg unattended-upgrades
+      install -m 0755 -d /etc/apt/keyrings
+      curl --retry 5 -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$key"
+      gpg --show-keys --with-colons "$key" | grep -q "^fpr:*$fingerprint:" || {
+        rm -f "$key"
+        echo "jobops-setup: Docker's signing key is not the expected one" >&2
+        exit 1
+      }
+      chmod a+r "$key"
+      . /etc/os-release
+      cat > /etc/apt/sources.list.d/docker.sources <<END
+      Types: deb
+      URIs: https://download.docker.com/linux/ubuntu
+      Suites: $VERSION_CODENAME
+      Components: stable
+      Architectures: $(dpkg --print-architecture)
+      Signed-By: $key
+      END
+      $apt update
+      $apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+      usermod -aG docker ubuntu
+      sshd -t
+      systemctl restart ssh
+      systemctl enable --now docker unattended-upgrades
+
+  - path: /usr/local/bin/jobops-server-check
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Is the server set up as docs/runbooks/server.md says? Changes nothing.
+      failed=0
+      check() {
+        local name=$1
+        shift
+        if "$@" > /dev/null 2>&1; then echo "ok      $name"; else echo "FAILED  $name"; failed=1; fi
+      }
+      ssh_is() { sudo sshd -T | grep -qix "$1"; }
+      only_ssh_listens() {
+        ! ss -Hltn | awk '{print $4}' | grep -vE '^(127\.|\[::1\])' | grep -vE ':(22|111)$'
+      }
+      check "SSH refuses passwords" ssh_is "passwordauthentication no"
+      check "SSH refuses keyboard sign-in" ssh_is "kbdinteractiveauthentication no"
+      check "SSH refuses root" ssh_is "permitrootlogin no"
+      check "nothing but SSH listens to the network" only_ssh_listens
+      check "security updates are on" systemctl is-enabled unattended-upgrades
+      check "Docker runs without sudo" docker info
+      check "Docker starts with the server" systemctl is-enabled docker
+      check "Docker Compose is installed" docker compose version
+      exit $failed
+
+runcmd:
+  - [/usr/local/sbin/jobops-setup]
