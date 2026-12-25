@@ -1,0 +1,49 @@
+"""The countries JobOps can search (JOB-107).
+
+``JOBOPS_REGIONS`` says which of them this installation uses; the default is India alone. A
+region brings its own place names, so that no other module has to know a country by name.
+What a region means for scoring, filters, sources and resumes is added in JOB-109 to JOB-112.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Region:
+    name: str  # as in JOBOPS_REGIONS
+    country: str  # as the location parser writes it: "Austin, TX, United States"
+    #: Location labels whose postings are stored when JOBOPS_TARGET_LOCATIONS is not set.
+    places: tuple[str, ...]
+
+    @property
+    def remote(self) -> str:
+        return f"Remote, {self.country}"
+
+
+#: In the order they are shown.
+REGIONS: dict[str, Region] = {
+    region.name: region
+    for region in (
+        Region("india", "India", places=("Bengaluru, India", "Hyderabad, India", "Remote, India")),
+        # No cities yet: the parser learns them in JOB-108.
+        Region("us", "United States", places=("United States", "Remote, United States")),
+    )
+}
+
+
+def pick_regions(names: Iterable[str]) -> tuple[Region, ...]:
+    """The named regions, each once and in the order above. An unknown name is an error."""
+    wanted = {name.strip().lower() for name in names}
+    unknown = sorted(wanted - REGIONS.keys())
+    if unknown:
+        raise ValueError(f"unknown region {', '.join(map(repr, unknown))}; known: {known()}")
+    if not wanted:
+        raise ValueError(f"no region is switched on; known: {known()}")
+    return tuple(region for name, region in REGIONS.items() if name in wanted)
+
+
+def known() -> str:
+    return ", ".join(REGIONS)

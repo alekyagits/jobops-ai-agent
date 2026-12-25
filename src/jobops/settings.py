@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from jobops.regions import Region, pick_regions
+
 #: The app on this computer, where compose publishes it.
 LOCAL_URL = "http://127.0.0.1:8000"
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
@@ -90,12 +92,13 @@ class Settings(BaseSettings):
     jobops_score_limit: int = Field(default=30, ge=1, le=100)
     #: Open postings older than this are kept, but not listed or scored by an agent (JOB-67).
     jobops_max_posting_age_days: int = Field(default=60, ge=1, le=3650)
+    #: The countries this installation searches (JOB-107): names from ``jobops.regions``.
+    #: Env example: JOBOPS_REGIONS=["india", "us"]
+    jobops_regions: list[str] = Field(default_factory=lambda: ["india"])
     #: Only postings with a location in this list are stored (JOB-60). Labels as the
-    #: location parser writes them. Env example:
+    #: location parser writes them. Unset, it is the places of the regions above. Env example:
     #: JOBOPS_TARGET_LOCATIONS=["Bengaluru, India", "Hyderabad, India", "Remote, India"]
-    jobops_target_locations: list[str] = Field(
-        default_factory=lambda: ["Bengaluru, India", "Hyderabad, India", "Remote, India"]
-    )
+    jobops_target_locations: list[str] | None = None
     #: Where people and agents reach the app, without a path: used in the links the MCP
     #: server answers with and by the tailor helper (JOB-88).
     jobops_app_url: str = Field(default=LOCAL_URL, pattern=r"^https?://[^/?#\s]+$")
@@ -115,11 +118,16 @@ class Settings(BaseSettings):
                 raise ValueError(f"{host!r} is not a host name: no scheme, port, path or '*'")
         return [host.lower() for host in hosts]
 
-    @field_validator("jobops_raw_retention_days", mode="before")
+    @field_validator("jobops_raw_retention_days", "jobops_target_locations", mode="before")
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         """compose passes an unset variable as an empty string."""
         return None if value == "" else value
+
+    @field_validator("jobops_regions")
+    @classmethod
+    def _known_regions(cls, names: list[str]) -> list[str]:
+        return [region.name for region in pick_regions(names)]
 
     @field_validator("jobops_mcp_token")
     @classmethod
@@ -165,6 +173,17 @@ class Settings(BaseSettings):
                 "would refuse its own address"
             )
         return self
+
+    @property
+    def regions(self) -> tuple[Region, ...]:
+        return pick_regions(self.jobops_regions)
+
+    @property
+    def target_locations(self) -> list[str]:
+        """``JOBOPS_TARGET_LOCATIONS``, or else the places of the regions that are on."""
+        if self.jobops_target_locations is not None:
+            return self.jobops_target_locations
+        return [place for region in self.regions for place in region.places]
 
     def sqlalchemy_url(self) -> str:
         """Database URL with the psycopg 3 driver, which SQLAlchemy needs spelled out."""
