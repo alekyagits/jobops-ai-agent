@@ -22,6 +22,7 @@ from sqlalchemy.engine import URL, make_url
 from jobops.bucket import Bucket, BucketError, bucket_from
 from jobops.retention import megabytes
 from jobops.settings import get_settings
+from jobops.users import create_role
 
 FOLDER = Path("backups")
 PREFIX = "jobops-"
@@ -173,6 +174,12 @@ def restore(path: Path, url: URL) -> dict[str, int]:
     """Restore into an empty database, all or nothing, and count what arrived."""
     if not refuse_full(url):
         create_database(url)
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            create_role(conn)
+    finally:
+        engine.dispose()
     run_tool(
         ["pg_restore", "--exit-on-error", "--single-transaction", "--no-owner",
          "-U", url.username or "", "-d", url.database or ""],

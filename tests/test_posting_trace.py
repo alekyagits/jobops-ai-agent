@@ -199,7 +199,7 @@ async def test_a_failed_pre_score_shows_in_the_trace(
 
 def test_a_job_added_by_hand_is_traced_too(db: Engine, spans: InMemorySpanExporter) -> None:
     form = JobForm(title="SRE", company="Example Corp", description="Run Kubernetes.")
-    add_job(db, form, datetime.now(UTC))
+    add_job(db, form, datetime.now(UTC), 1)
     assert tree(spans, stored(db)) == {"posting": None, "store": "posting", "prescore": "posting"}
 
 

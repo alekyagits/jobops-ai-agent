@@ -59,7 +59,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting
+from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting, Profile
 from jobops.mail_matching import (
     FORWARDED_SUBJECT,
     Applied,
@@ -71,6 +71,7 @@ from jobops.mail_matching import (
 from jobops.mail_meaning import Kind, classify
 from jobops.postings.schema import html_to_text
 from jobops.settings import Settings, get_settings
+from jobops.users import Person, UnknownUser, current_person
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -125,20 +126,25 @@ def check(engine: Engine, settings: Settings | None = None) -> MailReport:
     missing = missing_settings(settings)
     if missing:
         raise MailboxError(f"set {', '.join(missing)} in .env")
+    try:
+        person = current_person(engine)
+    except UnknownUser as exc:
+        raise MailboxError(str(exc)) from exc
+    engine = person.engine  # from here on only this person's emails and applications
     folder = f"{settings.jobops_mail_user.lower()}/{settings.jobops_mail_folder}"
     with tracer.start_as_current_span("mailbox check") as span, _open(settings) as box:
         validity = _uid_validity(box)
-        applied = _applied(engine)
+        applied = _applied(engine, person.id)
         new = known = 0
         uids = _recent_uids(box) - _stored_uids(engine, folder, validity)
         for envelope in _read(box, sorted(uids)[-MAX_MESSAGES:]):
             if not _is_job_email(box, envelope, applied):
                 continue
-            if _store(engine, folder, validity, envelope):
+            if _store(engine, person.id, folder, validity, envelope):
                 new += 1
             else:
                 known += 1
-        matched, to_choose, unmatched = _match_pending(box, engine, folder, validity)
+        matched, to_choose, unmatched = _match_pending(box, person, folder, validity)
         span.set_attribute("jobops.mail.new", new)
         span.set_attribute("jobops.mail.known", known)
         span.set_attribute("jobops.mail.matched", matched)
@@ -231,12 +237,13 @@ def _recent_uids(box: imaplib.IMAP4) -> set[int]:
     return {int(n) for part in found if isinstance(part, bytes) for n in part.split()}
 
 
-def _applied(engine: Engine) -> list[Applied]:
+def _applied(engine: Engine, user_id: int) -> list[Applied]:
     with Session(engine) as s:
         rows = s.execute(
             select(Application.id, Posting.company_name, Posting.title)
             .join(Posting, Posting.id == Application.posting_id)
-            .where(Application.state != "saved")
+            .join(Profile, Profile.id == Application.profile_id)
+            .where(Application.state != "saved", Profile.user_id == user_id)
             .order_by(Application.id)
         )
         return [Applied(id_, company, title) for id_, company, title in rows]
@@ -309,7 +316,7 @@ def _plain(text: str) -> str:
     return " ".join(_UNPRINTABLE.sub(" ", clean).split())
 
 
-def _store(engine: Engine, folder: str, validity: int, envelope: Envelope) -> bool:
+def _store(engine: Engine, user_id: int, folder: str, validity: int, envelope: Envelope) -> bool:
     """True when the message is new. A known one only gets its new place in the mailbox,
     so that the next check starts after it."""
     place = {"mailbox": folder, "uid_validity": validity, "uid": envelope.uid}
@@ -317,12 +324,13 @@ def _store(engine: Engine, folder: str, validity: int, envelope: Envelope) -> bo
         insert(JobEmail)
         .values(
             **place,
+            user_id=user_id,
             message_id=envelope.message_id,
             sender=envelope.sender,
             subject=envelope.subject,
             received_at=envelope.received_at,
         )
-        .on_conflict_do_update(index_elements=[JobEmail.message_id], set_=place)
+        .on_conflict_do_update(index_elements=[JobEmail.user_id, JobEmail.message_id], set_=place)
         .returning(literal_column("xmax = 0", Boolean))
     )
     with engine.begin() as conn:
@@ -330,11 +338,11 @@ def _store(engine: Engine, folder: str, validity: int, envelope: Envelope) -> bo
 
 
 def _match_pending(
-    box: imaplib.IMAP4, engine: Engine, folder: str, validity: int
+    box: imaplib.IMAP4, person: Person, folder: str, validity: int
 ) -> tuple[int, int, int]:
     """Match what is waiting for it. Returns how many matched, are a choice, and did not."""
-    now = datetime.now(UTC)
-    applied = _applied(engine)
+    engine, now = person.engine, datetime.now(UTC)
+    applied = _applied(engine, person.id)
     with Session(engine) as s:
         unmatched_before_a_change = and_(
             ~exists().where(JobEmailCandidate.job_email_id == JobEmail.id),
@@ -343,6 +351,7 @@ def _match_pending(
         waiting = s.execute(
             select(JobEmail.id, JobEmail.uid, JobEmail.sender, JobEmail.subject)
             .where(
+                JobEmail.user_id == person.id,
                 JobEmail.mailbox == folder,
                 JobEmail.uid_validity == validity,
                 JobEmail.received_at > datetime.now(UTC) - LOOK_BACK,

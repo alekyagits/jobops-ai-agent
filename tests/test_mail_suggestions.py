@@ -20,6 +20,7 @@ from jobops.db.models import (
     JobEmailCandidate,
     Posting,
     Profile,
+    User,
 )
 from jobops.mail_meaning import Kind
 from jobops.mail_suggestions import accept, choose, ignore, overview
@@ -96,6 +97,7 @@ def mail(
     with Session(engine) as s:
         uid = (s.scalar(select(func.max(JobEmail.uid))) or 0) + 1
         email = JobEmail(
+            user_id=s.scalars(select(User.id)).one(),
             mailbox="INBOX",
             uid_validity=1,
             uid=uid,

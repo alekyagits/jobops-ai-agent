@@ -242,6 +242,17 @@ entries to the database. The YAML file is the source of truth: entries removed f
 file are removed from the database. Validate without writing with
 `uv run python -m jobops.profiles check`.
 
+### More than one person
+
+Every profile belongs to a user, and with it the scores, notes, resumes, applications and job
+emails. Users never see each other's data: the code asks for the person's own rows, and
+PostgreSQL's row-level security refuses the rest
+([ADR 0011](docs/adr/0011-keep-people-apart-in-the-database.md)). Job postings are shared,
+except one that only another user added by hand.
+
+The database starts with one user, `owner`. There is no sign-in yet, so everyone who opens the
+app is the user in `JOBOPS_USER`, and `make profiles` gives the files to that user.
+
 ### Resume PDF
 
 Add your contact details, education and certifications under `resume:` in your profile file, as in

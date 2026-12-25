@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     jobops_mail_user: str = ""
     jobops_mail_password: SecretStr = SecretStr("")
     jobops_mail_folder: str = Field(default="INBOX", pattern=r"^[ !#-\[\]-~]{1,200}$")
+    #: Whose data the pages, the agent's tools, the mailbox and ``make profiles`` use, until
+    #: there is a sign-in (JOB-100). The database starts with one user, ``owner``.
+    jobops_user: str = Field(default="owner", min_length=1, max_length=64)
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
     #: Folder with one prompt file per role for role tailoring (JOB-73). Git-ignored.

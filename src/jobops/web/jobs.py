@@ -43,7 +43,6 @@ from jobops.scoring.ranking import (
     Show,
     Sort,
     job_counts,
-    list_profiles,
     ranked_jobs,
     skill_counts,
 )
@@ -52,6 +51,7 @@ from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
+from jobops.web.visit import Visit, visits
 
 HERE = Path(__file__).parent
 STATIC_DIR = HERE / "static"
@@ -263,10 +263,11 @@ def _posting_id(text: str) -> int | None:
 
 
 def jobs_router(
-    engine: Engine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    system: Engine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 ) -> APIRouter:
     router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
     templates = Jinja2Templates(directory=HERE / "templates")
+    visit = visits(system)
     helpers = {
         "days_ago": days_ago,
         "score_tier": score_tier,
@@ -276,18 +277,12 @@ def jobs_router(
         "part_labels": PART_LABELS,
     }
 
-    def find_profile(params: Mapping[str, str]) -> tuple[list[ProfileChoice], ProfileChoice | None]:
-        """Every profile, and the one asked for; without a name, the first."""
-        profiles = list_profiles(engine)
-        slug = params.get("profile") or (profiles[0].slug if profiles else "")
-        return profiles, next((p for p in profiles if p.slug == slug), None)
-
-    def no_profile(request: Request, profiles: list[ProfileChoice]) -> HTMLResponse:
+    def no_profile(request: Request, me: Visit) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "no_profile.html",
-            {"profiles": profiles, "profile": None},
-            status_code=404 if profiles else 200,
+            {"profiles": me.profiles, "profile": None},
+            status_code=404 if me.profiles else 200,
             headers=HEADERS,
         )
 
@@ -330,9 +325,11 @@ def jobs_router(
             "tracker_url": address("/tracker", profile, {}, 1),
         }
 
-    def tiles(profile: ProfileChoice, values: Mapping[str, str], now: datetime) -> list[Tile]:
+    def tiles(
+        me: Visit, profile: ProfileChoice, values: Mapping[str, str], now: datetime
+    ) -> list[Tile]:
         """A tile replaces the filters, so its list is as long as its number; the sort stays."""
-        counts = job_counts(engine, profile.id, now)
+        counts = job_counts(me.engine, profile.id, now)
         sort = {k: v for k, v in values.items() if k == "sort"}
         filters = {k: v for k, v in values.items() if k != "sort"}
         return [
@@ -345,27 +342,27 @@ def jobs_router(
             for name, label, wanted in TILES
         ]
 
-    def find_card(profile: ProfileChoice | None, posting_id: str) -> JobCard | None:
+    def find_card(me: Visit, posting_id: str) -> JobCard | None:
         key = _posting_id(posting_id)
-        return job_card(engine, profile.id, key) if profile and key is not None else None
+        return job_card(me.engine, me.profile.id, key) if me.profile and key is not None else None
 
-    def drawer(profile: ProfileChoice, card: JobCard) -> dict[str, object]:
+    def drawer(me: Visit, profile: ProfileChoice, card: JobCard) -> dict[str, object]:
         posting_id = card.job.posting_id
         return {
             "card": card,
             "job": card.job,
-            "note": find_note(engine, profile.id, posting_id),
+            "note": find_note(me.engine, profile.id, posting_id),
             "note_url": address(f"/jobs/{posting_id}/note", profile, {}, 1),
             "note_length": MAX_LENGTH,
         }
 
     @router.get("/", response_class=HTMLResponse)
-    def job_list(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+    def job_list(request: Request, me: Visit = Depends(visit)) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """The best open postings for one profile, with filters. ``job`` opens its drawer."""
         params = request.query_params
-        profiles, profile = find_profile(params)
+        profiles, profile = me.profiles, me.profile
         if profile is None:
-            return no_profile(request, profiles)
+            return no_profile(request, me)
 
         *filters, sort = selects = _selects(profile, params)
         values = _chosen(selects, params)
@@ -379,7 +376,7 @@ def jobs_router(
         ]
         now = clock()
         result = ranked_jobs(
-            engine,
+            me.engine,
             profile.id,
             _job_filter(values),
             now,
@@ -391,7 +388,7 @@ def jobs_router(
             return address("/", profile, values, page)
 
         partial = request.headers.get("HX-Request") == "true"
-        opened = None if partial else find_card(profile, params.get("job", ""))
+        opened = None if partial else find_card(me, params.get("job", ""))
         return templates.TemplateResponse(
             request,
             "_results.html" if partial else "jobs.html",
@@ -402,16 +399,16 @@ def jobs_router(
                 "selects": filters,
                 "sort": sort,
                 "chips": chips,
-                "tiles": tiles(profile, values, now),
-                "parts": score_parts(engine, profile.id, [j.posting_id for j in result.jobs]),
-                "job_skills": named_skills(engine, [j.posting_id for j in result.jobs]),
+                "tiles": tiles(me, profile, values, now),
+                "parts": score_parts(me.engine, profile.id, [j.posting_id for j in result.jobs]),
+                "job_skills": named_skills(me.engine, [j.posting_id for j in result.jobs]),
                 "result": result,
-                "drawer": drawer(profile, opened) if opened else None,
+                "drawer": drawer(me, profile, opened) if opened else None,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,
                 **links(profile, values, result.page),
                 **tailor_links(
-                    engine,
+                    me.engine,
                     profile,
                     [j.posting_id for j in result.jobs]
                     + ([opened.job.posting_id] if opened else []),
@@ -423,16 +420,16 @@ def jobs_router(
         )
 
     @router.get("/skills/suggest")
-    def suggest(request: Request, q: str = "") -> Response:  # pyright: ignore[reportUnusedFunction]
+    def suggest(q: str = "", me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Skills for what is typed, with how many jobs of the list have each: what the text
         names exactly ("r", "k8s"), then what starts with it, then what contains it. The most
         jobs come first in each."""
-        _, profile = find_profile(request.query_params)
+        profile = me.profile
         if profile is None:
             raise HTTPException(404)
         index = default_index()
         found = index.containing(q[:50])
-        counts = skill_counts(engine, profile.id, [s.name for s in found], clock())
+        counts = skill_counts(me.engine, profile.id, [s.name for s in found], clock())
         meant = index.find(q)
         ranked = sorted(
             found,
@@ -452,12 +449,12 @@ def jobs_router(
         )
 
     @router.get("/jobs/{posting_id}", response_class=HTMLResponse)
-    def job(request: Request, posting_id: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+    def job(request: Request, posting_id: str, me: Visit = Depends(visit)) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """One posting with its score explained. The list's filters come along for Back."""
         params = request.query_params
-        profiles, profile = find_profile(params)
+        profiles, profile = me.profiles, me.profile
         if profile is None:
-            return no_profile(request, profiles)
+            return no_profile(request, me)
 
         values = _chosen(_selects(profile, params), params)
         number = _page_number(params.get("page", ""))
@@ -468,7 +465,7 @@ def jobs_router(
             **links(profile, values, number),
         }
         key = _posting_id(posting_id)
-        card = job_card(engine, profile.id, key) if key is not None else None
+        card = job_card(me.engine, profile.id, key) if key is not None else None
         if card is None:
             return templates.TemplateResponse(
                 request, "no_job.html", page, status_code=404, headers=HEADERS
@@ -479,12 +476,12 @@ def jobs_router(
             {
                 **helpers,
                 **page,
-                **tailor_links(engine, profile, [card.job.posting_id], clock()),
+                **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
                 "card": card,
                 "job": card.job,
-                "tailored": find_tailored(engine, profile.id, card.job.posting_id),
+                "tailored": find_tailored(me.engine, profile.id, card.job.posting_id),
                 "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
-                "role_resume": find_role_resume(engine, profile.id, card.job.posting_id),
+                "role_resume": find_role_resume(me.engine, profile.id, card.job.posting_id),
                 "role_pdf_url": address(
                     f"/jobs/{card.job.posting_id}/role-resume.pdf", profile, {}, 1
                 ),
@@ -494,11 +491,11 @@ def jobs_router(
         )
 
     @router.get("/jobs/{posting_id}/drawer", response_class=HTMLResponse)
-    def job_drawer(request: Request, posting_id: str) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+    def job_drawer(request: Request, posting_id: str, me: Visit = Depends(visit)) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """What the list shows beside itself when a job is clicked."""
         params = request.query_params
-        _, profile = find_profile(params)
-        card = find_card(profile, posting_id)
+        profile = me.profile
+        card = find_card(me, posting_id)
         if profile is None or card is None:
             raise HTTPException(404)
         values = _chosen(_selects(profile, params), params)
@@ -508,8 +505,8 @@ def jobs_router(
             {
                 **helpers,
                 **links(profile, values, _page_number(params.get("page", ""))),
-                **drawer(profile, card),
-                **tailor_links(engine, profile, [card.job.posting_id], clock()),
+                **drawer(me, profile, card),
+                **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
                 "now": clock(),
             },
             headers=HEADERS,
@@ -517,15 +514,18 @@ def jobs_router(
 
     @router.post("/jobs/{posting_id}/note", dependencies=[Depends(own_page_only)])
     def note(  # pyright: ignore[reportUnusedFunction]
-        request: Request, posting_id: str, text: Annotated[str, Form()] = ""
+        request: Request,
+        posting_id: str,
+        text: Annotated[str, Form()] = "",
+        me: Visit = Depends(visit),
     ) -> Response:
         """Save the person's own note on a job."""
-        _, profile = find_profile(request.query_params)
-        card = find_card(profile, posting_id)
+        profile = me.profile
+        card = find_card(me, posting_id)
         if profile is None or card is None:
             raise HTTPException(404)
         try:
-            save_note(engine, profile.id, card.job.posting_id, text, clock())
+            save_note(me.engine, profile.id, card.job.posting_id, text, clock())
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
         if request.headers.get("HX-Request") != "true":  # no JavaScript: load the page again
@@ -534,11 +534,11 @@ def jobs_router(
         return HTMLResponse("Saved", headers=HEADERS)
 
     @router.get("/jobs/{posting_id}/resume.pdf")
-    def resume_pdf(request: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def resume_pdf(posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         """The resume tailored to this job, made from the bank as it is now."""
-        _, profile = find_profile(request.query_params)
+        profile = me.profile
         key = _posting_id(posting_id)
-        found = find_tailored(engine, profile.id, key) if profile and key is not None else None
+        found = find_tailored(me.engine, profile.id, key) if profile and key is not None else None
         if found is None:
             raise HTTPException(404, "no tailored resume for this job")
         if found.resume is None:
@@ -554,11 +554,13 @@ def jobs_router(
         )
 
     @router.get("/jobs/{posting_id}/role-resume.pdf")
-    def role_resume_pdf(request: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def role_resume_pdf(posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         """The resume tailored to this job with a role's prompt pack (JOB-71)."""
-        _, profile = find_profile(request.query_params)
+        profile = me.profile
         key = _posting_id(posting_id)
-        found = find_role_resume(engine, profile.id, key) if profile and key is not None else None
+        found = (
+            find_role_resume(me.engine, profile.id, key) if profile and key is not None else None
+        )
         if found is None or not found.ok:
             raise HTTPException(404, "no role-tailored resume for this job")
         return Response(
@@ -568,21 +570,21 @@ def jobs_router(
         )
 
     # Before the next route, which takes every other POST under a job.
-    router.include_router(tailor_router(engine, templates, clock))
+    router.include_router(tailor_router(system, templates, clock))
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])
-    def act(request: Request, posting_id: str, action: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def act(request: Request, posting_id: str, action: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Save, skip, applied or undo. An action that no longer fits the job's stage, such
         as from an old tab, changes nothing; the answer shows the job as it is now."""
         params = request.query_params
-        _, profile = find_profile(params)
+        profile = me.profile
         key = _posting_id(posting_id)
         if profile is None or key is None or action not in ACTIONS:
             raise HTTPException(404)
-        if job_card(engine, profile.id, key) is None:
+        if job_card(me.engine, profile.id, key) is None:
             raise HTTPException(404)
         now = clock()
-        decide(engine, profile.id, key, cast("Action", action), now)
+        decide(me.engine, profile.id, key, cast("Action", action), now)
 
         values = _chosen(_selects(profile, params), params)
         number = _page_number(params.get("page", ""))
@@ -592,7 +594,7 @@ def jobs_router(
             path = "/" if in_list else f"/jobs/{key}"
             opened = {"job": str(key)} if view == "drawer" else {}
             return RedirectResponse(address(path, profile, values | opened, number), 303, HEADERS)
-        card = job_card(engine, profile.id, key)
+        card = job_card(me.engine, profile.id, key)
         if card is None:
             raise HTTPException(404)
         return templates.TemplateResponse(
@@ -601,17 +603,17 @@ def jobs_router(
             {
                 **helpers,
                 **links(profile, values, number),
-                **tailor_links(engine, profile, [key], now),
+                **tailor_links(me.engine, profile, [key], now),
                 "job": card.job,
                 "parts": {key: card.parts},
-                "job_skills": named_skills(engine, [key]),
+                "job_skills": named_skills(me.engine, [key]),
                 "now": now,
                 # the list's numbers change with the click too
-                "tiles": tiles(profile, values, now) if in_list else None,
+                "tiles": tiles(me, profile, values, now) if in_list else None,
             },
             headers=HEADERS,
         )
 
-    router.include_router(add_router(engine, templates, clock))
-    router.include_router(tracker_router(engine, templates, clock))
+    router.include_router(add_router(system, templates, clock))
+    router.include_router(tracker_router(system, templates, clock))
     return router

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.scoring.card import job_card
-from jobops.scoring.ranking import ProfileChoice, list_profiles
+from jobops.scoring.ranking import ProfileChoice
 from jobops.tailor_requests import (
     CannotTailor,
     Progress,
@@ -28,6 +28,7 @@ from jobops.tailor_requests import (
 )
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.tracker import day
+from jobops.web.visit import Visit, visits
 
 VIEWS = ("row", "drawer", "card", "resumes")
 
@@ -58,30 +59,31 @@ def tailor_links(
 
 
 def tailor_router(
-    engine: Engine, templates: Jinja2Templates, clock: Callable[[], datetime]
+    system: Engine, templates: Jinja2Templates, clock: Callable[[], datetime]
 ) -> APIRouter:
     router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
 
-    def find(request: Request) -> tuple[list[ProfileChoice], ProfileChoice | None]:
-        profiles = list_profiles(engine)
-        slug = request.query_params.get("profile") or (profiles[0].slug if profiles else "")
-        return profiles, next((p for p in profiles if p.slug == slug), None)
+    visit = visits(system)
 
-    def find_job(request: Request, posting_id: str) -> tuple[ProfileChoice, int, str]:
-        _, profile = find(request)
+    def find_job(request: Request, me: Visit, posting_id: str) -> tuple[ProfileChoice, int, str]:
         known = posting_id.isascii() and posting_id.isdigit() and len(posting_id) <= 18
         view = request.query_params.get("view", "card")
-        if profile is None or not known or view not in VIEWS:
+        if not known or view not in VIEWS:
             raise HTTPException(404)
-        return profile, int(posting_id), view
+        return me.chosen, int(posting_id), view
 
     def part(
-        http: Request, profile: ProfileChoice, key: int, view: str, problem: str | None = None
+        http: Request,
+        me: Visit,
+        profile: ProfileChoice,
+        key: int,
+        view: str,
+        problem: str | None = None,
     ) -> Response:
-        card = job_card(engine, profile.id, key)
+        card = job_card(me.engine, profile.id, key)
         if card is None:
             raise HTTPException(404)
-        context = tailor_links(engine, profile, [key], clock())
+        context = tailor_links(me.engine, profile, [key], clock())
         if problem:
             context["tailor"] = {key: Progress("failed", problem)}
         return templates.TemplateResponse(
@@ -89,13 +91,13 @@ def tailor_router(
         )
 
     @router.post("/jobs/{posting_id}/tailor", dependencies=[Depends(own_page_only)])
-    def ask(http: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
-        profile, key, view = find_job(http, posting_id)
-        if job_card(engine, profile.id, key) is None:
+    def ask(http: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
+        profile, key, view = find_job(http, me, posting_id)
+        if job_card(me.engine, profile.id, key) is None:
             raise HTTPException(404)
         problem = None
         try:
-            request(engine, profile.id, key, clock())
+            request(me.engine, profile.id, key, clock())
         except CannotTailor as exc:
             problem = str(exc)
         if http.headers.get("HX-Request") != "true":  # no JavaScript
@@ -103,22 +105,22 @@ def tailor_router(
                 raise HTTPException(409, problem)
             slug = urlencode({"profile": profile.slug})
             return RedirectResponse(f"/resumes?{slug}", 303, HEADERS)
-        return part(http, profile, key, view, problem)
+        return part(http, me, profile, key, view, problem)
 
     @router.get("/jobs/{posting_id}/tailor")
-    def state(http: Request, posting_id: str) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def state(http: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         """The button's part as it is now. Pages that show the resume itself load again when
         it is ready."""
-        profile, key, view = find_job(http, posting_id)
-        answer = part(http, profile, key, view)
-        made = progress(engine, profile.id, [key], clock()).get(key)
+        profile, key, view = find_job(http, me, posting_id)
+        answer = part(http, me, profile, key, view)
+        made = progress(me.engine, profile.id, [key], clock()).get(key)
         if view in ("card", "resumes") and (made is None or made.state == "done"):
             answer.headers["HX-Refresh"] = "true"
         return answer
 
     @router.get("/resumes", response_class=HTMLResponse)
-    def resumes(http: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
-        profiles, profile = find(http)
+    def resumes(http: Request, me: Visit = Depends(visit)) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        profiles, profile = me.profiles, me.profile
         if profile is None:
             return templates.TemplateResponse(
                 http,
@@ -127,16 +129,16 @@ def tailor_router(
                 status_code=404 if profiles else 200,
                 headers=HEADERS,
             )
-        asked = [Asked(*row) for row in open_requests(engine, profile.id)]
+        asked = [Asked(*row) for row in open_requests(me.engine, profile.id)]
         return templates.TemplateResponse(
             http,
             "resumes.html",
             {
-                **tailor_links(engine, profile, [a.posting_id for a in asked], clock()),
+                **tailor_links(me.engine, profile, [a.posting_id for a in asked], clock()),
                 "profiles": profiles,
                 "query": urlencode({"profile": profile.slug}),
                 "requests": asked,
-                "resumes": saved_resumes(engine, profile.id),
+                "resumes": saved_resumes(me.engine, profile.id),
                 "day": day,
             },
             headers=HEADERS,

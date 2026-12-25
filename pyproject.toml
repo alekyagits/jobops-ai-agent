@@ -71,6 +71,10 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]  # assert is fine in tests
 
+[tool.ruff.lint.flake8-bugbear]
+# How FastAPI declares what a handler needs
+extend-immutable-calls = ["fastapi.Depends"]
+
 # --- pyright ----------------------------------------------------------------
 [tool.pyright]
 include = ["src", "tests", "scripts"]

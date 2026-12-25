@@ -46,6 +46,8 @@ class NormalizedPosting(BaseModel):
     description_text: str | None = None
     apply_url: str
     posted_at: datetime | None = None
+    #: The user who added it by hand
+    added_by: int | None = None
 
     @field_validator("title", "company")
     @classmethod
