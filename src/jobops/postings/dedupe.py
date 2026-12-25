@@ -144,6 +144,7 @@ def store_postings(
                 "posting_id": ids[fp],
                 "source": p.source,
                 "external_id": p.external_id,
+                "added_by": p.added_by,
                 "url": p.apply_url,
                 "last_run_id": run_id,
             }
@@ -233,7 +234,12 @@ def _relisted(
         if pid in created:
             continue
         sources = {src for src, _ in known[pid]}
-        if any((p.source, p.external_id) not in known[pid] and p.source in sources for p in group):
+        if any(
+            (p.source, p.external_id) not in known[pid]
+            and p.source in sources
+            and p.added_by is None  # two people who add the same job do not repost it
+            for p in group
+        ):
             reposted.append(pid)
     return reposted
 

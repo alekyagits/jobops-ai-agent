@@ -23,11 +23,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from opentelemetry import trace
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import ExperienceEntry, Posting, Prescore, Profile
+from jobops.db.models import ExperienceEntry, Posting, PostingSource, Prescore, Profile
 from jobops.scoring.listed import is_listed
 from jobops.scoring.rules import (
     DIMENSIONS,
@@ -58,6 +58,7 @@ class ScoreReport:
 class ProfileRow:
     id: int
     slug: str
+    user_id: int
     digest: str
     facts: ProfileFacts
 
@@ -90,7 +91,7 @@ def load_profile_facts(s: Session, slugs: Sequence[str] | None) -> list[ProfileR
             p.weights,
             bank_skills([(k, t, sk) for k, t, sk in entries]),
         )
-        rows.append(ProfileRow(p.id, p.slug, p.content_sha256, facts))
+        rows.append(ProfileRow(p.id, p.slug, p.user_id, p.content_sha256, facts))
     if slugs and len(rows) < len(set(slugs)):
         missing = sorted(set(slugs) - {r.slug for r in rows})
         raise LookupError(f"no such profile: {', '.join(missing)} (run `make profiles`)")
@@ -142,6 +143,16 @@ def _row(
     }
 
 
+def _only_for(s: Session) -> dict[int, set[int]]:
+    """Postings that no board lists, with the users who added them by hand."""
+    rows = s.execute(
+        select(PostingSource.posting_id, func.array_agg(PostingSource.added_by.distinct()))
+        .group_by(PostingSource.posting_id)
+        .having(func.bool_and(PostingSource.added_by.is_not(None)))
+    )
+    return {posting_id: {u for u in users if u is not None} for posting_id, users in rows}
+
+
 def score_stale(
     engine: Engine,
     profiles: Sequence[str] | None = None,
@@ -169,10 +180,13 @@ def score_stale(
                 ).where(Prescore.profile_id.in_([p.id for p in targets]))
             )
         }
+        only_for = _only_for(s)
         rows: list[dict[str, Any]] = []
         for posting in postings:
             facts = _facts(posting)
             for prof in targets:
+                if posting.id in only_for and prof.user_id not in only_for[posting.id]:
+                    continue
                 digest = inputs_digest(facts, prof.digest)
                 old = current.get((posting.id, prof.id))
                 if not force and old and old[0] == digest and now - old[1] < MAX_AGE:

@@ -27,7 +27,7 @@ from sqlalchemy import Engine, delete, select, text, update
 from sqlalchemy.orm import Session
 
 from jobops import mailbox, worker
-from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting, Profile
+from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting, Profile, User
 from jobops.mailbox import MailboxError, check, parse_headers
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
@@ -483,6 +483,33 @@ def test_new_messages_are_matched_and_their_text_is_not_kept(
         assert not conn.scalar(
             text("SELECT count(*) FROM job_email e WHERE e::text LIKE '%Private words%'")
         )
+
+
+def test_two_people_each_have_their_own_mail(
+    db: Engine, server: FakeServer, jobs: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same message reaches both, and only the one who applied gets it matched (JOB-100)."""
+    put(db, jobs["QA"])
+    server.add(1, "Your application", From="hr@sampledata.com")
+    assert check(db, settings()).matched == 1
+    with Session(db) as s:
+        s.add(User(name="bela"))
+        s.commit()
+    monkeypatch.setenv("JOBOPS_USER", "bela")
+    get_settings.cache_clear()
+    try:
+        report = check(db, settings())
+        assert (report.new, report.matched, report.unmatched) == (1, 0, 1)
+        assert counts(db) == (0, 0)
+    finally:
+        monkeypatch.delenv("JOBOPS_USER")
+        get_settings.cache_clear()
+        with Session(db) as s:
+            theirs = s.scalars(select(JobEmail).join(User).where(User.name == "bela")).all()
+            assert [m.subject for m in theirs] == ["Your application"]
+            s.execute(delete(User).where(User.name == "bela"))
+            s.commit()
+    assert matches(db) == {"Your application": ["QA"]}
 
 
 def test_an_unmatched_message_is_tried_again_once_the_job_is_marked_applied(

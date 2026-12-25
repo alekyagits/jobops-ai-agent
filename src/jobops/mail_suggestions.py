@@ -15,10 +15,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import cast
 
-from sqlalchemy import Engine, delete, exists, select
+from sqlalchemy import ColumnElement, Engine, delete, exists, select
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting
+from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting, Profile
 from jobops.mail_meaning import LEADS_TO, Kind, suggest
 from jobops.tracker import Stage, change_stage
 
@@ -69,12 +69,17 @@ def overview(engine: Engine, profile_id: int, now: datetime) -> Overview:
             .join(JobEmailCandidate, JobEmailCandidate.job_email_id == JobEmail.id)
             .join(Application, Application.id == JobEmailCandidate.application_id)
             .join(Posting, Posting.id == Application.posting_id)
-            .where(Application.profile_id == profile_id, JobEmail.kind.is_not(None))
+            .where(
+                Application.profile_id == profile_id,
+                _own_mail(profile_id),
+                JobEmail.kind.is_not(None),
+            )
             .order_by(JobEmail.received_at.desc(), JobEmail.id.desc(), Application.id)
         ).all()
         unmatched = s.scalars(
             select(JobEmail)
             .where(
+                _own_mail(profile_id),
                 JobEmail.kind.is_not(None),
                 JobEmail.answered_at.is_(None),
                 JobEmail.received_at > now - UNMATCHED_DAYS,
@@ -110,7 +115,7 @@ def accept(
     """Move the job to ``to``, the stage the person saw. False when that is no longer what the
     email suggests, for example from an old tab; nothing changes then."""
     with Session(engine) as s:
-        email = _waiting(s, email_id)
+        email = _waiting(s, email_id, profile_id)
         apps = _about(s, email_id, profile_id)
         if email is None or len(apps) != 1 or apps[0].posting_id != posting_id:
             return False
@@ -126,7 +131,7 @@ def accept(
 def ignore(engine: Engine, profile_id: int, email_id: int, now: datetime) -> bool:
     """Put an email away for good. False when it is answered already or another profile's."""
     with Session(engine) as s:
-        email = _waiting(s, email_id)
+        email = _waiting(s, email_id, profile_id)
         if email is None or (_matched(s, email_id) and not _about(s, email_id, profile_id)):
             return False
         email.answered_at = now
@@ -137,7 +142,7 @@ def ignore(engine: Engine, profile_id: int, email_id: int, now: datetime) -> boo
 def choose(engine: Engine, profile_id: int, email_id: int, posting_id: int) -> bool:
     """The email is about this one of its possible jobs."""
     with Session(engine) as s:
-        email = _waiting(s, email_id)
+        email = _waiting(s, email_id, profile_id)
         app = next((a for a in _about(s, email_id, profile_id) if a.posting_id == posting_id), None)
         if email is None or app is None:
             return False
@@ -165,11 +170,17 @@ def _next(email: JobEmail, app: Application) -> Stage | None:
     return suggest(email.kind, stage) if email.kind in LEADS_TO else None
 
 
-def _waiting(s: Session, email_id: int) -> JobEmail | None:
+def _own_mail(profile_id: int) -> ColumnElement[bool]:
+    """Emails from the mailbox of the profile's user."""
+    owner = select(Profile.user_id).where(Profile.id == profile_id)
+    return JobEmail.user_id == owner.scalar_subquery()
+
+
+def _waiting(s: Session, email_id: int, profile_id: int) -> JobEmail | None:
     """The email if it has no answer yet, locked so that two clicks follow each other."""
     return s.scalars(
         select(JobEmail)
-        .where(JobEmail.id == email_id, JobEmail.answered_at.is_(None))
+        .where(JobEmail.id == email_id, JobEmail.answered_at.is_(None), _own_mail(profile_id))
         .with_for_update()
     ).one_or_none()
 

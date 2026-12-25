@@ -50,6 +50,8 @@ from sqlalchemy.orm import Session
 from jobops.db.models import BaseResume, ExperienceEntry, Profile
 from jobops.postings.location import canonical_city
 from jobops.role_tailoring.prompts import Role as TailorRole
+from jobops.settings import get_settings
+from jobops.users import find_user_id
 
 log = logging.getLogger(__name__)
 
@@ -329,22 +331,25 @@ def entries(bank: ExperienceBank) -> list[dict[str, Any]]:
     return rows
 
 
-def sync_profiles(engine: Engine, paths: list[Path]) -> SyncReport:
-    """Validate every file first, then write them all in one transaction."""
+def sync_profiles(engine: Engine, paths: list[Path], user: str | None = None) -> SyncReport:
+    """Validate every file first, then write them all in one transaction, as profiles of
+    ``user`` (default: ``JOBOPS_USER``)."""
     loaded = [(path, load_profile(path)) for path in paths]  # raises before any write
     report = SyncReport()
     with Session(engine) as s:
+        user_id = find_user_id(s, user or get_settings().jobops_user)
         for path, pf in loaded:
-            _sync_one(s, path, pf, report)
+            _sync_one(s, path, pf, user_id, report)
         s.commit()
     return report
 
 
-def _sync_one(s: Session, path: Path, pf: ProfileFile, report: SyncReport) -> None:
+def _sync_one(s: Session, path: Path, pf: ProfileFile, user_id: int, report: SyncReport) -> None:
     spec = pf.profile
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     values = {
         "slug": spec.id,
+        "user_id": user_id,
         "name": spec.name,
         "target_roles": spec.target_roles,
         "experience_min": spec.experience_band.min_years,
@@ -358,7 +363,10 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, report: SyncReport) -> No
         "source_file": path.name,
         "content_sha256": digest,
     }
-    current = s.scalar(select(Profile.content_sha256).where(Profile.slug == spec.id))
+    old = s.scalars(select(Profile).where(Profile.slug == spec.id)).one_or_none()
+    if old is not None and old.user_id != user_id:
+        raise ProfileError(path, [f"profile.id: {spec.id!r} is taken; choose another"])
+    current = old.content_sha256 if old else None
     stmt = insert(Profile).values(values)
     profile_id = s.execute(
         stmt.on_conflict_do_update(
@@ -384,13 +392,13 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, report: SyncReport) -> No
         )
         report.removed += len(gone)
     for entry_id, row in wanted.items():
-        old = existing.get(entry_id)
-        if old is None:
+        entry = existing.get(entry_id)
+        if entry is None:
             s.add(ExperienceEntry(profile_id=profile_id, **row))
             report.added += 1
-        elif any(getattr(old, k) != v for k, v in row.items()):
+        elif any(getattr(entry, k) != v for k, v in row.items()):
             for k, v in row.items():
-                setattr(old, k, v)
+                setattr(entry, k, v)
             report.updated += 1
 
 

@@ -121,7 +121,7 @@ def test_a_job_without_a_link_location_or_date(db: Engine, client: TestClient) -
 
 
 def test_adding_it_twice_keeps_one_job(db: Engine) -> None:
-    assert add_job(db, form(), NOW) == add_job(db, form(), NOW)
+    assert add_job(db, form(), NOW, 1) == add_job(db, form(), NOW, 1)
     with Session(db) as s:
         assert len(s.scalars(select(PostingSource.id)).all()) == 1
     assert stored(db).status == "new"
@@ -184,14 +184,14 @@ def test_a_huge_form_is_refused(client: TestClient) -> None:
 
 
 def test_runs_do_not_close_it(db: Engine) -> None:
-    add_job(db, form(), NOW)
+    add_job(db, form(), NOW, 1)
     for _ in range(3):
         finish_run(db, {"greenhouse": {"Example Corp"}})
     assert stored(db).status == "new"
 
 
 def test_a_board_that_lists_it_too_decides(db: Engine) -> None:
-    add_job(db, form(), NOW)
+    add_job(db, form(), NOW, 1)
     board = NormalizedPosting(
         source="greenhouse",
         external_id="1",
@@ -207,7 +207,7 @@ def test_a_board_that_lists_it_too_decides(db: Engine) -> None:
 
 
 def test_the_area_purge_leaves_it(db: Engine) -> None:
-    add_job(db, form(location="Pune"), NOW)
+    add_job(db, form(location="Pune"), NOW, 1)
     assert purge_outside(db, frozenset({"Hyderabad, India"})).postings == 0
     assert stored(db).locations == ["Pune, India"]
 

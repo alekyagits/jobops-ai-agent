@@ -60,6 +60,16 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
+class User(Base):
+    """A person who uses JobOps (JOB-100). ``user`` alone is a reserved word in SQL."""
+
+    __tablename__ = "app_user"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Company(Base):
     """A company we collect postings from; shared across profiles."""
 
@@ -198,12 +208,13 @@ class PostingSource(Base):
     """Where a posting was seen: one row per source listing (R3.2).
 
     A job listed on Greenhouse and found again through Adzuna has one ``posting`` and
-    two ``posting_source`` rows.
+    two ``posting_source`` rows. ``added_by`` is who added it by hand: only they see it.
     """
 
     __tablename__ = "posting_source"
     __table_args__ = (
         UniqueConstraint("source", "external_id", name="uq_posting_source_source_external_id"),
+        CheckConstraint("(source = 'manual') = (added_by IS NOT NULL)", name="added_by"),
         Index("ix_posting_source_posting_id", "posting_id"),
     )
 
@@ -219,6 +230,7 @@ class PostingSource(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     last_run_id: Mapped[int | None] = mapped_column(ForeignKey("run.id", ondelete="SET NULL"))
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     #: Runs in a row whose source answered for this company without this listing.
     missed_runs: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
 
@@ -235,8 +247,10 @@ class Profile(Base):
     """
 
     __tablename__ = "profile"
+    __table_args__ = (Index("ix_profile_user_id", "user_id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     target_roles: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
@@ -444,14 +458,17 @@ class JobEmail(Base):
     __tablename__ = "job_email"
     __table_args__ = (
         CheckConstraint(_in("kind", JOB_EMAIL_KINDS), name="kind"),
+        UniqueConstraint("user_id", "message_id", name="uq_job_email_user_id_message_id"),
         Index("ix_job_email_mailbox", "mailbox", "uid_validity", "uid"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    #: Whose mailbox it came to
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     mailbox: Mapped[str] = mapped_column(Text)
     uid_validity: Mapped[int] = mapped_column(BigInteger)
     uid: Mapped[int] = mapped_column(BigInteger)
-    message_id: Mapped[str] = mapped_column(Text, unique=True)
+    message_id: Mapped[str] = mapped_column(Text)
     sender: Mapped[str] = mapped_column(Text)
     subject: Mapped[str] = mapped_column(Text)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

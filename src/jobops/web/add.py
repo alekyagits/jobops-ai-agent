@@ -17,9 +17,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.manual import LIMITS, JobForm, LinkError, add_job, read_link
-from jobops.scoring.ranking import list_profiles
 from jobops.settings import get_settings
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.visit import Visit, visits
 
 #: Room for the longest description, with every character sent as %XX%XX%XX.
 MAX_BODY = 1_000_000
@@ -39,28 +39,28 @@ FormValues = Annotated[dict[str, str], Depends(form_values)]
 
 
 def add_router(
-    engine: Engine,
+    system: Engine,
     templates: Jinja2Templates,
     clock: Callable[[], datetime],
     reader: Callable[[str], Awaitable[JobForm]] = read_link,
 ) -> APIRouter:
     router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
+    visit = visits(system)
 
     def page(
         request: Request,
+        me: Visit,
         form: JobForm,
         errors: dict[str, str] | None = None,
         notice: str | None = None,
         status: int = 200,
     ) -> HTMLResponse:
-        profiles = list_profiles(engine)
-        slug = request.query_params.get("profile")
-        profile = next((p for p in profiles if p.slug == slug), profiles[0] if profiles else None)
+        profile = me.profile or (me.profiles[0] if me.profiles else None)
         return templates.TemplateResponse(
             request,
             "add.html" if profile else "no_profile.html",
             {
-                "profiles": profiles,
+                "profiles": me.profiles,
                 "profile": profile,
                 "form": form,
                 "errors": errors or {},
@@ -73,11 +73,11 @@ def add_router(
         )
 
     @router.get("/add", response_class=HTMLResponse)
-    def empty_form(request: Request) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
-        return page(request, JobForm())
+    def empty_form(request: Request, me: Visit = Depends(visit)) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+        return page(request, me, JobForm())
 
     @router.post("/add/read", dependencies=[Depends(own_page_only)])
-    def read(request: Request, values: FormValues) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
+    def read(request: Request, values: FormValues, me: Visit = Depends(visit)) -> HTMLResponse:  # pyright: ignore[reportUnusedFunction]
         """Fill in the form from its link. What was typed stays when the link fails."""
         typed = JobForm.from_values(values)
 
@@ -87,16 +87,18 @@ def add_router(
         try:
             found = asyncio.run(fetch())  # this handler runs in a worker thread
         except LinkError as exc:
-            return page(request, typed, {"url": str(exc)}, status=422)
-        return page(request, found, notice="Check the details below, then add the job.")
+            return page(request, me, typed, {"url": str(exc)}, status=422)
+        return page(request, me, found, notice="Check the details below, then add the job.")
 
     @router.post("/add", dependencies=[Depends(own_page_only)])
-    def add(request: Request, values: FormValues) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def add(request: Request, values: FormValues, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         form, now = JobForm.from_values(values), clock()
         errors = form.problems(now.astimezone(get_settings().jobops_timezone).date())
         if errors:
-            return page(request, form, errors, status=422)
-        posting_id = add_job(engine, form, now)
+            return page(request, me, form, errors, status=422)
+        posting_id = add_job(system, form, now, me.user_id)
+        if me.profile is None:  # nobody to show it to
+            return RedirectResponse("/", 303, HEADERS)
         slug = request.query_params.get("profile")
         query = f"?{urlencode({'profile': slug})}" if slug else ""
         return RedirectResponse(f"/jobs/{posting_id}{query}", 303, HEADERS)

@@ -33,6 +33,7 @@ from jobops.mcp_server import AGENT_HEADER
 from jobops.settings import LOCAL_URL, get_settings
 from jobops.tailor_requests import STOPPED, TIME_LIMIT, Task, finish, take
 from jobops.telemetry import configure_logging
+from jobops.users import UnknownUser, current_person
 
 log = logging.getLogger(__name__)
 LOOK_EVERY = 3.0
@@ -142,10 +143,12 @@ def main() -> None:
         while True:
             try:
                 busy = work_once(
-                    engine,
+                    current_person(engine).engine,  # their agent works for nobody else
                     lambda task: run_agent(command, agent, task, app_url, token),
                     lambda: datetime.now(UTC),
                 )
+            except UnknownUser as exc:
+                sys.exit(f"The helper cannot start: {exc}.")
             except OperationalError:
                 log.warning("the database does not answer; is the stack up? Trying again")
                 busy = False

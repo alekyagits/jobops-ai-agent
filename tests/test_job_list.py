@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 
-from jobops.db.models import AgentScore, Posting, PostingSource, Prescore, Profile
+from jobops.db.models import AgentScore, Posting, PostingSource, Prescore, Profile, User
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
@@ -136,6 +136,7 @@ def test_another_profiles_agent_score_does_not_count(db: Engine, client: TestCli
     with Session(db) as s:
         s.add(
             Profile(
+                user_id=s.scalars(select(User.id)).one(),
                 slug="other",
                 name="Other",
                 target_roles=[],

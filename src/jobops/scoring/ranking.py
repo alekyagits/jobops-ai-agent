@@ -104,10 +104,14 @@ class JobCounts:
     interviewing: int
 
 
-def list_profiles(engine: Engine) -> list[ProfileChoice]:
-    """Every profile by slug, with the fake ``example`` last."""
+def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
+    """A user's profiles by slug, with the fake ``example`` last."""
     with Session(engine) as s:
-        rows = s.scalars(select(Profile).order_by(Profile.slug == "example", Profile.slug))
+        rows = s.scalars(
+            select(Profile)
+            .where(Profile.user_id == user_id)
+            .order_by(Profile.slug == "example", Profile.slug)
+        )
         return [
             ProfileChoice(
                 id=p.id,

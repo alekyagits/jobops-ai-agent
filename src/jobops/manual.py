@@ -2,7 +2,7 @@
 
 A pasted job becomes an ordinary ``SourcePosting`` with the source ``manual`` and takes the
 same path as the rest: normalized, merged with a posting already stored for the same
-company, title and places, pre-scored for every profile, and then offered to the agent. It
+company, title and places, pre-scored for its owner's profiles, and then offered to the agent. It
 is stored even outside the target area, since a person chose it.
 
 ``read_link`` fills in the form from a link. It reads only the ``JobPosting`` data that
@@ -104,11 +104,12 @@ class LinkError(Exception):
 # --- adding ----------------------------------------------------------------------------
 
 
-def add_job(engine: Engine, form: JobForm, now: datetime) -> int:
+def add_job(engine: Engine, form: JobForm, now: datetime, user_id: int) -> int:
     """Store and pre-score a job whose form has no problems. Returns its posting id.
 
     Adding the same job again updates it; a job a company board already listed gets this
-    as one more listing.
+    as one more listing. Only this user sees that listing, and the job if nothing else
+    lists it. Needs the engine for everybody: people cannot write shared postings.
     """
     posted = date.fromisoformat(form.posted) if form.posted else None
     posting = from_source(
@@ -126,7 +127,10 @@ def add_job(engine: Engine, form: JobForm, now: datetime) -> int:
     )
     key = fingerprint(posting)
     started = time_ns()
-    stored = store_postings(engine, [posting.model_copy(update={"external_id": key})])
+    stored = store_postings(
+        engine,
+        [posting.model_copy(update={"external_id": f"{user_id}:{key}", "added_by": user_id})],
+    )
     stages = [Stage("store", started, time_ns())]
     score_stale(engine, now=now)
     stages.append(Stage("prescore", stages[0].end, time_ns()))

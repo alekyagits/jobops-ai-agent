@@ -219,6 +219,7 @@ async def test_failed_call_is_not_retried_and_hides_the_key(
 
 def _profile(slug: str, roles: list[str], cities: list[str]) -> Profile:
     return Profile(
+        user_id=1,
         slug=slug,
         name=slug,
         target_roles=roles,

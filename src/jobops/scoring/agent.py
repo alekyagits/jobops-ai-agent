@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -148,10 +148,14 @@ def _digest(person: Mapping[str, Any], weights: Mapping[str, int], posting: Post
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def find_profile(s: Session, slug: str) -> Profile:
-    profile = s.scalar(select(Profile).where(Profile.slug == slug))
+def find_profile(s: Session, slug: str, user_id: int | None = None) -> Profile:
+    """The profile, with ``user_id`` only if it is that user's. The problem names no other
+    user's profiles either."""
+    mine = true() if user_id is None else Profile.user_id == user_id
+    profile = s.scalar(select(Profile).where(Profile.slug == slug, mine))
     if profile is None:
-        known = ", ".join(s.scalars(select(Profile.slug).order_by(Profile.slug))) or "none"
+        slugs = s.scalars(select(Profile.slug).where(mine).order_by(Profile.slug))
+        known = ", ".join(slugs) or "none"
         raise UnknownTask(f"no such profile: {slug[:64]!r}; known: {known}")
     return profile
 
