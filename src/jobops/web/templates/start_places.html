@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Where do you want to work? - JobOps{% endblock %}
+{% block main %}
+<h1>Where do you want to work?</h1>
+<p class="intro">Step 1 of 3. You can change this later.</p>
+{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+<form class="add start" method="post" action="/start">
+  {% for choice in choices %}
+  {% set name = choice.region.name %}
+  <fieldset>
+    <legend>
+      <label class="tick"><input type="radio" name="region" value="{{ name }}" required{% if region == name %} checked{% endif %}> {{ choice.region.country }}</label>
+    </legend>
+    {% for place in choice.places %}
+    <label class="tick"><input type="checkbox" name="place-{{ name }}" value="{{ place }}"{% if place in places %} checked{% endif %}> {% if place == choice.region.country %}Anywhere in the country{% else %}{{ place }}{% endif %}</label>
+    {% endfor %}
+  </fieldset>
+  {% endfor %}
+  <fieldset>
+    <legend>How do you want to work?</legend>
+    {% for value, text in work_modes.items() %}
+    <label class="tick"><input type="checkbox" name="mode" value="{{ value }}"{% if value in modes %} checked{% endif %}> {{ text }}</label>
+    {% endfor %}
+    <p class="hint">Remote jobs count from the whole country.</p>
+  </fieldset>
+  <div><button class="primary" type="submit">Next</button></div>
+</form>
+{% endblock %}

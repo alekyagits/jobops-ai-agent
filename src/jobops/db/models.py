@@ -170,6 +170,23 @@ class PendingSignIn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class Onboarding(Base):
+    """What a new user picked and uploaded, before they have a profile (JOB-103).
+
+    ``locations`` are written as in ``Profile``. Of the resume only the text is kept.
+    """
+
+    __tablename__ = "onboarding"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    region: Mapped[str] = mapped_column(String(32))
+    locations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    resume_text: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AgentKey(Base):
     """The key a user's agent sends to the MCP server, as a hash (JOB-101)."""
 
