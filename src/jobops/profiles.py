@@ -57,6 +57,8 @@ log = logging.getLogger(__name__)
 
 PROFILES_DIR = Path("profiles")
 EXAMPLE = "example.yaml"
+#: ``Profile.source_file`` of a profile that its person made on the web (``jobops.details``)
+WEB = "web"
 
 Id = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -366,6 +368,10 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, user_id: int, report: Syn
     old = s.scalars(select(Profile).where(Profile.slug == spec.id)).one_or_none()
     if old is not None and old.user_id != user_id:
         raise ProfileError(path, [f"profile.id: {spec.id!r} is taken; choose another"])
+    if old is not None and old.source_file == WEB:
+        raise ProfileError(
+            path, [f"profile.id: {spec.id!r} was made on the web; choose another, or edit it there"]
+        )
     current = old.content_sha256 if old else None
     stmt = insert(Profile).values(values)
     profile_id = s.execute(
@@ -378,7 +384,16 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, user_id: int, report: Syn
         report.unchanged_profiles.append(spec.id)
 
     _sync_base_resumes(s, path, pf, profile_id, report)
-    wanted = {row["entry_id"]: row for row in entries(pf.experience_bank)}
+    added, updated, removed = sync_bank(s, profile_id, pf.experience_bank)
+    report.added += added
+    report.updated += updated
+    report.removed += removed
+
+
+def sync_bank(s: Session, profile_id: int, bank: ExperienceBank) -> tuple[int, int, int]:
+    """Make the stored bank equal to this one; returns how many were added, updated, removed."""
+    added = updated = 0
+    wanted = {row["entry_id"]: row for row in entries(bank)}
     existing = {
         e.entry_id: e
         for e in s.scalars(select(ExperienceEntry).where(ExperienceEntry.profile_id == profile_id))
@@ -390,16 +405,16 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, user_id: int, report: Syn
                 ExperienceEntry.profile_id == profile_id, ExperienceEntry.entry_id.in_(gone)
             )
         )
-        report.removed += len(gone)
     for entry_id, row in wanted.items():
         entry = existing.get(entry_id)
         if entry is None:
             s.add(ExperienceEntry(profile_id=profile_id, **row))
-            report.added += 1
+            added += 1
         elif any(getattr(entry, k) != v for k, v in row.items()):
             for k, v in row.items():
                 setattr(entry, k, v)
-            report.updated += 1
+            updated += 1
+    return added, updated, len(gone)
 
 
 def _sync_base_resumes(

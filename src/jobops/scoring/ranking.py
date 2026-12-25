@@ -47,6 +47,7 @@ class ProfileChoice:
     slug: str
     roles: tuple[str, ...]
     cities: tuple[str, ...]
+    on_web: bool = False  # the person made it here and can change it here
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,7 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
                 slug=p.slug,
                 roles=tuple(p.target_roles),
                 cities=tuple(dict.fromkeys(str(loc["city"]) for loc in p.locations)),
+                on_web=p.source_file == "web",
             )
             for p in rows
         ]

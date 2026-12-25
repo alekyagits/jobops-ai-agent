@@ -103,7 +103,11 @@ From then on every sign-in asks for a code. Agents are not affected: they use th
 A user without a profile sees **Get started**: they pick a country, places and ways to work, then
 upload one resume (Word or PDF, up to 5 MB). JobOps keeps only its text. They can pick from the
 countries in `JOBOPS_REGIONS` and the places in `JOBOPS_TARGET_LOCATIONS`, or the ones each country
-brings along. Checking the details and creating the profile is still to come (JOB-126).
+brings along.
+
+The third page shows what JobOps read from the resume. The user corrects it and presses **Confirm**;
+that makes their profile and scores the stored jobs. Later they change it under **My details**.
+`make profiles` does not touch such a profile, and the pages do not open one that comes from a file.
 
 If a file is refused, the page says why. For "cannot be read", saving it again from Word helps.
 
@@ -165,6 +169,7 @@ Open JobOps in a private window: it shows the sign-in page. After the code, your
 
 ## Related
 
+- [ADR 0016: People can make their profile on the web](../adr/0016-people-can-make-their-profile-on-the-web.md)
 - [ADR 0015: Uploaded resumes are read in a process of their own](../adr/0015-uploaded-resumes-are-read-in-a-process-of-their-own.md)
 - [ADR 0014: A code at every sign-in](../adr/0014-a-code-at-every-sign-in.md)
 - [ADR 0013: Passwords with an activation link](../adr/0013-passwords-with-an-activation-link.md)

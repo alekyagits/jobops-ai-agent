@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Check your details - JobOps{% endblock %}
+{% macro error(at) %}{% if problems[at] %}<span class="error" id="{{ at }}-error">{{ problems[at] }}</span>{% endif %}{% endmacro %}
+{% macro invalid(at) %}{% if problems[at] %} aria-invalid="true" aria-describedby="{{ at }}-error"{% endif %}{% endmacro %}
+{% macro field(at, label, value, type="text", example="") %}
+<label>{{ label }}
+  <input type="{{ type }}" name="{{ at }}" value="{{ value }}" maxlength="300"{% if example %} placeholder="{{ example }}"{% endif %}{{ invalid(at) }}>
+  {{ error(at) }}
+</label>
+{% endmacro %}
+{% macro lines(at, label, values, rows=4) %}
+<label>{{ label }}
+  <textarea name="{{ at }}" rows="{{ [rows, values | length + 1] | max }}"{{ invalid(at) }}>
+{{ values | join("\n") }}</textarea>
+  {{ error(at) }}
+</label>
+{% endmacro %}
+{% macro months(at, row) %}
+<div class="pair">
+  {{ field(at ~ "-start", "From", row.start, "month", "2025-01") }}
+  {{ field(at ~ "-end", "To (empty if until now)", row.end, "month", "2025-06") }}
+</div>
+{% endmacro %}
+{% macro remove(block, n, what) %}
+<div><button name="do" value="remove-{{ block }}-{{ n }}">Remove this {{ what }}</button></div>
+{% endmacro %}
+{% block main %}
+<h1>{% if profile %}Your details{% else %}Check your details{% endif %}</h1>
+<p class="intro">{% if not profile %}Step 3 of 3. {% endif %}JobOps filled this in from your resume and may have misread parts. Your scores and resumes are built only from what you confirm here.</p>
+{% if saved_now %}<p class="notice" role="status">Saved. {% if profile %}Your jobs use it once you confirm.{% else %}You can go on later.{% endif %}</p>{% endif %}
+{% if problems %}<p class="notice" role="alert">{{ problems.form or "Not ready yet: see the notes marked below." }}</p>{% endif %}
+<form class="start check" method="post" action="/start/check" autocomplete="off" novalidate>
+  {# Enter in a field presses the first button of a form: this one, not a "Remove" #}
+  <button class="hidden-text" name="do" value="save" tabindex="-1" aria-hidden="true">Save</button>
+
+  <section class="add">
+    <h2>What you look for</h2>
+    <fieldset{{ invalid("roles") }}>
+      <legend>Roles</legend>
+      {% for name in families %}
+      <label class="tick"><input type="checkbox" name="roles" value="{{ name }}"{% if name in draft.roles %} checked{% endif %}> {{ name }}</label>
+      {% endfor %}
+      {{ error("roles") }}
+    </fieldset>
+    {{ lines("other_roles", "Other job titles, one per line (optional)", draft.other_roles, 2) }}
+    <div class="pair">
+      {{ field("years_from", "Jobs that ask for, from (years)", draft.years_from) }}
+      {{ field("years_to", "To (years)", draft.years_to) }}
+    </div>
+    {{ lines("skills", "Skills, one per line", draft.skills, 6) }}
+  </section>
+
+  <section class="add">
+    <h2>About you</h2>
+    {{ field("name", "Name", draft.name) }}
+    <div class="pair">
+      {{ field("email", "Email", draft.email, "email") }}
+      {{ field("phone", "Phone", draft.phone, "tel") }}
+    </div>
+    {{ field("location", "City", draft.location) }}
+    {{ lines("links", "Links, one per line", draft.links, 2) }}
+    <p class="hint">Contact details are only printed on your resumes. No AI sees them.</p>
+    <label>Summary
+      <textarea name="summary" rows="5" maxlength="2000">
+{{ draft.summary }}</textarea>
+    </label>
+  </section>
+
+  {% for job in draft.jobs %}
+  {% set at = "jobs-" ~ loop.index0 %}
+  <section class="add" id="{{ at }}">
+    <h2>Job {{ loop.index }}</h2>
+    <div class="pair">
+      {{ field(at ~ "-title", "Job title", job.title) }}
+      {{ field(at ~ "-company", "Company", job.company) }}
+    </div>
+    {{ months(at, job) }}
+    {% if job.said %}<p class="hint">Your resume says "{{ job.said }}". Pick the months.</p><input type="hidden" name="{{ at }}-said" value="{{ job.said }}">{% endif %}
+    {{ lines(at ~ "-points", "What you did, one point per line", job.points) }}
+    {{ remove("jobs", loop.index0, "job") }}
+  </section>
+  {% endfor %}
+  <div><button name="do" value="add-jobs">Add a job</button></div>
+
+  {% for project in draft.projects %}
+  {% set at = "projects-" ~ loop.index0 %}
+  <section class="add" id="{{ at }}">
+    <h2>Project {{ loop.index }}</h2>
+    {{ field(at ~ "-name", "Name", project.name) }}
+    {{ field(at ~ "-url", "Link (optional)", project.url, "url") }}
+    {{ lines(at ~ "-points", "What you did, one point per line", project.points) }}
+    {{ remove("projects", loop.index0, "project") }}
+  </section>
+  {% endfor %}
+  <div><button name="do" value="add-projects">Add a project</button></div>
+
+  {% for school in draft.education %}
+  {% set at = "education-" ~ loop.index0 %}
+  <section class="add" id="{{ at }}">
+    <h2>Education {{ loop.index }}</h2>
+    {{ field(at ~ "-degree", "Degree and subject", school.degree) }}
+    {{ field(at ~ "-school", "School", school.school) }}
+    {{ months(at, school) }}
+    {{ field(at ~ "-note", "Grade (optional)", school.note) }}
+    {{ remove("education", loop.index0, "entry") }}
+  </section>
+  {% endfor %}
+  <div><button name="do" value="add-education">Add education</button></div>
+
+  <section class="add">
+    <h2>Certificates</h2>
+    {{ lines("certifications", "One per line (optional)", draft.certifications, 2) }}
+  </section>
+
+  <div class="finish">
+    <button class="primary" name="do" value="confirm">{% if profile %}Confirm the changes{% else %}Confirm and find jobs{% endif %}</button>
+    <button name="do" value="save">Save for later</button>
+  </div>
+</form>
+<div class="start-more">
+  <a href="/start">Change country or places</a>
+  <a href="/start/resume">Upload another resume</a>
+</div>
+{% endblock %}

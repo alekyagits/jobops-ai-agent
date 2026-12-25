@@ -33,6 +33,7 @@
       <nav class="pages-nav" aria-label="Pages">
         <a href="/tracker?{{ {'profile': profile.slug} | urlencode }}">Tracker</a>
         <a class="with-icon" href="/resumes?{{ {'profile': profile.slug} | urlencode }}">{{ icon("page") }}Resumes</a>
+        {% if profile.on_web %}<a href="/start/check">My details</a>{% endif %}
         <a class="add-job" href="/add?{{ {'profile': profile.slug} | urlencode }}">{{ icon("plus") }}Add a job</a>
       </nav>
       {% endif %}

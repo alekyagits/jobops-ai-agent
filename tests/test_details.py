@@ -1,0 +1,476 @@
+"""From an uploaded resume to a profile with scored jobs (JOB-126)."""
+
+from __future__ import annotations
+
+import html
+import re
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, delete, func, select
+from sqlalchemy.orm import Session
+
+from jobops import details, onboarding
+from jobops.db.models import (
+    BaseResume,
+    ExperienceEntry,
+    Posting,
+    Prescore,
+    Profile,
+    User,
+)
+from jobops.details import NotReady, check, from_form
+from jobops.postings import NormalizedPosting
+from jobops.postings.dedupe import store_postings
+from jobops.profiles import WEB, ExperienceBank, ProfileError, sync_profiles
+from jobops.resume_reading import Draft, read_details
+from jobops.role_tailoring.prompts import ROLES
+from jobops.settings import get_settings
+from jobops.users import engine_for
+from jobops.web.jobs import jobs_router
+
+OWN = {"Sec-Fetch-Site": "same-origin"}
+NOW = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+TODAY = NOW.date()
+EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
+
+RESUME = """Asha Example
+DevOps Engineer
+Hyderabad, India | asha@example.com | +91 00000 00000 | github.com/example
+Professional Summary
+Engineer who likes fast pipelines
+and quiet nights.
+WORK EXPERIENCE
+Example Corp | DevOps Engineer | Jan 2025 - Present
+• Cut the time of a CI pipeline from 14 to 6 minutes with caching
+and parallel test jobs.
+• Ran a Kubernetes cluster with Terraform for three teams.
+Acme Widgets
+Software Engineering Intern (06/2023 \u2013 12/2024)
+• Built a FastAPI service on PostgreSQL.
+Projects
+Homelab | https://example.com/homelab
+• Runs k3s with Argo CD.
+Technical Skills:
+Languages: Python, Go
+Tools: k8s, Terraform, Example Tool
+Education
+B.Tech, Computer Science, Example University  2019 - 2023
+CGPA: 8.2 of 10
+Certifications
+• Example Cloud Associate
+Languages
+English, Hindi
+"""
+
+
+def test_a_resume_is_read() -> None:
+    found = read_details(RESUME, TODAY)
+    assert (found["name"], found["location"]) == ("Asha Example", "Hyderabad")
+    assert (found["email"], found["phone"]) == ("asha@example.com", "+91 00000 00000")
+    assert found["links"] == ["https://github.com/example"]
+    assert found["summary"] == "Engineer who likes fast pipelines and quiet nights."
+    assert set(found["roles"]) == {"DevOps/SRE", "Software Engineer"}
+    first, second = found["jobs"]
+    assert (first["title"], first["company"]) == ("DevOps Engineer", "Example Corp")
+    assert (first["start"], first["end"]) == ("2025-01", "")
+    assert first["points"] == [
+        "Cut the time of a CI pipeline from 14 to 6 minutes with caching and parallel test jobs.",
+        "Ran a Kubernetes cluster with Terraform for three teams.",
+    ]
+    assert (second["title"], second["company"]) == ("Software Engineering Intern", "Acme Widgets")
+    assert (second["start"], second["end"]) == ("2023-06", "2024-12")
+    assert second["points"] == ["Built a FastAPI service on PostgreSQL."]
+    # June 2023 until December 2026 is three and a half years
+    assert (found["years_from"], found["years_to"]) == ("2", "6")
+    assert found["projects"] == [
+        {
+            "name": "Homelab",
+            "url": "https://example.com/homelab",
+            "points": ["Runs k3s with Argo CD."],
+        }
+    ]
+    assert {"Python", "Go", "Kubernetes", "Terraform", "Example Tool"} <= set(found["skills"])
+    assert not {"k8s", "English", "Hindi"} & set(found["skills"])
+    [school] = found["education"]
+    assert school["degree"] == "B.Tech, Computer Science"
+    assert school["school"] == "Example University"
+    assert school["note"].startswith("CGPA: 8.2")
+    assert found["certifications"] == ["Example Cloud Associate"]
+
+
+def test_a_year_alone_does_not_name_a_month() -> None:
+    text = "Experience\nEngineer, Example Corp, 2023 - 2025\nJan - May 2023 Tutor, Example School"
+    first, second = read_details(text, TODAY)["jobs"]
+    assert (first["start"], first["end"], first["said"]) == ("", "", "2023 - 2025")
+    assert (second["start"], second["end"], second["said"]) == ("2023-01", "2023-05", "")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "\n\n", "one line", "Experience", "Experience\n2020 - 2021", "Skills\n,,;|", "•" * 5000,
+     "Education\n2019 - 2023", "a " * 30_000, "Projects\n•\n•",
+     "Jan - Present\nExperience\nJan - "],
+)  # fmt: skip
+def test_odd_text_gives_a_draft(text: str) -> None:
+    draft = read_details(text, TODAY)
+    assert draft.keys() == from_form({}).keys()
+    with pytest.raises(NotReady):
+        check(draft, TODAY)
+
+
+# --- checking ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def draft() -> Draft:
+    return read_details(RESUME, TODAY)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "where"),
+    [
+        (("name",), "", "name"),
+        (("roles",), [], "roles"),
+        (("skills",), [], "skills"),
+        (("email",), "asha at example", "email"),
+        (("links",), ["not a link"], "links"),
+        (("links",), ["javascript:alert(1)"], "links"),
+        (("years_from",), "two", "years_from"),
+        (("years_from",), "9", "years_to"),
+        (("years_to",), "51", "years_to"),
+        (("jobs", 0, "title"), "", "jobs-0-title"),
+        (("jobs", 0, "company"), "", "jobs-0-company"),
+        (("jobs", 0, "start"), "", "jobs-0-start"),
+        (("jobs", 0, "start"), "Jan 2025", "jobs-0-start"),
+        (("jobs", 0, "start"), "2027-01", "jobs-0-start"),
+        (("jobs", 1, "end"), "2023-01", "jobs-1-end"),
+        (("projects", 0, "name"), "", "projects-0-name"),
+        (("projects", 0, "url"), "javascript:alert(1)", "projects-0-url"),
+        (("education", 0, "school"), "", "education-0-school"),
+        (("education", 0, "end"), "2023-13", "education-0-end"),
+    ],
+)
+def test_a_mistake_is_shown_where_it_is(
+    draft: Draft, path: tuple[Any, ...], value: Any, where: str
+) -> None:
+    place: Any = draft
+    for step in path[:-1]:
+        place = place[step]
+    place[path[-1]] = value
+    with pytest.raises(NotReady) as found:
+        check(draft, TODAY)
+    assert set(found.value.problems) == {where}
+
+
+def test_what_is_confirmed_is_what_a_model_reads(draft: Draft) -> None:
+    draft["jobs"][0]["points"] = ["Looked after a cluster."]
+    text = check(draft, TODAY).text
+    assert "Looked after a cluster." in text and "DevOps Engineer, Example Corp" in text
+    assert "14 to 6" not in text  # the person removed it
+    for private in ("asha@example.com", "00000", "github.com"):
+        assert private not in text
+
+
+def test_an_id_stays_with_its_text(draft: Draft) -> None:
+    before = check(draft, TODAY).bank
+    changed = deepcopy(draft)
+    changed["jobs"].reverse()
+    changed["jobs"][1]["points"][0] = "Something else."
+    changed["skills"].remove("Go")
+    after = check(changed, TODAY).bank
+
+    def ids(bank: ExperienceBank) -> dict[str, str]:
+        return {b.id: b.text for role in bank.roles for b in role.bullets}
+
+    same = ids(before).keys() & ids(after).keys()
+    assert len(same) == 2 and all(ids(before)[i] == ids(after)[i] for i in same)
+    assert {s.id for s in after.skills} < {s.id for s in before.skills}
+
+
+def test_the_same_thing_twice(draft: Draft) -> None:
+    draft["jobs"][0]["points"] *= 2
+    draft["skills"] += ["PYTHON"]
+    bank = check(draft, TODAY).bank
+    assert len(bank.roles[0].bullets) == 2
+    assert [s.name for s in bank.skills if s.name.lower() == "python"] == ["Python"]
+    draft["jobs"].append(deepcopy(draft["jobs"][0]))
+    with pytest.raises(NotReady, match="listed twice"):
+        check(draft, TODAY)
+
+
+def test_a_form_has_limits() -> None:
+    form = {f"jobs-{n}-title": ["x" * 5000] for n in range(100)}
+    form |= {"jobs-0-points": ["\n".join(f"point {n}" for n in range(500))], "name": ["A\0\x1bB"]}
+    form |= {"roles": ["DevOps/SRE", "Invented"], "unknown": ["x"], "jobs-1-other": ["x"]}
+    draft = from_form(form)
+    assert len(draft["jobs"]) == 20 and len(draft["jobs"][0]["points"]) == 30
+    assert len(draft["jobs"][0]["title"]) == 300 and draft["name"] == "A B"
+    assert draft["roles"] == ["DevOps/SRE"]
+    assert "unknown" not in draft and "other" not in draft["jobs"][1]
+
+
+# --- the page ---------------------------------------------------------------------------
+
+
+class People:
+    def __init__(self, engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.engine, self.monkeypatch = engine, monkeypatch
+        with Session(engine) as s:
+            self.ids = {u.name: u.id for u in s.scalars(select(User))}
+
+    def browser(self, name: str) -> TestClient:
+        self.monkeypatch.setenv("JOBOPS_USER", name)
+        get_settings.cache_clear()
+        app = FastAPI()
+        app.include_router(jobs_router(self.engine, clock=lambda: NOW))
+        return TestClient(app, base_url="http://127.0.0.1", headers=OWN, follow_redirects=False)
+
+    def uploaded(self, name: str, text: str = RESUME) -> TestClient:
+        """Someone who has done the first two steps."""
+        engine, user_id = engine_for(self.engine, self.ids[name]), self.ids[name]
+        places = onboarding.locations("india", ["Hyderabad"], ["remote", "hybrid"])
+        onboarding.save_places(engine, user_id, "india", places, NOW)
+        onboarding.save_resume(engine, user_id, text, NOW)
+        return self.browser(name)
+
+    def profile(self, name: str) -> Profile | None:
+        with Session(self.engine, expire_on_commit=False) as s:
+            return s.scalars(select(Profile).where(Profile.user_id == self.ids[name])).one_or_none()
+
+    def bank(self, name: str) -> dict[str, str]:
+        with Session(self.engine) as s:
+            query = select(ExperienceEntry.entry_id, ExperienceEntry.text).join(Profile)
+            return {
+                entry_id: text
+                for entry_id, text in s.execute(query.where(Profile.user_id == self.ids[name]))
+            }
+
+
+@pytest.fixture
+def people(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[People]:
+    for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SMTP_HOST", "SMTP_USER",
+                 "SMTP_PASSWORD", "TARGET_LOCATIONS"):  # fmt: skip
+        monkeypatch.setenv(f"JOBOPS_{name}", "")
+    monkeypatch.setenv("JOBOPS_REGIONS", '["india"]')
+
+    def wipe() -> None:
+        with Session(engine) as s:
+            s.execute(delete(User).where(User.name.in_(["asha", "Bela B"])))
+            s.execute(delete(Profile))
+            s.execute(delete(Posting))
+            s.commit()
+
+    wipe()
+    with Session(engine) as s:
+        s.add_all([User(name="asha"), User(name="Bela B")])
+        s.commit()
+    store_postings(
+        engine,
+        [
+            NormalizedPosting(
+                source="greenhouse",
+                external_id="1",
+                company="Example Corp",
+                title="Site Reliability Engineer",
+                locations=("Hyderabad, India",),
+                apply_url="https://boards.example.com/1",
+                description_text="Run Kubernetes with Terraform.",
+                posted_at=NOW,
+            )
+        ],
+    )
+    yield People(engine, monkeypatch)
+    wipe()
+    get_settings.cache_clear()
+
+
+def fields(page: str) -> dict[str, list[str]]:
+    """What a browser would send for the check page."""
+    page = page[page.index('action="/start/check"') :]
+    found: dict[str, list[str]] = {}
+    for tag in re.findall(r"<input[^>]*>", page):
+        name = re.search(r'name="([^"]*)"', tag)
+        value = re.search(r'value="([^"]*)"', tag)
+        if name and ("checkbox" not in tag or " checked" in tag):
+            found.setdefault(name[1], []).append(html.unescape(value[1] if value else ""))
+    for name, text in re.findall(r'<textarea name="([^"]*)"[^>]*>\n(.*?)</textarea>', page, re.S):
+        found[name] = [html.unescape(text)]
+    return found
+
+
+def test_from_the_resume_to_scored_jobs(people: People) -> None:
+    client = people.uploaded("asha")
+    assert 'href="/start/check"' in client.get("/start/resume").text
+    page = client.get("/start/check").text
+    assert "Step 3 of 3" in page and "DevOps Engineer" in page
+    assert people.profile("asha") is None  # nothing is used before Confirm
+
+    form = fields(page)
+    form["jobs-0-points"] = ["Looked after a cluster.\r\n• Wrote runbooks."]
+    done = client.post("/start/check", data=form | {"do": "confirm"})
+    assert (done.status_code, done.headers["location"]) == (303, "/?profile=asha")
+    made = people.profile("asha")
+    assert made is not None and (made.source_file, made.name) == (WEB, "Asha Example")
+    assert (made.experience_min, made.experience_max) == (2, 6)
+    assert made.locations[0] == {"city": "Hyderabad", "work_modes": ["remote", "hybrid"]}
+    assert made.resume["email"] == "asha@example.com"
+    texts = people.bank("asha").values()
+    assert {"Looked after a cluster.", "Wrote runbooks.", "Homelab", "Terraform"} <= set(texts)
+    assert not any("14 to 6" in text for text in texts)
+    with Session(people.engine) as s:
+        bases = s.scalars(select(BaseResume).where(BaseResume.profile_id == made.id)).all()
+        assert {b.role for b in bases} == set(ROLES)
+        assert all("Wrote runbooks." in b.text and "14 to 6" not in b.text for b in bases)
+    jobs = client.get("/").text
+    assert "Site Reliability Engineer" in jobs and "My details" in jobs
+
+
+def test_a_draft_is_kept(people: People) -> None:
+    client = people.uploaded("asha")
+    form = fields(client.get("/start/check").text) | {"summary": ["My own words"]}
+    added = client.post("/start/check", data=form | {"do": "add-jobs"})
+    assert added.headers["location"] == "/start/check#jobs-2"
+    page = client.get("/start/check").text
+    assert "My own words" in page and 'id="jobs-2"' in page
+    client.post("/start/check", data=fields(page) | {"do": "remove-jobs-0"})
+    form = fields(client.get("/start/check").text)
+    assert form["jobs-0-company"] == ["Acme Widgets"] and "jobs-2-title" not in form
+    assert client.post("/start/check", data=form).headers["location"] == "/start/check?saved=1"
+    assert people.profile("asha") is None
+    # The empty job is no mistake; a new file starts again
+    assert client.post("/start/check", data=form | {"do": "confirm"}).status_code == 303
+    people.uploaded("asha")
+    assert "My own words" not in client.get("/start/check").text
+
+
+def test_mistakes_come_back_with_what_was_typed(people: People) -> None:
+    client = people.uploaded("asha")
+    form = fields(client.get("/start/check").text)
+    form |= {"jobs-0-start": [""], "name": ["<script>alert(1)</script>"], "do": ["confirm"]}
+    page = client.post("/start/check", data=form)
+    assert page.status_code == 400 and "Add the month you started." in page.text
+    assert "<script>alert" not in page.text and "&lt;script&gt;alert" in page.text
+    assert people.profile("asha") is None
+    for odd in ("remove-jobs-99", "remove-name-0", "add-name", "remove-jobs-x", "junk", ""):
+        assert client.post("/start/check", data=form | {"do": odd}).status_code == 303
+    assert client.post("/start/check", content=b"x" * 600_000).status_code == 413
+
+
+def test_details_can_be_changed_later(people: People) -> None:
+    client = people.uploaded("asha")
+    form = fields(client.get("/start/check").text)
+    client.post("/start/check", data=form | {"do": "confirm"})
+    made, bank = people.profile("asha"), people.bank("asha")
+    assert made is not None
+    form["skills"] = ["Python\nRust"]
+    client.post("/start/check", data=form | {"do": "save"})
+    assert people.bank("asha") == bank  # only Confirm changes the profile
+    places = {"region": "india", "place-india": ["Bengaluru"], "mode": ["onsite"]}
+    assert client.post("/start", data=places).headers["location"] == "/start/check"
+    client.post("/start/check", data=form | {"do": "confirm"})
+    after = people.profile("asha")
+    assert after is not None and after.id == made.id
+    assert after.content_sha256 != made.content_sha256
+    assert after.locations == [{"city": "Bengaluru", "work_modes": ["onsite"]}]
+    changed = people.bank("asha")
+    assert "Rust" in changed.values() and "Terraform" not in changed.values()
+    assert all(bank[i] == text for i, text in changed.items() if i in bank)
+    client.post("/start/forget")  # not a way to lose the details of a profile
+    assert client.get("/start/check").status_code == 200
+
+
+def test_two_clicks_make_one_profile(people: People) -> None:
+    people.uploaded("asha")
+    user_id = people.ids["asha"]
+    engine = engine_for(people.engine, user_id)
+    draft = read_details(RESUME, TODAY)
+
+    def click(_: int) -> str:
+        return details.confirm(engine, user_id, draft, NOW)
+
+    with ThreadPoolExecutor(4) as pool:
+        slugs = list(pool.map(click, range(4)))
+    assert set(slugs) == {"asha"}
+    assert people.profile("asha") is not None  # exactly one, or this raises
+
+
+def test_nobody_reaches_the_details_of_another(people: People) -> None:
+    asha = people.uploaded("asha")
+    asha.post("/start/check", data=fields(asha.get("/start/check").text) | {"do": "confirm"})
+    before = people.bank("asha")
+    bela = people.browser("Bela B")
+    assert bela.get("/start/check?profile=asha").headers["location"] == "/start"
+    assert bela.post("/start/check", data={"do": "confirm"}).headers["location"] == "/start"
+    bela = people.uploaded("Bela B", RESUME.replace("Asha", "Bela").replace("Homelab", "Garden"))
+    page = bela.get("/start/check").text
+    assert "Asha" not in page
+    done = bela.post("/start/check", data=fields(page) | {"do": "confirm"})
+    assert done.headers["location"] == "/?profile=bela-b"
+    assert people.bank("asha") == before and "Garden" not in before.values()
+    # Past the pages, the database refuses too
+    asha_id = people.ids["asha"]
+    engine = engine_for(people.engine, people.ids["Bela B"])
+    profile = people.profile("asha")
+    assert profile is not None
+    with Session(engine) as s:
+        s.add(ExperienceEntry(profile_id=profile.id, entry_id="x", kind="skill", text="x"))
+        with pytest.raises(Exception, match="row-level security"):
+            s.flush()
+    with Session(engine) as s:
+        own = s.scalars(select(Profile)).one()
+        own.user_id = asha_id
+        with pytest.raises(Exception, match="row-level security"):
+            s.flush()
+
+
+def test_files_and_the_web_leave_each_other_alone(people: People, tmp_path: Path) -> None:
+    file = tmp_path / "asha.yaml"
+    source = EXAMPLE.read_text(encoding="utf-8")
+    file.write_text(source.replace("id: example", "id: asha", 1), encoding="utf-8")
+    # Bela has a file with Asha's name, so Asha's profile gets another one
+    sync_profiles(people.engine, [file], "Bela B")
+    client = people.uploaded("asha")
+    form = fields(client.get("/start/check").text) | {"do": ["confirm"]}
+    slug = f"asha-{people.ids['asha']}"
+    assert client.post("/start/check", data=form).headers["location"] == f"/?profile={slug}"
+    # A profile of a file is not changed on the web
+    assert people.browser("Bela B").get("/start/check").headers["location"] == "/"
+    # and the other way round
+    file = file.rename(tmp_path / f"{slug}.yaml")
+    file.write_text(source.replace("id: example", f"id: {slug}", 1), encoding="utf-8")
+    with pytest.raises(ProfileError, match="made on the web"):
+        sync_profiles(people.engine, [file], "asha")
+
+
+def test_a_profile_is_kept_when_scoring_fails(
+    people: People, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **more: object) -> None:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr("jobops.web.start.score_stale", broken)
+    client = people.uploaded("asha")
+    form = fields(client.get("/start/check").text) | {"do": ["confirm"]}
+    assert client.post("/start/check", data=form).status_code == 303
+    assert people.profile("asha") is not None
+    with Session(people.engine) as s:
+        assert s.scalar(select(func.count()).select_from(Prescore)) == 0
+
+
+def test_a_form_of_another_website_is_refused(people: People) -> None:
+    client = people.uploaded("asha")
+    other = {"Sec-Fetch-Site": "cross-site"}
+    assert client.post("/start/check", data={"do": "confirm"}, headers=other).status_code == 403
+
+
+def test_the_date_of_a_draft_counts(draft: Draft) -> None:
+    with pytest.raises(NotReady):
+        check(draft, date(2024, 1, 1))

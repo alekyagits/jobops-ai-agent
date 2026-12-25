@@ -1085,6 +1085,11 @@ summary::marker { color: var(--muted); }
 .start .tick input { width: 1.125rem; min-height: 0; height: 1.125rem; margin: 0; accent-color: var(--accent); }
 .start fieldset:has(input[type="radio"]) > .tick { margin-left: var(--space-5); }
 .read { max-width: var(--measure); max-height: 24rem; overflow: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font: inherit; font-size: var(--step--1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.check { display: grid; gap: var(--space-5); max-width: var(--measure); }
+.check h2 { margin: 0; font-size: 1.125rem; }
+.check > div:not(.finish) button, .finish button { min-height: 2.5rem; padding: 0 var(--space-4); border: 1px solid var(--accent); border-radius: var(--radius); background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.finish { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.finish button.primary { background: var(--accent); color: var(--on-accent); }
 .start-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-5); font-size: var(--step--1); }
 .start-more button { border: 0; padding: 0; background: none; color: var(--error); font: inherit; text-decoration: underline; cursor: pointer; }
 
