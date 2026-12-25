@@ -11,7 +11,7 @@
 {% endmacro %}
 {% macro new_passwords() %}
 {{ password_field("New JobOps password", kind="new-password") }}
-<p class="hint">At least 12 characters. Make a new one for JobOps; never use your email password.</p>
+<p class="hint">At least 12 characters.</p>
 {{ password_field("Confirm password", "again", "new-password") }}
 {% endmacro %}
 {% macro alert(problem) %}{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}{% endmacro %}
