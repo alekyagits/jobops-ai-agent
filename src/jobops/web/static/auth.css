@@ -24,24 +24,108 @@ html:has(.auth) { scrollbar-gutter: auto; }
 .pitch-body > p { margin: 0; color: rgb(255 255 255 / 86%); font-size: var(--step-1); }
 .pitch-body > .pitch-title { margin-bottom: var(--space-3); color: #fff; font-size: var(--step-4); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
 
-.samples { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
+/* A round of 12 seconds, 4 for each job: it slides up, its score counts up, the steps light up.
+   Without data-motion (auth.js) all of it stands still. */
+
+@property --count { syntax: "<integer>"; inherits: false; initial-value: 0; }
+
+.pitch { position: relative; overflow: hidden; }
+.pitch > * { position: relative; }
+
+.pitch::before, .pitch::after { position: absolute; width: 24rem; height: 24rem; border-radius: 50%; background: rgb(255 255 255 / 5%); content: ""; }
+.pitch::before { top: -7rem; right: -7rem; }
+.pitch::after { bottom: -9rem; left: -9rem; }
+
+.steps { display: flex; gap: var(--space-2); align-items: center; margin: var(--space-5) 0 var(--space-4); font-size: var(--step--1); }
+.steps b { display: flex; gap: var(--space-2); align-items: center; font-weight: 600; }
+.steps b + b { flex: 1; }
+.steps b + b::before { flex: 1; height: 1px; background: rgb(255 255 255 / 40%); content: ""; }
+.steps .icon { box-sizing: border-box; width: 1.625rem; height: 1.625rem; padding: 0.3125rem; border-radius: 50%; background: #8fe3cf; color: #0b5a54; }
+
+.feed { --card: 8rem; --step: calc(var(--card) + var(--space-3)); height: calc(2 * var(--card) + var(--space-3)); overflow: hidden; }
+.feed-jobs { transform: translateY(calc(-1 * var(--step))); }
 
 .sample {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  align-content: center;
   align-items: center;
-  padding: var(--space-4);
+  height: var(--card);
+  margin-bottom: var(--space-3);
+  padding: 0 var(--space-4);
   border: 1px solid var(--panel-line);
   border-radius: var(--radius);
   background: rgb(255 255 255 / 8%);
 }
 
-.sample:last-child { margin-left: var(--space-6); margin-right: calc(-1 * var(--space-6)); }
 .sample b, .sample span { display: block; }
 .sample span { color: rgb(255 255 255 / 80%); font-size: var(--step--1); }
-.sample strong { padding: 0.25rem 0.625rem; border-radius: 999px; background: #e3f4ea; color: #11663a; }
-.sample p { display: flex; grid-column: 1 / -1; gap: var(--space-2); align-items: center; margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--panel-line); font-size: var(--step--1); }
+.sample strong { min-width: 2.75rem; padding: 0.25rem 0.625rem; border-radius: 999px; background: #e3f4ea; color: #11663a; text-align: center; }
+.sample strong::before { --count: var(--score); counter-reset: score var(--count); content: counter(score); }
+.sample i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 18%); }
+.sample i::before { display: block; width: calc(var(--score) * 1%); height: 4px; border-radius: 2px; background: #8fe3cf; transform-origin: left; content: ""; }
+.sample p { display: flex; grid-column: 1 / -1; gap: var(--space-2); align-items: center; margin: 0; font-size: var(--step--1); }
+.score-92 { --score: 92; }
+.score-87 { --score: 87; }
+.score-84 { --score: 84; }
+
+.pitch .motion {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: var(--radius-small);
+  background: var(--panel);
+  color: #fff;
+  font: inherit;
+  font-size: var(--step--2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pitch .motion:hover { border-color: #fff; }
+.pitch .motion[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .pitch .motion { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pitch[data-motion]:not([data-motion="still"]) {
+    &::before { animation: drift 16s ease-in-out infinite alternate; }
+    &::after { animation: drift 13s ease-in-out infinite alternate-reverse; }
+    .feed-jobs { animation: feed 12s ease-in-out infinite; }
+    .steps b:nth-child(1) { animation: found 4s infinite; }
+    .steps b:nth-child(2) { animation: scored 4s infinite; }
+    .steps b:nth-child(3) { animation: tracked 4s infinite; }
+    .sample:nth-child(n + 2) strong::before { animation: count 12s infinite backwards; }
+    .sample:nth-child(n + 2) i::before { animation: fill 12s infinite backwards; }
+    .sample:nth-child(3) :is(strong, i)::before { animation-delay: 4s; }
+    .sample:nth-child(4) :is(strong, i)::before { animation-delay: 8s; }
+    .sample:nth-child(5) :is(strong, i)::before { animation-delay: 12s; }
+  }
+
+  .pitch[data-motion="hold"] {
+    &::before, &::after, *, *::before { animation-play-state: paused !important; }
+  }
+}
+
+@keyframes drift { to { transform: translate(-3rem, 3rem); } }
+
+@keyframes feed {
+  0%, 29% { transform: none; }
+  33.3%, 62% { transform: translateY(calc(-1 * var(--step))); }
+  66.6%, 95% { transform: translateY(calc(-2 * var(--step))); }
+  100% { transform: translateY(calc(-3 * var(--step))); }
+}
+
+@keyframes found { 0%, 100% { opacity: 0.45; } 8%, 94% { opacity: 1; } }
+@keyframes scored { 0%, 32%, 100% { opacity: 0.45; } 42%, 94% { opacity: 1; } }
+@keyframes tracked { 0%, 62%, 100% { opacity: 0.45; } 72%, 94% { opacity: 1; } }
+/* Back to zero while the card is out of sight, ready for its next round */
+@keyframes count { 0%, 6%, 81%, 100% { --count: 0; } 15%, 80% { --count: var(--score); } }
+@keyframes fill { 0%, 6%, 81%, 100% { transform: scaleX(0); } 15%, 80% { transform: none; } }
 
 /* Right: the form */
 
@@ -100,7 +184,7 @@ html:has(.auth) { scrollbar-gutter: auto; }
   .pitch-body { max-width: 28rem; margin: var(--space-5) auto 0; padding: 0; }
   .pitch-body > p { font-size: 1rem; }
   .pitch-body > .pitch-title { margin-bottom: var(--space-2); font-size: var(--step-3); }
-  .samples { display: none; }
+  .at-work { display: none; }
   .auth-top { position: absolute; top: 0; right: 0; }
   .auth main { align-items: start; max-width: 31rem; padding-top: var(--space-6); }
 }

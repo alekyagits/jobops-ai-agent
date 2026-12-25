@@ -14,19 +14,33 @@
       <div class="pitch-body">
         <p class="pitch-title">Your best jobs, first.</p>
         <p>JobOps finds new jobs, scores each one against your resume and keeps track of where you applied.</p>
-        <div class="samples" aria-hidden="true">
-          <div class="sample">
-            <div><b>Cloud Engineer</b><span>Example Corp &middot; Hyderabad</span></div>
-            <strong>92</strong>
-            <p>{{ icon("check") }}Python, AWS and Terraform match</p>
+        {# Moves only while auth.js says so (data-motion); else it shows the second and third job #}
+        <div class="at-work" aria-hidden="true">
+          <div class="steps">
+            <b>{{ icon("search") }}Found</b><b>{{ icon("filter") }}Scored</b><b>{{ icon("check") }}Tracked</b>
           </div>
-          <div class="sample">
-            <div><b>Platform Engineer</b><span>Example Labs &middot; Remote</span></div>
-            <strong>87</strong>
-            <p>{{ icon("check") }}Kubernetes and Docker match</p>
+          <div class="feed">
+            <div class="feed-jobs">
+              {# The last two are the first two again, so that the round has no visible end #}
+              {% for title, place, score, match in [
+                ("DevOps Engineer", "Sample Systems · Pune", 84, "Linux, Docker and CI match"),
+                ("Cloud Engineer", "Example Corp · Hyderabad", 92, "Python, AWS and Terraform match"),
+                ("Platform Engineer", "Example Labs · Remote", 87, "Kubernetes and Docker match"),
+                ("DevOps Engineer", "Sample Systems · Pune", 84, "Linux, Docker and CI match"),
+                ("Cloud Engineer", "Example Corp · Hyderabad", 92, "Python, AWS and Terraform match"),
+              ] %}
+              <div class="sample score-{{ score }}">
+                <div><b>{{ title }}</b><span>{{ place }}</span></div>
+                <strong></strong>
+                <i></i>
+                <p>{{ icon("check") }}{{ match }}</p>
+              </div>
+              {% endfor %}
+            </div>
           </div>
         </div>
       </div>
+      <button class="motion" type="button" hidden>Pause</button>
     </aside>
     <div class="auth-side">
       <div class="auth-top">
