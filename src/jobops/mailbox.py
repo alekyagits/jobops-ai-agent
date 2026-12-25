@@ -1,24 +1,23 @@
-"""Read new messages from a separate job mailbox, read-only (JOB-117).
+"""Read job emails from a mailbox, read-only (JOB-117).
 
-The person forwards job emails to a mailbox used for nothing else, and JobOps reads that one
-over IMAP. Nothing in it is ever changed: the folder is opened with ``EXAMINE``, which makes
-the server refuse changes, and headers are read with ``BODY.PEEK``, which leaves messages
-unread.
+The mailbox can be the person's own or one kept for job emails; JobOps reads it over IMAP.
+Nothing in it is ever changed: the folder is opened with ``EXAMINE``, which makes the server
+refuse changes, and headers are read with ``BODY.PEEK``, which leaves messages unread.
 
-Only four things are stored in ``job_email``: the sender, the subject, when the message
-arrived and its message id. All of it was written by a stranger, so it is data: it is cleaned
-and cut to a fixed length, and nothing in it is followed.
+Each check looks at the sender and subject of the messages of the last ``LOOK_BACK`` that are
+not stored yet. Only a job email is stored: one that names a company the person applied to
+where ``jobops.mail_matching`` looks for it, comes from a job system, or has a subject about an
+application. Of any other message nothing is kept or logged, and its text is not read, except
+to find the first sender of one forwarded by hand.
 
-Then each message is matched to the applications it can be about (``jobops.mail_matching``,
-JOB-118) and sorted by what it means (``jobops.mail_meaning``, JOB-119). That needs its text,
-which is read for this alone and never stored or logged. An
-unmatched message of the last ``FIRST_LOOK`` is tried again after an application was added or
-changed: the company's email often comes before the person marks the job as applied.
+Four things are stored in ``job_email``: the sender, the subject, when the message arrived and
+its message id, which keeps it from being stored twice. All of it was written by a stranger, so
+it is data: it is cleaned and cut to a fixed length, and nothing in it is followed.
 
-Each message is stored once, by its message id. The highest IMAP number (UID) stored for the
-folder says where the next check goes on, so a check after days off picks up all that arrived
-since. The first check goes back ``FIRST_LOOK``. One check takes at most ``MAX_MESSAGES``, the
-oldest first, and the next one goes on from there.
+Then each message is matched to the applications it can be about (JOB-118) and sorted by what
+it means (``jobops.mail_meaning``, JOB-119). That needs its text, which is read for this alone
+and never stored or logged. An unmatched message is tried again after an application was added
+or changed: the company's email often comes before the person marks the job as applied.
 
 Off until ``JOBOPS_MAIL_ENABLED=true``. Then the worker checks when it starts and every hour.
 
@@ -42,7 +41,7 @@ from email.errors import HeaderParseError
 from email.header import decode_header, make_header
 from email.message import Message
 from email.parser import BytesHeaderParser, BytesParser
-from typing import Any
+from typing import Any, cast
 
 from opentelemetry import trace
 from sqlalchemy import (
@@ -51,7 +50,6 @@ from sqlalchemy import (
     and_,
     delete,
     exists,
-    func,
     literal,
     literal_column,
     or_,
@@ -62,7 +60,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting
-from jobops.mail_matching import Applied, Email, match, original
+from jobops.mail_matching import (
+    FORWARDED_SUBJECT,
+    Applied,
+    Email,
+    about_applying,
+    match,
+    original,
+)
 from jobops.mail_meaning import Kind, classify
 from jobops.postings.schema import html_to_text
 from jobops.settings import Settings, get_settings
@@ -70,9 +75,12 @@ from jobops.settings import Settings, get_settings
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
 
-#: How far back the first check of a mailbox goes.
-FIRST_LOOK = timedelta(days=30)
-MAX_MESSAGES = 200
+#: How far back a check looks.
+LOOK_BACK = timedelta(days=30)
+#: Most messages one check looks at, the newest first, and how many the server is asked for at
+#: once.
+MAX_MESSAGES = 2000
+BATCH = 100
 TIMEOUT_S = 30.0
 #: Longest sender or subject stored, and message id stored as it is.
 MAX_TEXT = 500
@@ -80,6 +88,7 @@ MAX_ID = 200
 #: Most of one message read for matching; attachments after it are not downloaded.
 MAX_BODY_BYTES = 200_000
 
+_NUMBER = re.compile(rb"\bUID (\d+)")
 _BODY = f"(BODY.PEEK[]<0.{MAX_BODY_BYTES}>)"
 _HEADERS = "(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)])"
 _ARRIVED = re.compile(rb'INTERNALDATE "\s*([^"]+)"')
@@ -105,14 +114,13 @@ class Envelope:
 class MailReport:
     new: int
     known: int  # seen before, for example moved back into the folder
-    more: bool  # MAX_MESSAGES was reached: the next check goes on
     matched: int = 0  # about one application
     to_choose: int = 0  # about one of several
     unmatched: int = 0
 
 
 def check(engine: Engine, settings: Settings | None = None) -> MailReport:
-    """Store the messages that arrived since the last check. Raises ``MailboxError``."""
+    """Store the job emails that are not stored yet, and match them. Raises ``MailboxError``."""
     settings = settings or get_settings()
     missing = missing_settings(settings)
     if missing:
@@ -120,12 +128,11 @@ def check(engine: Engine, settings: Settings | None = None) -> MailReport:
     folder = f"{settings.jobops_mail_user.lower()}/{settings.jobops_mail_folder}"
     with tracer.start_as_current_span("mailbox check") as span, _open(settings) as box:
         validity = _uid_validity(box)
-        last = _last_uid(engine, folder, validity)
-        uids = _new_uids(box, last)
+        applied = _applied(engine)
         new = known = 0
-        for uid in uids[:MAX_MESSAGES]:
-            envelope = _read(box, uid)
-            if envelope is None:  # deleted since the search
+        uids = _recent_uids(box) - _stored_uids(engine, folder, validity)
+        for envelope in _read(box, sorted(uids)[-MAX_MESSAGES:]):
+            if not _is_job_email(box, envelope, applied):
                 continue
             if _store(engine, folder, validity, envelope):
                 new += 1
@@ -137,7 +144,7 @@ def check(engine: Engine, settings: Settings | None = None) -> MailReport:
         span.set_attribute("jobops.mail.matched", matched)
         span.set_attribute("jobops.mail.to_choose", to_choose)
         span.set_attribute("jobops.mail.unmatched", unmatched)
-    report = MailReport(new, known, len(uids) > MAX_MESSAGES, matched, to_choose, unmatched)
+    report = MailReport(new, known, matched, to_choose, unmatched)
     # Counts only: senders and subjects are personal and stay out of the logs.
     log.info("mailbox checked: %d new, %d already known", new, known)
     if matched or to_choose or unmatched:
@@ -207,24 +214,39 @@ def _uid_validity(box: imaplib.IMAP4) -> int:
     return int(value)
 
 
-def _last_uid(engine: Engine, folder: str, validity: int) -> int | None:
+def _stored_uids(engine: Engine, folder: str, validity: int) -> set[int]:
     with Session(engine) as s:
-        return s.scalar(
-            select(func.max(JobEmail.uid)).where(
-                JobEmail.mailbox == folder, JobEmail.uid_validity == validity
+        return set(
+            s.scalars(
+                select(JobEmail.uid).where(
+                    JobEmail.mailbox == folder, JobEmail.uid_validity == validity
+                )
             )
         )
 
 
-def _new_uids(box: imaplib.IMAP4, last: int | None) -> list[int]:
-    if last is None:
-        since = (datetime.now(UTC) - FIRST_LOOK).strftime("%d-%b-%Y")
-        found = _uid(box, "SEARCH", "SINCE", since)
-    else:
-        found = _uid(box, "SEARCH", "UID", f"{last + 1}:*")
-    uids = sorted({int(n) for part in found if isinstance(part, bytes) for n in part.split()})
-    # "7:*" also returns the newest message when its number is below 7.
-    return [uid for uid in uids if last is None or uid > last]
+def _recent_uids(box: imaplib.IMAP4) -> set[int]:
+    since = (datetime.now(UTC) - LOOK_BACK).strftime("%d-%b-%Y")
+    found = _uid(box, "SEARCH", "SINCE", since)
+    return {int(n) for part in found if isinstance(part, bytes) for n in part.split()}
+
+
+def _applied(engine: Engine) -> list[Applied]:
+    with Session(engine) as s:
+        rows = s.execute(
+            select(Application.id, Posting.company_name, Posting.title)
+            .join(Posting, Posting.id == Application.posting_id)
+            .where(Application.state != "saved")
+            .order_by(Application.id)
+        )
+        return [Applied(id_, company, title) for id_, company, title in rows]
+
+
+def _is_job_email(box: imaplib.IMAP4, envelope: Envelope, applied: Sequence[Applied]) -> bool:
+    email = Email(envelope.sender, envelope.subject)
+    if FORWARDED_SUBJECT.match(email.subject):
+        email = original(Email(email.sender, email.subject, _read_text(box, envelope.uid)))
+    return about_applying(email) or bool(match(email, applied))
 
 
 def _uid(box: imaplib.IMAP4, command: str, *args: str) -> list[Any]:
@@ -234,20 +256,23 @@ def _uid(box: imaplib.IMAP4, command: str, *args: str) -> list[Any]:
     return data
 
 
-def _read(box: imaplib.IMAP4, uid: int) -> Envelope | None:
-    raw: list[bytes] = []
-    about: list[bytes] = []
-    parts: list[Any] = _uid(box, "FETCH", str(uid), _HEADERS)
-    for part in parts:
-        if isinstance(part, bytes):
-            about.append(part)
-        elif part:  # a pair: what follows, then the headers themselves
-            about.append(part[0])
-            raw.append(part[1])
-    arrived = _ARRIVED.search(b" ".join(about))
-    if arrived is None:
-        return None
-    return parse_headers(uid, b"".join(raw), _parse_arrived(arrived[1]))
+def _read(box: imaplib.IMAP4, uids: Sequence[int]) -> Generator[Envelope]:
+    """The headers of these messages. One deleted since the search is left out."""
+    for start in range(0, len(uids), BATCH):
+        numbers = ",".join(map(str, uids[start : start + BATCH]))
+        parts: list[Any] = _uid(box, "FETCH", numbers, _HEADERS)
+        messages: list[tuple[list[bytes], bytes]] = []
+        for part in parts:
+            if isinstance(part, tuple):  # what follows, then the headers themselves
+                about, headers = cast("tuple[bytes, bytes]", part)
+                messages.append(([about], headers))
+            elif part and messages:  # the rest of the same message
+                messages[-1][0].append(part)
+        for about_parts, headers in messages:
+            about = b" ".join(about_parts)
+            uid, arrived = _NUMBER.search(about), _ARRIVED.search(about)
+            if uid and arrived:
+                yield parse_headers(int(uid[1]), headers, _parse_arrived(arrived[1]))
 
 
 def _parse_arrived(value: bytes) -> datetime:
@@ -309,16 +334,8 @@ def _match_pending(
 ) -> tuple[int, int, int]:
     """Match what is waiting for it. Returns how many matched, are a choice, and did not."""
     now = datetime.now(UTC)
+    applied = _applied(engine)
     with Session(engine) as s:
-        applied = [
-            Applied(id_, company, title)
-            for id_, company, title in s.execute(
-                select(Application.id, Posting.company_name, Posting.title)
-                .join(Posting, Posting.id == Application.posting_id)
-                .where(Application.state != "saved")
-                .order_by(Application.id)
-            )
-        ]
         unmatched_before_a_change = and_(
             ~exists().where(JobEmailCandidate.job_email_id == JobEmail.id),
             exists().where(Application.changed_at > JobEmail.matched_at),
@@ -328,7 +345,7 @@ def _match_pending(
             .where(
                 JobEmail.mailbox == folder,
                 JobEmail.uid_validity == validity,
-                JobEmail.received_at > datetime.now(UTC) - FIRST_LOOK,
+                JobEmail.received_at > datetime.now(UTC) - LOOK_BACK,
                 or_(JobEmail.kind.is_(None), unmatched_before_a_change),
             )
             .order_by(JobEmail.uid)
@@ -420,12 +437,10 @@ def main(argv: list[str] | None = None) -> int:
     except MailboxError as exc:
         print(f"mailbox: {exc}", file=sys.stderr)
         return 1
-    print(f"mailbox: {report.new} new, {report.known} already known")
+    print(f"job emails: {report.new} new, {report.known} already known")
     print(
         f"matched: {report.matched}, to choose: {report.to_choose}, unmatched: {report.unmatched}"
     )
-    if report.more:
-        print("There are more messages: run it again, or let the worker go on.")
     if not settings.jobops_mail_enabled:
         print("The worker does not check it yet: set JOBOPS_MAIL_ENABLED=true and run make up.")
     return 0

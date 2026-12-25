@@ -15,7 +15,7 @@ from jobops.tracker import MOVES, Stage
 EMAILS = Path(__file__).parent / "fixtures" / "job_emails"
 #: File -> how many the rules get right. unseen.yaml was not used to write them, so its share
 #: is the honest one. In first_try.yaml, a rejection that offers a call is left to the person.
-RIGHT = {"examples": 27, "first_try": 22, "second_try": 24, "unseen": 19}
+RIGHT = {"examples": 28, "first_try": 22, "second_try": 24, "unseen": 19}
 
 
 def results(name: str) -> list[tuple[str, Kind, str]]:

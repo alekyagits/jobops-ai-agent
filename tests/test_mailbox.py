@@ -91,17 +91,14 @@ class FakeServer:
             found = self.search(words[2:])
             return f"* SEARCH {' '.join(map(str, found))}\r\n".encode(), "OK"
         if name == "UID FETCH":
-            return self.fetch(int(words[2]), line), "OK"
+            return b"".join(self.fetch(int(n), line) for n in words[2].split(",")), "OK"
         return b"", "OK"
 
     def search(self, words: list[str]) -> list[int]:
         uids = sorted(self.messages, reverse=True)  # the order is up to the server
-        if words[0] == "SINCE":
-            datetime.strptime(words[1], "%d-%b-%Y")
-            return uids
-        first = int(words[1].removesuffix(":*"))
-        # As the standard says, "7:*" is the newest message even when that is below 7.
-        return [uid for uid in uids if uid >= min(first, max(uids))]
+        assert words[0] == "SINCE"
+        datetime.strptime(words[1], "%d-%b-%Y")
+        return uids
 
     def fetch(self, uid: int, line: str) -> bytes:
         if uid in self.gone:
@@ -176,24 +173,24 @@ def counts(engine: Engine, **changes: Any) -> tuple[int, int]:
     return report.new, report.known
 
 
-def test_a_message_is_stored_once_and_the_next_check_goes_on_after_it(
-    db: Engine, server: FakeServer
-) -> None:
+def test_a_message_is_stored_once(db: Engine, server: FakeServer) -> None:
     server.add(5)
     server.add(6, "Interview")
     assert counts(db) == (2, 0)
     assert counts(db) == (0, 0)
-    server.add(9, "Offer")
+    server.add(9, "Your application")
     assert counts(db) == (1, 0)
 
     rows = stored(db)
-    assert [r.subject for r in rows] == ["Thank you for applying", "Interview", "Offer"]
+    assert [r.subject for r in rows] == ["Thank you for applying", "Interview", "Your application"]
     assert rows[0].sender == "Example Corp <jobs@example.com>"
     assert rows[0].message_id == "<5@example.com>"
     assert rows[0].received_at == ARRIVED
     searches = [c for c in server.commands if c.startswith("UID SEARCH")]
     since = (datetime.now(UTC) - timedelta(days=30)).strftime("%d-%b-%Y")
-    assert searches == [f"UID SEARCH SINCE {since}", "UID SEARCH UID 7:*", "UID SEARCH UID 7:*"]
+    assert searches == [f"UID SEARCH SINCE {since}"] * 3
+    fetched = [c.split()[2] for c in server.commands if "HEADER.FIELDS" in c]
+    assert fetched == ["5,6", "9"]  # a stored message is not read again
 
 
 def test_only_commands_that_read_are_sent(db: Engine, server: FakeServer) -> None:
@@ -210,9 +207,9 @@ def test_a_renumbered_mailbox_stores_nothing_twice(db: Engine, server: FakeServe
     check(db, settings())
     server.validity = 2
     server.messages = {1: server.messages[5], 2: server.messages[6]}
-    server.add(3, "New one", Message_ID="<new@example.com>")
+    server.add(3, Message_ID="<new@example.com>")
     assert counts(db) == (1, 2)
-    assert counts(db) == (0, 0)  # and the new numbers are where the next check goes on
+    assert counts(db) == (0, 0)  # known by their new numbers
     assert len(stored(db)) == 3
 
 
@@ -224,17 +221,16 @@ def test_another_mailbox_starts_from_its_own_beginning(db: Engine, server: FakeS
     assert counts(db, jobops_mail_user="other@example.com") == (1, 0)
 
 
-def test_many_messages_take_several_checks(
+def test_many_messages_are_read_in_batches_and_the_newest_count(
     db: Engine, server: FakeServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(mailbox, "MAX_MESSAGES", 2)
-    for uid in (1, 2, 3):
+    monkeypatch.setattr(mailbox, "BATCH", 2)
+    monkeypatch.setattr(mailbox, "MAX_MESSAGES", 3)
+    for uid in (1, 2, 3, 4):
         server.add(uid)
-    first = check(db, settings())
-    assert (first.new, first.more) == (2, True)
-    assert [r.uid for r in stored(db)] == [1, 2]
-    second = check(db, settings())
-    assert (second.new, second.more) == (1, False)
+    assert counts(db) == (3, 0)
+    assert [r.uid for r in stored(db)] == [2, 3, 4]
+    assert [r.message_id for r in stored(db)] == [f"<{n}@example.com>" for n in (2, 3, 4)]
 
 
 def test_a_message_deleted_meanwhile_and_a_late_date_are_fine(
@@ -284,11 +280,11 @@ def test_other_failures_are_explained(
 def test_nothing_personal_is_logged(
     db: Engine, server: FakeServer, caplog: pytest.LogCaptureFixture
 ) -> None:
-    server.add(1, "Very private subject")
+    server.add(1, "Very private interview")
     with caplog.at_level(logging.DEBUG):
         check(db, settings())
     assert "1 new" in caplog.text
-    for private in ("private subject", "example.com", SECRET):
+    for private in ("private interview", "example.com", SECRET):
         assert private not in caplog.text
 
 
@@ -318,7 +314,9 @@ def test_encoded_and_folded_headers_become_one_plain_line() -> None:
     ],
 )
 def test_any_subject_can_be_stored(db: Engine, server: FakeServer, subject: bytes) -> None:
-    server.messages[1] = b"Subject: " + subject + b"\r\nMessage-ID: <1@example.com>\r\n\r\n"
+    server.messages[1] = (
+        b"From: x@lever.co\r\nSubject: " + subject + b"\r\nMessage-ID: <1@example.com>\r\n\r\n"
+    )
     assert counts(db) == (1, 0)
     kept = stored(db)[0].subject
     assert len(kept) <= mailbox.MAX_TEXT
@@ -474,11 +472,11 @@ def test_new_messages_are_matched_and_their_text_is_not_kept(
     server.add(1, "One", From="hr@examplecorp.com")
     server.texts[1] = b"\r\nAbout the SRE role. Private words.\r\n"
     server.add(2, "Two", From="hr@examplecorp.com")
-    server.add(3, "Three", From="alerts@account.example")
+    server.add(3, "An interview", From="alerts@account.example")
     with caplog.at_level(logging.DEBUG):
         report = check(db, settings())
     assert (report.matched, report.to_choose, report.unmatched) == (1, 1, 1)
-    assert matches(db) == {"One": ["SRE"], "Two": ["Backend Engineer", "SRE"], "Three": []}
+    assert matches(db) == {"One": ["SRE"], "Two": ["Backend Engineer", "SRE"], "An interview": []}
     assert {m.kind for m in stored(db)} == {"unclear"}
     assert "Private words" not in caplog.text
     with db.connect() as conn:
@@ -503,6 +501,35 @@ def test_an_unmatched_message_is_tried_again_once_the_job_is_marked_applied(
     assert matches(db) == {"Your application": ["QA"]}
     put(db, jobs["SRE"])  # a match is not looked at again
     assert check(db, settings()).matched == 0
+
+
+def test_personal_messages_are_neither_stored_nor_read(
+    db: Engine, server: FakeServer, jobs: dict[str, int], caplog: pytest.LogCaptureFixture
+) -> None:
+    put(db, jobs["QA"])
+    server.add(1, "Dinner on Sunday?", From="A Friend <friend@mail.example>")
+    server.add(2, "Your bank statement", From="bank@bank.example")
+    server.add(3, "Fwd: Holiday photos", From="A Friend <friend@mail.example>")
+    server.add(4, "Hello", From="hr@sampledata.com")  # a company applied to
+    server.add(5, "Hello", From="no-reply@us.greenhouse-mail.io")  # a job system
+    server.add(6, "Your application", From="hr@unknown.example")
+    with caplog.at_level(logging.DEBUG):
+        assert counts(db) == (3, 0)
+        assert counts(db) == (0, 0)
+    assert [m.uid for m in stored(db)] == [4, 5, 6]
+    read = {c.split()[2] for c in server.commands if "BODY.PEEK[]" in c}
+    assert read == {"3", "4", "5", "6"}  # 3 only to see who sent it first
+    for private in ("Dinner", "bank", "Holiday", "friend"):
+        assert private not in caplog.text
+
+
+def test_a_company_email_from_before_the_job_was_marked_applied_is_found_later(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    server.add(1, "Hello", From="hr@sampledata.com")
+    assert counts(db) == (0, 0)  # nothing says yet that it is about a job
+    put(db, jobs["QA"])
+    assert check(db, settings()).matched == 1
 
 
 def test_a_message_forwarded_by_hand_is_stored_as_the_companys(

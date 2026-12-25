@@ -1,7 +1,7 @@
 # Runbook: Connect the job mailbox, or it is not read
 
 - **Applies to:** `jobops.mailbox`, the worker's hourly check, `make mail-check`
-- **Last checked:** 2026-12-24 (JOB-120)
+- **Last checked:** 2026-12-25 (JOB-121)
 
 ## Symptoms
 
@@ -11,15 +11,24 @@
 
 ## What JobOps does with the mailbox
 
-It reads a **separate** mailbox that holds nothing but job emails, so it never sees your personal
-mail. The folder is opened read-only: messages stay unread and in place, and nothing is sent,
-moved or deleted. JobOps stores four things in the `job_email` table: the sender, the subject, the
-arrival date and the message id. They are in your backups too. The text is read only to find out
-which application the email is about and what it means, and is never stored or logged.
+It looks at the sender and subject of the messages of the last 30 days, and keeps only **job
+emails**. A message is one when any of these is true:
 
-The worker checks when it starts and at 10 minutes past every hour. It goes on after the last
-message it stored, so it catches up after days off. The first check goes back 30 days. One check
-reads at most 200 messages.
+- It names a company you applied to where the rules below look for it.
+- It came from a job system such as Greenhouse, Lever, Workable or Keka.
+- Its subject is about an application, an interview or an assessment.
+
+Nothing is stored or logged about any other message, and its text is not read. The one exception is
+a message you forwarded by hand: its text is read to find who sent it first. So this can be your own
+mailbox, or one you keep for job emails.
+
+The folder is opened read-only: messages stay unread and in place, and nothing is sent, moved or
+deleted. JobOps stores four things about a job email in the `job_email` table: the sender, the
+subject, the arrival date and the message id. They are in your backups too. The text is read only to
+find out which application the email is about and what it means, and is never stored or logged.
+
+The worker checks when it starts and at 10 minutes past every hour. One check looks at the newest
+2,000 messages at most.
 
 ## Which application an email is about
 
@@ -80,42 +89,34 @@ docker compose logs worker | grep -i mailbox     # what the worker did
 | `certificate verify failed` | Not the real server, or a program that inspects traffic | Do not go on; check the host name |
 | `has no folder` | Wrong `JOBOPS_MAIL_FOLDER` | Use the folder's exact name; Gmail labels are folders |
 | `unmatched` for a company you applied to | The job is not marked as applied, or the sender is unusual | Mark it as applied; it is tried again within the hour |
-| `0 new` but an email is missing | It was not forwarded | Check the forwarding filter and the spam folder |
+| `0 new` but an email is missing | It is in another folder or older than 30 days, or nothing in it looks like a job email | Look in the spam folder; mark the job as applied; or forward the email to yourself |
 
 ## Fix
 
 ### Set it up with Gmail
 
-Any provider with IMAP over TLS works. These steps are for a new Gmail account.
+Any provider with IMAP over TLS works. These steps are for Gmail.
 
-1. Create a new Gmail account for job emails only. Switch on **2-Step Verification** for it.
-2. At https://myaccount.google.com/apppasswords create an app password named JobOps.
+1. Use the Google account companies write to. It needs **2-Step Verification**.
+2. At https://myaccount.google.com/apppasswords create an app password named JobOps. It opens the
+   whole mailbox, so keep it only in `.env`, and delete it there when you stop using JobOps.
 3. Put these in `.env`, never in the repository or a chat:
 
    ```sh
    JOBOPS_MAIL_HOST=imap.gmail.com
-   JOBOPS_MAIL_USER=the new address
+   JOBOPS_MAIL_USER=your address
    JOBOPS_MAIL_PASSWORD=the app password
    ```
 
-4. In your **main** Gmail: Settings, **Forwarding and POP/IMAP**, **Add a forwarding address**.
-   Enter the new address. Google sends a code to the new mailbox; type it in. Leave **Disable
-   forwarding** selected, or all your mail is sent on.
-5. Still in your main Gmail, make a filter: Settings, **Filters and blocked addresses**, **Create a
-   new filter**. Put this in **Has the words**, then choose **Forward it to** the new address:
+4. Run `make mail-check`. When it works, set `JOBOPS_MAIL_ENABLED=true` and run `make up`.
 
-   ```text
-   {from:greenhouse.io from:greenhouse-mail.io from:lever.co from:ashbyhq.com from:workable.com from:workablemail.com from:keka.com subject:"your application" subject:"application received" subject:interview}
-   ```
-
-   Compare it with the emails you already have, and add the companies that write from their own
-   address. An email the filter misses can be forwarded by hand.
-6. Run `make mail-check`. When it works, set `JOBOPS_MAIL_ENABLED=true` and run `make up`.
+To keep JobOps out of your own mailbox, make a second account for job emails instead, and forward
+them there with a filter in your main one.
 
 ### Switch it off
 
 Set `JOBOPS_MAIL_ENABLED=false` and run `make up`. To take the access away for good, delete the app
-password in the new Google account. What was stored stays until you delete it:
+password in the Google account. What was stored stays until you delete it:
 
 ```sh
 docker compose exec db psql -U jobops -d jobops -c "DELETE FROM job_email"
@@ -126,7 +127,7 @@ stored again.
 
 ## Verify
 
-`make mail-check` prints how many messages were new; a second run prints `0 new`. The message is
+`make mail-check` prints how many job emails were new; a second run prints `0 new`. The message is
 still unread in the mailbox. After `make up` the worker logs `mailbox checked`.
 
 ## Related
