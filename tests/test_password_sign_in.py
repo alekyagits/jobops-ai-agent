@@ -300,6 +300,8 @@ def test_a_form_from_another_website_is_refused(site: Site) -> None:
 def test_the_pages_share_the_split_screen(site: Site, page: str) -> None:
     text = site.browser().get(page).text
     assert 'class="pitch"' in text and text.count('class="theme"') == 1
+    # still, and without a pause button that does nothing, until the script has run
+    assert "data-motion" not in text and 'class="motion" type="button" hidden' in text
 
 
 def test_text_from_the_form_is_not_html(site: Site) -> None:

@@ -1,5 +1,5 @@
-/* The pages before sign-in work without this. It adds a button that shows a password, and
-   keeps a double click from sending a form, or going to Google, twice. */
+/* The pages before sign-in work without this. It adds a button that shows a password, keeps
+   a double click from sending a form, or going to Google, twice, and moves the left panel. */
 (() => {
   for (const input of document.querySelectorAll('.auth input[type="password"]')) {
     const name = input.labels[0]?.firstChild.textContent.trim() || "password";
@@ -39,5 +39,38 @@
     for (const element of document.querySelectorAll('.auth [aria-disabled="true"]')) {
       element.removeAttribute("aria-disabled");
     }
+  });
+
+  // The panel moves, except while someone fills in the form or has pressed Pause.
+  // "still" shows the finished picture; "hold" stops a round where it is.
+  const KEY = "jobops-motion";
+  const pitch = document.querySelector(".pitch");
+  const motion = document.querySelector(".motion");
+  let paused = false;
+  try {
+    paused = localStorage.getItem(KEY) === "off";
+  } catch {
+    // storage is blocked: the choice lasts until the next page
+  }
+  const move = (typing) => {
+    const started = ["run", "hold"].includes(pitch.dataset.motion);
+    pitch.dataset.motion = !paused && !typing ? "run" : started ? "hold" : "still";
+    motion.textContent = paused ? "Play" : "Pause";
+    motion.setAttribute("aria-label", `${motion.textContent} the animation`);
+  };
+  const inForm = () => document.activeElement?.closest("form") != null;
+  motion.hidden = false;
+  move(inForm() || document.querySelector(".auth [autofocus]") !== null);
+  document.addEventListener("focusin", () => move(inForm()));
+  // Later, so that the next field has the focus. In another window the field keeps it.
+  document.addEventListener("focusout", () => setTimeout(() => move(inForm())));
+  motion.addEventListener("click", () => {
+    paused = !paused;
+    try {
+      localStorage.setItem(KEY, paused ? "off" : "on");
+    } catch {
+      // see above
+    }
+    move(inForm());
   });
 })();
