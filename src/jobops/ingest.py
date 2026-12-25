@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import RawFetch, Run
 from jobops.posting_trace import Stage, trace_postings
+from jobops.settings import get_settings
 from jobops.sources import ADAPTERS, PoliteClient, collect_all
 from jobops.sources.base import (
     CompanyTarget,
@@ -249,6 +250,8 @@ async def _run(
         span.set_attribute("jobops.run_id", run_id)
         span.set_attribute("jobops.trigger", trigger)
         span.set_attribute("jobops.sources", names)
+        regions = [region.name for region in get_settings().regions]
+        span.set_attribute("jobops.regions", regions)
         try:
             async with http:
                 report = await collect_all(http, work)
@@ -260,9 +263,10 @@ async def _run(
         finish_run(engine, run_id, report)
         span.set_attribute("jobops.status", report.status)
         log.info(
-            "run %d %s: %s",
+            "run %d %s (%s): %s",
             run_id,
             report.status,
+            ", ".join(regions),
             ", ".join(
                 f"{k} {v['fetched']} fetched/{v['errors']} errors" for k, v in report.counts.items()
             ),

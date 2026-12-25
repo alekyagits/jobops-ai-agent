@@ -216,6 +216,8 @@ class Company(Base):
     ats: Mapped[str] = mapped_column(String(32), default="unknown", server_default="unknown")
     board_slug: Mapped[str | None] = mapped_column(String(200))
     watchlist: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    #: Fetched only when one of these regions is on (``jobops.regions``); empty: always
+    regions: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

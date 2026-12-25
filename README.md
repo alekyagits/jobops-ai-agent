@@ -70,7 +70,8 @@ uv run python -m jobops.db revision -m "add x"     # new migration from model ch
 [`src/jobops/data/watchlist.yaml`](src/jobops/data/watchlist.yaml) lists the companies
 to collect from, grouped by ATS (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
 Keka). Each entry has a `name` and `board_slug`, and can be switched off with
-`enabled: false`. `make up` syncs it into the `company` table; after editing, run:
+`enabled: false`. An entry with `regions: [us]` is fetched only when that region is on in
+`JOBOPS_REGIONS`; without `regions` it is always fetched. `make up` syncs it into the `company` table; after editing, run:
 
 ```sh
 make watchlist                               # sync now
@@ -113,7 +114,9 @@ has only 25 test calls in total, and the API Access plan allows 500 a day and 5,
 month. To switch it on, set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and
 `JOBOPS_ADZUNA_ENABLED=true` in `.env`. `JOBOPS_ADZUNA_DAILY_CALLS` and
 `JOBOPS_ADZUNA_MONTHLY_CALLS` cap the calls; a run makes only as many searches as the
-budget has left, and each run's counts include `calls`. Adzuna's `robots.txt` blocks
+budget has left, and each run's counts include `calls`. It searches the Indian site, and the
+US site too when `us` is on in `JOBOPS_REGIONS`; the countries then take turns, so one cannot
+use up the budget. Adzuna's `robots.txt` blocks
 crawlers from its API host; we skip that check only for this keyed API, and the key is
 masked in stored URLs, logs and errors. Search results are not a full listing, so an
 Adzuna listing never counts as missed.
