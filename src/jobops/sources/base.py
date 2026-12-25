@@ -56,6 +56,8 @@ class CompanyTarget:
     company_id: int | None = None
     what: str | None = None
     where: str | None = None
+    #: For a search: the region it is in (``jobops.regions``)
+    region: str | None = None
 
 
 @dataclass(frozen=True)

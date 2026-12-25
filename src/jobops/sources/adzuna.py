@@ -18,6 +18,7 @@ Pro                         20,000 calls a month
 
 ``JOBOPS_ADZUNA_DAILY_CALLS`` and ``JOBOPS_ADZUNA_MONTHLY_CALLS`` (default: the API
 Access limits) cap the calls; a run plans only as many searches as the budget has left.
+With several regions on, their searches take turns, so one country cannot use up the budget.
 Calls are counted in ``run.counts["adzuna"]["calls"]``, which retention never deletes.
 """
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 import html
 import logging
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -33,6 +35,7 @@ from sqlalchemy import Integer, func, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Profile, Run
+from jobops.regions import REGIONS
 from jobops.settings import get_settings
 from jobops.sources.base import CompanyTarget, SourceAdapter, SourcePosting
 from jobops.sources.http import PoliteClient
@@ -42,19 +45,20 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-API = "https://api.adzuna.com/v1/api/jobs/in/search/1"
+API = "https://api.adzuna.com/v1/api/jobs/{site}/search/1"
+#: Adzuna's name for each region of ``jobops.regions``
+SITES = {"india": "in", "us": "us"}
 RESULTS_PER_PAGE = 50  # the most Adzuna returns per call
-#: A profile location meaning anywhere in the country; searched as "<role> remote".
-COUNTRY = "India"
 
 
 class AdzunaAdapter(SourceAdapter):
-    """Adzuna job search API, India (needs a free or paid app ID and key).
+    """Adzuna job search API, India and the US (needs a free or paid app ID and key).
 
     Endpoints:
         GET https://api.adzuna.com/v1/api/jobs/in/search/1?app_id=...&app_key=...
             &what={role}&where={city}&results_per_page=50&max_days_old={days}
             &sort_by=date&content-type=application/json
+        GET https://api.adzuna.com/v1/api/jobs/us/search/1 (the same, when "us" is on)
 
     Confirmed 2026-12-13 with one live call. The answer is ``{"count", "mean",
     "results": [...]}``; only page 1 is read, so one search costs exactly one call.
@@ -65,9 +69,13 @@ class AdzunaAdapter(SourceAdapter):
 
     Fields used per result: ``id``, ``title``, ``company.display_name``,
     ``redirect_url``, ``location.display_name`` (such as "Hyderabad, Telangana"),
-    ``created`` (ISO 8601, UTC), ``category.label`` and ``description``. The description
-    is a plain-text snippet of at most 500 characters, so experience and skills are
-    often missing from Adzuna-only postings.
+    ``location.area`` (US only: country, state, county and city), ``created`` (ISO 8601,
+    UTC), ``category.label`` and ``description``. The description is a plain-text snippet
+    of at most 500 characters, so experience and skills are often missing from Adzuna-only
+    postings.
+
+    The US site follows Adzuna's documentation; it was not tried with a live call yet
+    (JOB-111). Without ``area`` a US place is read from ``display_name``.
     """
 
     name = "adzuna"
@@ -86,10 +94,13 @@ class AdzunaAdapter(SourceAdapter):
         )
 
     def targets(self, engine: Engine) -> list[CompanyTarget]:
-        """One search per (role, city) across all profiles, cut to the call budget."""
+        """One search per (role, city) across all profiles, in the regions that are on, cut to
+        the call budget."""
         with Session(engine) as s:
             rows = s.execute(select(Profile.target_roles, Profile.locations)).all()
         wanted = searches([(list(roles), list(locs)) for roles, locs in rows])
+        on = {region.name for region in get_settings().regions}
+        wanted = take_turns([search for search in wanted if search.region in on])
         left = calls_left(engine)
         if len(wanted) > left:
             log.warning("adzuna: call budget allows %d of %d searches this run", left, len(wanted))
@@ -100,11 +111,11 @@ class AdzunaAdapter(SourceAdapter):
         s = get_settings()
         response = await client.get(
             self.name,
-            API,
+            API.format(site=SITES[company.region or "india"]),
             app_id=s.adzuna_app_id.strip(),
             app_key=s.adzuna_app_key.get_secret_value().strip(),
             what=company.what or "",
-            where=company.where or "",
+            **({"where": company.where} if company.where else {}),
             results_per_page=RESULTS_PER_PAGE,
             max_days_old=s.jobops_adzuna_max_days_old,
             sort_by="date",
@@ -127,16 +138,20 @@ class AdzunaAdapter(SourceAdapter):
                 continue
             employer = (job.company.display_name if job.company else None) or ""
             if job.title.strip() and employer.strip():
-                postings.append(self._posting(job, employer.strip(), raw))
+                postings.append(self._posting(job, employer.strip(), raw, company.region))
         return postings
 
-    def _posting(self, job: _Job, employer: str, raw: dict[str, Any]) -> SourcePosting:
-        where = (job.location.display_name if job.location else None) or ""
+    def _posting(
+        self, job: _Job, employer: str, raw: dict[str, Any], region: str | None
+    ) -> SourcePosting:
+        american = region == "us" or (job.location is not None and job.location.area[:1] == ["US"])
+        where = (_us_place if american else _place)(job.location)
         category = (job.category.label if job.category else None) or ""
         text = (job.description or "").strip()
         return SourcePosting(
             source=self.name,
-            external_id=job.id,
+            # Each country has its own site; nothing says that their numbers differ
+            external_id=f"us-{job.id}" if american else job.id,
             title=job.title.strip(),
             company=employer,
             url=job.redirect_url or "",
@@ -151,24 +166,58 @@ class AdzunaAdapter(SourceAdapter):
 def searches(profiles: list[tuple[list[str], list[dict[str, Any]]]]) -> list[CompanyTarget]:
     """Searches for profiles given as (target roles, locations), without repeats.
 
-    A city becomes ``where``; the country-wide location (remote anywhere in India)
-    becomes ``"<role> remote"`` in ``India``. Ordered city by city, so a budget cut
+    A city becomes ``where``; a country (remote anywhere in it) becomes ``"<role> remote"``,
+    in ``India`` or on the whole US site. Ordered city by city, so a budget cut
     drops whole cities last-first rather than one role everywhere.
     """
+    from jobops.postings.area import region_of_place  # local: postings imports sources
+
     seen: dict[tuple[str, str], CompanyTarget] = {}
     for roles, locations in profiles:
         for loc in locations:
             city = str(loc.get("city", "")).strip()
             if not city:
                 continue
+            region = REGIONS[region_of_place(city)]
+            whole = city.casefold() == region.country.casefold()
+            where = None if whole and region.name == "us" else city
             for role in roles:
-                what = f"{role} remote" if city == COUNTRY else role
+                what = f"{role} remote" if whole else role
                 key = (what.casefold(), city.casefold())
                 if key not in seen:
                     seen[key] = CompanyTarget(
-                        name=f"{what} in {city}", board_slug="", what=what, where=city
+                        name=f"{what} in {city}",
+                        board_slug="",
+                        what=what,
+                        where=where,
+                        region=region.name,
                     )
     return list(seen.values())
+
+
+def take_turns(wanted: list[CompanyTarget]) -> list[CompanyTarget]:
+    """The searches of each region in their order, one region after the other in turns."""
+    regions: dict[str | None, list[CompanyTarget]] = {}
+    for search in wanted:
+        regions.setdefault(search.region, []).append(search)
+    rounds = zip_longest(*regions.values())
+    return [search for turn in rounds for search in turn if search is not None]
+
+
+def _place(location: _Location | None) -> str:
+    return ((location.display_name if location else None) or "").strip()
+
+
+def _us_place(location: _Location | None) -> str:
+    """ "US, Texas, Travis County, Austin" -> "Austin, Texas, United States". The display name
+    has the county where the state belongs."""
+    area = location.area if location else []
+    state = area[1:2]
+    city = area[3:4]
+    if state:
+        return ", ".join([*city, *state, "United States"])
+    place = "" if area else _place(location)
+    return f"{place}, United States" if place else "United States"
 
 
 def calls_used(engine: Engine, since: datetime) -> int:
@@ -204,6 +253,10 @@ class _Named(BaseModel):
     display_name: str | None = None
 
 
+class _Location(_Named):
+    area: list[str] = []
+
+
 class _Category(BaseModel):
     label: str | None = None
 
@@ -216,7 +269,7 @@ class _Job(BaseModel):
     id: str
     title: str
     company: _Named | None = None
-    location: _Named | None = None
+    location: _Location | None = None
     redirect_url: str | None = None
     created: str | None = None
     category: _Category | None = None

@@ -1,4 +1,4 @@
-# Starter watchlist: Hyderabad and Bangalore employers, grouped by ATS (JOB-27).
+# Starter watchlist: Hyderabad, Bangalore and US employers, grouped by ATS (JOB-27).
 #
 # Only public company data lives here. `make up` syncs it into the `company` table;
 # run `make watchlist` after editing to sync without restarting.
@@ -7,6 +7,7 @@
 #   name        company name, unique
 #   board_slug  the company's id on its ATS (the part of the public board URL)
 #   enabled     false keeps the entry but skips it in runs (default true)
+#   regions     optional: fetch it only when one of these regions is on (JOBOPS_REGIONS)
 #   note        optional: why an entry is disabled, or anything worth remembering
 #
 # Each enabled entry was checked on 2026-12-08: its public board answered and listed
@@ -15,6 +16,8 @@
 # four jobs in the target area (JOB-64, JOB-24).
 # Entries marked "added 2026-12-23" had at least one software, AI, DevOps, test or database
 # job in the target area, posted in the 60 days before (JOB-115).
+# Entries marked "added 2026-12-25" had at least one such job in the US, not a senior one and
+# asking for 5 years or less (JOB-111).
 
 greenhouse:
   - {name: Databricks, board_slug: databricks}
@@ -61,6 +64,28 @@ greenhouse:
   - {name: Coupang, board_slug: coupang}
   - {name: SambaNova, board_slug: sambanovasystems}
   - {name: Scopely, board_slug: scopely}
+  # added 2026-12-25 (JOB-111): US only
+  - {name: Affirm, board_slug: affirm, regions: [us]}
+  - {name: Axon, board_slug: axon, regions: [us]}
+  - {name: Brex, board_slug: brex, regions: [us]}
+  - {name: Chime, board_slug: chime, regions: [us]}
+  - {name: Cloudflare, board_slug: cloudflare, regions: [us]}
+  - {name: Discord, board_slug: discord, regions: [us]}
+  - {name: DoorDash, board_slug: doordashusa, regions: [us]}
+  - {name: Epic Games, board_slug: epicgames, regions: [us]}
+  - {name: Figma, board_slug: figma, regions: [us]}
+  - {name: Flexport, board_slug: flexport, regions: [us]}
+  - {name: Gusto, board_slug: gusto, regions: [us]}
+  - {name: Instacart, board_slug: instacart, regions: [us]}
+  - {name: Pinterest, board_slug: pinterest, regions: [us]}
+  - {name: Reddit, board_slug: reddit, regions: [us]}
+  - {name: Robinhood, board_slug: robinhood, regions: [us]}
+  - {name: Roblox, board_slug: roblox, regions: [us]}
+  - {name: Tanium, board_slug: tanium, regions: [us]}
+  - {name: Upstart, board_slug: upstart, regions: [us]}
+  - {name: Vercel, board_slug: vercel, regions: [us]}
+  - {name: Verkada, board_slug: verkada, regions: [us]}
+  - {name: Waymo, board_slug: waymo, regions: [us]}
 
 lever:
   - {name: CRED, board_slug: cred}
@@ -78,6 +103,12 @@ lever:
   - {name: JumpCloud, board_slug: jumpcloud}
   - {name: Netomi, board_slug: netomi}
   - {name: Sysdig, board_slug: sysdig}
+  # added 2026-12-25 (JOB-111): US only
+  - {name: Aledade, board_slug: aledade, regions: [us]}
+  - {name: Match Group, board_slug: matchgroup, regions: [us]}
+  - {name: Palantir, board_slug: palantir, regions: [us]}
+  - {name: Veeva, board_slug: veeva, regions: [us]}
+  - {name: Zoox, board_slug: zoox, regions: [us]}
 
 ashby:
   - {name: Atlan, board_slug: atlan}
@@ -101,6 +132,17 @@ ashby:
   - {name: Smallest.ai, board_slug: smallest}
   - {name: UiPath, board_slug: uipath}
   - {name: Zapier, board_slug: zapier}
+  # added 2026-12-25 (JOB-111): US only
+  - {name: Baseten, board_slug: baseten, regions: [us]}
+  - {name: Benchling, board_slug: benchling, regions: [us]}
+  - {name: Decagon, board_slug: decagon, regions: [us]}
+  - {name: Lambda, board_slug: lambda, regions: [us]}
+  - {name: Mercor, board_slug: mercor, regions: [us]}
+  - {name: Plaid, board_slug: plaid, regions: [us]}
+  - {name: PostHog, board_slug: posthog, regions: [us]}
+  - {name: Ramp, board_slug: ramp, regions: [us]}
+  - {name: Render, board_slug: render, regions: [us]}
+  - {name: Suno, board_slug: suno, regions: [us]}
 
 smartrecruiters:
   # api.smartrecruiters.com/robots.txt disallows generic crawlers, so these stay off

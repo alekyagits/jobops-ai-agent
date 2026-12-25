@@ -9,6 +9,7 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Company
+from jobops.settings import get_settings
 from jobops.watchlist import (
     PUBLIC_BOARD_URL,
     Entry,
@@ -127,11 +128,17 @@ def test_targets_lists_enabled_companies_for_one_ats(engine: Engine) -> None:
     assert all(t.company_id for t in lever)
 
 
-def test_full_shipped_watchlist_syncs(engine: Engine) -> None:
+def test_full_shipped_watchlist_syncs(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     with Session(engine) as s:
         s.execute(delete(Company))
         s.commit()
     entries = load()
     assert len(sync(engine, entries).added) == len(entries)
-    enabled = sum(len(targets(engine, ats)) for ats in PUBLIC_BOARD_URL)
+    monkeypatch.setenv("JOBOPS_REGIONS", '["india", "us"]')
+    get_settings.cache_clear()
+    try:
+        enabled = sum(len(targets(engine, ats)) for ats in PUBLIC_BOARD_URL)
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
     assert enabled == sum(e.enabled for e in entries)

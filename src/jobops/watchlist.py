@@ -21,11 +21,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Engine, select
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Company
+from jobops.regions import pick_regions
+from jobops.settings import get_settings
 from jobops.sources.base import CompanyTarget
 
 log = logging.getLogger(__name__)
@@ -53,8 +55,15 @@ class Entry(BaseModel):
     board_slug: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._-]+$")
     enabled: bool = True
     careers_url: str | None = None
+    #: Fetch it only when one of these is in JOBOPS_REGIONS; empty: always (JOB-111)
+    regions: tuple[str, ...] = ()
     note: str | None = None
     ats: Ats = "greenhouse"  # set from the YAML group, not written per entry
+
+    @field_validator("regions")
+    @classmethod
+    def _known_regions(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(region.name for region in pick_regions(names)) if names else ()
 
     @property
     def url(self) -> str:
@@ -131,6 +140,7 @@ def sync(engine: Engine, entries: Sequence[Entry]) -> SyncReport:
                 "board_slug": e.board_slug,
                 "careers_url": e.url,
                 "watchlist": e.enabled,
+                "regions": list(e.regions),
             }
             if row is None:
                 s.add(Company(name=name, **values))
@@ -150,10 +160,13 @@ def sync(engine: Engine, entries: Sequence[Entry]) -> SyncReport:
 
 
 def targets(engine: Engine, ats: str) -> list[CompanyTarget]:
-    """Enabled watchlist companies for one ATS, as adapter input, ordered by name."""
+    """Enabled watchlist companies for one ATS, as adapter input, ordered by name. Those of
+    regions that are switched off are left out."""
+    on = [region.name for region in get_settings().regions]
     query = (
         select(Company)
         .where(Company.ats == ats, Company.watchlist.is_(True), Company.board_slug.is_not(None))
+        .where(or_(func.cardinality(Company.regions) == 0, Company.regions.overlap(on)))
         .order_by(Company.name)
     )
     with Session(engine) as s:
