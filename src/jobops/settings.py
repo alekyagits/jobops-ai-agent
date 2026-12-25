@@ -25,7 +25,8 @@ INDIA = ZoneInfo("Asia/Kolkata")
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # A wrong setting stops the app; its error must not print the secrets among the others
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # Full URL wins when set (compose sets it); otherwise built from the POSTGRES_* parts
     # so `make migrate` and tests work against the compose database from the host.
@@ -81,8 +82,14 @@ class Settings(BaseSettings):
     jobops_mail_user: str = ""
     jobops_mail_password: SecretStr = SecretStr("")
     jobops_mail_folder: str = Field(default="INBOX", pattern=r"^[ !#-\[\]-~]{1,200}$")
-    #: Whose data the pages, the agent's tools, the mailbox and ``make profiles`` use, until
-    #: there is a sign-in (JOB-100). The database starts with one user, ``owner``.
+    #: Sign-in with Google (JOB-101): the id and secret of an OAuth client. Set both or none.
+    #: Without them there is no sign-in, which is allowed only on this computer.
+    jobops_google_client_id: str = Field(
+        default="", pattern=r"^([A-Za-z0-9_-]+\.apps\.googleusercontent\.com)?$"
+    )
+    jobops_google_client_secret: SecretStr = SecretStr("")
+    #: Whose data the mailbox, the tailor helper, ``make profiles`` and ``JOBOPS_MCP_TOKEN``
+    #: use, and without a sign-in also the pages (JOB-100). The database starts with ``owner``.
     jobops_user: str = Field(default="owner", min_length=1, max_length=64)
     #: The one agent the MCP server answers, by the name it sends; "off" answers none (JOB-42).
     jobops_agent: str = Field(default="off", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -155,6 +162,31 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _safe_sign_in(self) -> Settings:
+        if bool(self.jobops_google_client_id) != bool(
+            self.jobops_google_client_secret.get_secret_value()
+        ):
+            raise ValueError(
+                "sign-in needs both JOBOPS_GOOGLE_CLIENT_ID and JOBOPS_GOOGLE_CLIENT_SECRET"
+            )
+        if self.sign_in_on and not self.jobops_mcp_token.get_secret_value():
+            raise ValueError(
+                "JOBOPS_MCP_TOKEN is empty while sign-in is on: any agent could read "
+                "JOBOPS_USER's data. Run make agent NAME=... to create a token"
+            )
+        others = sorted(set(self.jobops_allowed_hosts) - set(LOCAL_HOSTS))
+        if others and not self.sign_in_on:
+            raise ValueError(
+                f"there is no sign-in while the app answers on {', '.join(others)}: anyone who "
+                "reaches it would see your data. Set JOBOPS_GOOGLE_CLIENT_ID and "
+                "JOBOPS_GOOGLE_CLIENT_SECRET (docs/runbooks/sign-in.md)"
+            )
+        url = urlsplit(self.jobops_app_url)
+        if url.scheme != "https" and url.hostname not in LOCAL_HOSTS:
+            raise ValueError("JOBOPS_APP_URL must start with https:// off this computer")
+        return self
+
+    @model_validator(mode="after")
     def _whole_backup_bucket(self) -> Settings:
         values = {
             "JOBOPS_BACKUP_ENDPOINT": self.jobops_backup_endpoint,
@@ -176,6 +208,10 @@ class Settings(BaseSettings):
                 "would refuse its own address"
             )
         return self
+
+    @property
+    def sign_in_on(self) -> bool:
+        return bool(self.jobops_google_client_id)
 
     @property
     def regions(self) -> tuple[Region, ...]:

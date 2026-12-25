@@ -90,7 +90,7 @@ PERSONAL = {
 }
 PARTLY_SHARED = {"posting", "posting_source", "job_skills"}
 SHARED_TABLES = {"company"}
-SYSTEM_ONLY = {"run", "raw_fetch", "discovered_company"}
+SYSTEM_ONLY = {"run", "raw_fetch", "discovered_company", "user_session", "agent_key"}
 
 
 def profile_file(folder: Path, slug: str) -> Path:
@@ -272,6 +272,8 @@ def every_request(p: People) -> list[tuple[str, str]]:
     app.include_router(jobs_router(p.system))
     found: list[tuple[str, str]] = []
     for route, methods in app.openapi()["paths"].items():
+        if route.startswith("/sign-"):  # nobody's data: test_sign_in.py
+            continue
         paths = [route]
         for name in re.findall(r"{(\w+)}", route):
             paths = [x.replace(f"{{{name}}}", v) for x in paths for v in values[name]]

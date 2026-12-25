@@ -4,11 +4,12 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from opentelemetry import trace
 
 from jobops import __version__
+from jobops.accounts import find_key
 from jobops.db import make_engine
 from jobops.ingest import report_last_success
 from jobops.mcp_server import create_server, http_app, start_tool_errors
@@ -17,6 +18,7 @@ from jobops.settings import get_settings
 from jobops.source_health import report_source_health
 from jobops.telemetry import configure_logging, setup_telemetry
 from jobops.web.jobs import STATIC_DIR, jobs_router
+from jobops.web.sign_in import signed_in_only
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -31,7 +33,10 @@ def create_app() -> FastAPI:
         engine, settings.jobops_agent, settings.jobops_score_limit, settings.jobops_app_url
     )
     mcp_app = http_app(
-        mcp, settings.jobops_allowed_hosts, settings.jobops_mcp_token.get_secret_value()
+        mcp,
+        settings.jobops_allowed_hosts,
+        settings.jobops_mcp_token.get_secret_value(),
+        lambda key: find_key(engine, key),
     )
 
     @asynccontextmanager
@@ -40,7 +45,13 @@ def create_app() -> FastAPI:
             yield
         engine.dispose()
 
-    app = FastAPI(title="JobOps", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title="JobOps",
+        version=__version__,
+        lifespan=lifespan,
+        # The generated API pages are for developing on this computer, not for strangers
+        openapi_url=None if settings.sign_in_on else "/openapi.json",
+    )
     exporting = setup_telemetry(app)
     report_backlog(engine)
     report_last_success(engine)
@@ -53,7 +64,7 @@ def create_app() -> FastAPI:
         """Liveness probe used by Docker and Compose health checks."""
         return {"status": "ok", "version": __version__}
 
-    @app.get("/hello", tags=["ui"])
+    @app.get("/hello", tags=["ui"], dependencies=[Depends(signed_in_only(engine))])
     def hello(name: str = "world") -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         """Hello route: shows a request span with a child span and a correlated log line."""
         with tracer.start_as_current_span("build_greeting") as span:

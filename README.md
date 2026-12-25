@@ -31,7 +31,7 @@ make down                # stop (data volumes are kept)
 | --- | --- |
 | Worker | no port; runs the schedule (`docker compose logs worker`) |
 | App | http://127.0.0.1:8000 (job list; health: `/healthz`, demo trace: `/hello`) |
-| MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, no login, off until you pick an agent) |
+| MCP server | http://127.0.0.1:8000/mcp (Streamable HTTP, off until you pick an agent) |
 | Grafana | http://127.0.0.1:3000 (opens the pipeline health dashboard) |
 | Postgres | `127.0.0.1:5433` (change with `POSTGRES_HOST_PORT`) |
 | OTLP | gRPC `127.0.0.1:4317`, HTTP `127.0.0.1:4318` |
@@ -250,8 +250,17 @@ PostgreSQL's row-level security refuses the rest
 ([ADR 0011](docs/adr/0011-keep-people-apart-in-the-database.md)). Job postings are shared,
 except one that only another user added by hand.
 
-The database starts with one user, `owner`. There is no sign-in yet, so everyone who opens the
-app is the user in `JOBOPS_USER`, and `make profiles` gives the files to that user.
+The database starts with one user, `owner`. On your own computer there is no sign-in at first:
+everyone who opens the app is the user in `JOBOPS_USER`, and `make profiles` gives the files to
+that user. Anywhere else the app starts only with **sign-in with Google**, for the people you
+invite ([ADR 0012](docs/adr/0012-sign-in-with-google.md)). The
+[sign-in runbook](docs/runbooks/sign-in.md) has the steps.
+
+```sh
+make invite NAME=bela EMAIL=<their address>  # let this Google account sign in
+make users                                   # who may sign in, and who is signed in
+make agent-key NAME=bela                     # a key for their agent, shown once
+```
 
 ### Resume PDF
 
@@ -465,8 +474,8 @@ many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_
 `.env` and run `make up` to change the limit.
 
 The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript build step.
-HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. There
-is no login: the app answers only on this computer.
+HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. Without
+[sign-in](docs/runbooks/sign-in.md) the app answers only on this computer.
 
 ## Add a job yourself
 

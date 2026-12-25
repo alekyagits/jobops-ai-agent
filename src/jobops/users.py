@@ -13,7 +13,9 @@ Two layers keep people apart (ADR 0011):
 
 The scheduled runs, migrations and backups work for everybody and use the plain engine.
 
-There is no sign-in yet: everyone who reaches the app is ``JOBOPS_USER``.
+With sign-in on, the session says who opens a page and the key says whose agent calls
+(``jobops.accounts``, JOB-101). Otherwise, and for the mailbox, the tailor helper and
+``make profiles``, it is ``JOBOPS_USER``.
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ _OPTION = "jobops_user_id"
 
 
 class UnknownUser(LookupError):
-    """``JOBOPS_USER`` names nobody."""
+    """``JOBOPS_USER`` names nobody, or the user is gone."""
 
 
 @dataclass(frozen=True)
@@ -54,10 +56,19 @@ class Person:
 
 
 def current_person(engine: Engine) -> Person:
-    """The person JobOps works for. Until there is a sign-in, that is ``JOBOPS_USER``."""
+    """``JOBOPS_USER``: whom JobOps works for where nobody signs in."""
     name = get_settings().jobops_user
     with Session(engine) as s:
         user_id = find_user_id(s, name)
+    return Person(user_id, name, engine_for(engine, user_id))
+
+
+def person_of(engine: Engine, user_id: int) -> Person:
+    """The user with this id, such as the one of an agent's key."""
+    with Session(engine) as s:
+        name = s.scalar(select(User.name).where(User.id == user_id))
+    if name is None:
+        raise UnknownUser("this user does not exist any more")
     return Person(user_id, name, engine_for(engine, user_id))
 
 

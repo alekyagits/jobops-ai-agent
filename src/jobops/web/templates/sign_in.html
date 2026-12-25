@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Sign in - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Sign in to JobOps</h1>
+  {% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+  <p>Use the Google account you were invited with. JobOps sees its email address and nothing else.</p>
+  <a class="google" href="/sign-in/google">Continue with Google</a>
+</section>
+{% endblock %}

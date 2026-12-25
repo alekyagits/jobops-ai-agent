@@ -1,4 +1,4 @@
-"""What every page shares: response headers, and who may ask. There is no login."""
+"""What every page shares: response headers, and where a request may come from."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def local_only(request: Request) -> None:
 
 
 def own_page_only(request: Request) -> None:
-    """Refuse a click sent by another website: there is no login to protect the buttons."""
+    """Refuse a click sent by another website: the browser would add the person's cookie."""
     site = request.headers.get("Sec-Fetch-Site")
     origin = request.headers.get("Origin")
     own = f"{request.url.scheme}://{request.url.netloc}"
