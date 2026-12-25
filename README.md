@@ -157,8 +157,11 @@ make replay RUN=9 SOURCE=lever     # one run, one source
 ### Target area
 
 Only postings with a location in the target area are stored: by default
-**Bengaluru, Hyderabad and remote within India** (`JOBOPS_TARGET_LOCATIONS`, a JSON list
-of location labels such as `["Bengaluru, India", "Remote, India"]`). A posting listed in
+**Bengaluru, Hyderabad and remote within India**. `JOBOPS_REGIONS` switches whole countries
+on, as a JSON list: `["india"]` is the default, and `["india", "us"]` adds the United States
+(still being built: US jobs are stored, but not yet scored). For other places, set
+`JOBOPS_TARGET_LOCATIONS`, a JSON list of location labels such as
+`["Bengaluru, India", "Remote, India"]`; it replaces the places of the regions. A posting listed in
 several places is kept if any one of them is in the area. Everything else is dropped
 before it reaches `posting`; raw responses are still kept, so after widening the area
 you can replay recent runs. `run.counts` shows how many postings were outside the area.
@@ -167,7 +170,7 @@ After narrowing the area, remove what is already stored outside it (tracked post
 are never deleted):
 
 ```sh
-uv run python -m jobops.postings.area show              # the area in use
+uv run python -m jobops.postings.area show              # the regions and area in use
 uv run python -m jobops.postings.area purge --dry-run   # what would be deleted
 uv run python -m jobops.postings.area purge             # delete now
 ```

@@ -6,12 +6,13 @@ before ``posting`` / ``posting_source``. Raw responses are still stored (R2.2), 
 wider area can be replayed later (``python -m jobops.replay``).
 
 The area is ``JOBOPS_TARGET_LOCATIONS``, a JSON list of location labels as the location
-parser writes them (``jobops.postings.location``). The default is Bengaluru, Hyderabad
-and remote within India. City spellings are canonicalized, so "Bangalore, India" works
-too. Remote roles open worldwide ("Remote, Anywhere") or across APAC ("Remote, APAC") are
-outside the default area; add those labels to keep them.
+parser writes them (``jobops.postings.location``). Unset, it is the places of the regions in
+``JOBOPS_REGIONS``: for India, Bengaluru, Hyderabad and remote within India. City spellings
+are canonicalized, so "Bangalore, India" works too. Remote roles open worldwide ("Remote,
+Anywhere") or across APAC ("Remote, APAC") are outside the default area; add those labels to
+keep them.
 
-    python -m jobops.postings.area show               # the area in use
+    python -m jobops.postings.area show               # the regions and area in use
     python -m jobops.postings.area purge --dry-run    # count stored postings outside it
     python -m jobops.postings.area purge              # delete them
 
@@ -49,8 +50,8 @@ def canonical_label(label: str) -> str:
 
 
 def target_area(labels: Iterable[str] | None = None) -> frozenset[str]:
-    """The area as a set of canonical labels; defaults to ``JOBOPS_TARGET_LOCATIONS``."""
-    raw = list(labels) if labels is not None else get_settings().jobops_target_locations
+    """The area as a set of canonical labels; defaults to the one in the settings."""
+    raw = list(labels) if labels is not None else get_settings().target_locations
     area = frozenset(canonical_label(x) for x in raw if x.strip())
     if not area:
         raise ValueError("JOBOPS_TARGET_LOCATIONS is empty, so nothing would be stored")
@@ -123,7 +124,7 @@ def main(argv: list[str] | None = None) -> None:
         prog="python -m jobops.postings.area", description="Target area for stored postings."
     )
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("show", help="print the area in use")
+    sub.add_parser("show", help="print the regions and the area in use")
     pr = sub.add_parser("purge", help="delete stored postings outside the area")
     pr.add_argument("--dry-run", action="store_true", help="count only, delete nothing")
     a = p.parse_args(argv)
@@ -131,6 +132,7 @@ def main(argv: list[str] | None = None) -> None:
 
     area = target_area()
     if a.cmd == "show":
+        print("regions: " + ", ".join(r.name for r in get_settings().regions))
         print("target area: " + "; ".join(sorted(area)))
         return
 
