@@ -1,0 +1,41 @@
+{# The pages before someone is signed in: a split screen without the menu. A page extends this
+   and puts <section class="sign-in"> in the block "main". Strangers see the left panel, so
+   the jobs in it are made up. #}
+{% extends "base.html" %}
+{% from "_icon.html" import icon, theme_button %}
+{% block head %}
+  <link rel="stylesheet" href="/static/auth.css">
+  <script src="/static/auth.js" defer></script>
+{% endblock %}
+{% block body %}
+  <div class="auth">
+    <aside class="pitch" aria-label="About JobOps">
+      <a class="brand" href="/"><span aria-hidden="true">J</span>JobOps</a>
+      <div class="pitch-body">
+        <p class="pitch-title">Your best jobs, first.</p>
+        <p>JobOps finds new jobs, scores each one against your resume and keeps track of where you applied.</p>
+        <div class="samples" aria-hidden="true">
+          <div class="sample">
+            <div><b>Cloud Engineer</b><span>Example Corp &middot; Hyderabad</span></div>
+            <strong>92</strong>
+            <p>{{ icon("check") }}Python, AWS and Terraform match</p>
+          </div>
+          <div class="sample">
+            <div><b>Platform Engineer</b><span>Example Labs &middot; Remote</span></div>
+            <strong>87</strong>
+            <p>{{ icon("check") }}Kubernetes and Docker match</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="auth-side">
+      <div class="auth-top">
+        <a class="brand" href="/"><span aria-hidden="true">J</span>JobOps</a>
+        {{ theme_button() }}
+      </div>
+      <main>
+        {% block main %}{% endblock %}
+      </main>
+    </div>
+  </div>
+{% endblock %}

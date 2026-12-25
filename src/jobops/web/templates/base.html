@@ -1,4 +1,4 @@
-{% from "_icon.html" import icon %}
+{% from "_icon.html" import icon, theme_button %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -17,6 +17,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+  {% block body %}
   <header class="top">
     <div class="top-row">
       <a class="brand" href="/"><span aria-hidden="true">J</span>JobOps</a>
@@ -27,7 +28,7 @@
         {% endfor %}
       </nav>
       {% endif %}
-      <button class="theme" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode">{{ icon("moon") }}{{ icon("sun") }}</button>
+      {{ theme_button() }}
       {% if profile %}
       <nav class="pages-nav" aria-label="Pages">
         <a href="/tracker?{{ {'profile': profile.slug} | urlencode }}">Tracker</a>
@@ -46,5 +47,6 @@
   <main>
     {% block main %}{% endblock %}
   </main>
+  {% endblock %}
 </body>
 </html>

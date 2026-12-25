@@ -15,6 +15,9 @@ def test_healthz() -> None:
 def test_static_files_are_served_by_the_app() -> None:
     for name in (
         "app.css",
+        "auth.css",
+        "auth.js",
+        "google.svg",
         "icon.svg",
         "inter-latin.woff2",
         "htmx-2.0.11.min.js",
