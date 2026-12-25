@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check users invite uninvite sign-out agent-key
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -31,6 +31,11 @@ help:
 	@echo backups - list the backups here and in the bucket
 	@echo restore - fill an empty database: make restore FILE=name.dump [TO=new_database]
 	@echo mail-check - read new messages from the job mailbox once
+	@echo users - who may sign in, and who is signed in
+	@echo invite - let a Google account sign in: make invite NAME=bela EMAIL=address
+	@echo uninvite - end their sign-in and agent key, keep their data: make uninvite NAME=bela
+	@echo sign-out - end all their sessions: make sign-out NAME=bela
+	@echo agent-key - new key for their agent, shown once: make agent-key NAME=bela [OFF=1]
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - lockfile matches pyproject, ruff, format check and pyright
 	@echo skills-backfill - re-read what each stored job can be searched by, DRY=1 to only count
@@ -106,6 +111,21 @@ discover-list:
 
 mail-check:
 	uv run python -m jobops.mailbox check
+
+users:
+	uv run python -m jobops.accounts list
+
+invite:
+	uv run python -m jobops.accounts invite "$(NAME)" "$(EMAIL)"
+
+uninvite:
+	uv run python -m jobops.accounts uninvite "$(NAME)"
+
+sign-out:
+	uv run python -m jobops.accounts sign-out "$(NAME)"
+
+agent-key:
+	uv run python -m jobops.accounts $(if $(OFF),cancel-key,new-key) "$(NAME)"
 
 backup:
 	uv run python -m jobops.backup create

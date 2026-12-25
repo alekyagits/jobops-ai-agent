@@ -20,6 +20,10 @@ from jobops.tailor_helper import mcp_config
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-token-" + "x" * 32
 SERVER = "jobs.example.org"
+GOOGLE = {
+    "jobops_google_client_id": "test.apps.googleusercontent.com",
+    "jobops_google_client_secret": "test-secret",
+}
 INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -89,7 +93,10 @@ def test_a_token_is_needed_off_this_computer() -> None:
     with pytest.raises(ValidationError, match="JOBOPS_MCP_TOKEN is empty"):
         settings(jobops_app_url=f"https://{SERVER}", jobops_allowed_hosts=[SERVER])
     s = settings(
-        jobops_app_url=f"https://{SERVER}", jobops_allowed_hosts=[SERVER], jobops_mcp_token=TOKEN
+        jobops_app_url=f"https://{SERVER}",
+        jobops_allowed_hosts=[SERVER],
+        jobops_mcp_token=TOKEN,
+        **GOOGLE,
     )
     assert s.jobops_mcp_token.get_secret_value() == TOKEN
     assert TOKEN not in repr(s)

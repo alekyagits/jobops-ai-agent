@@ -19,6 +19,11 @@ from jobops.web.guards import local_only
 
 SERVER = "jobs.example.org"
 TOKEN = "test-token-" + "x" * 32  # a server needs one (JOB-89)
+#: ... and a sign-in (JOB-101)
+GOOGLE = {
+    "jobops_google_client_id": "test.apps.googleusercontent.com",
+    "jobops_google_client_secret": "test-secret",
+}
 
 
 def settings(**values: Any) -> Settings:
@@ -35,6 +40,7 @@ def test_a_server_address_is_accepted() -> None:
         jobops_app_url=f"https://{SERVER}",
         jobops_allowed_hosts=[SERVER.upper()],
         jobops_mcp_token=TOKEN,
+        **GOOGLE,
     )
     assert s.jobops_allowed_hosts == [SERVER]
 
@@ -60,6 +66,8 @@ def test_the_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("JOBOPS_APP_URL", f"https://{SERVER}")
     monkeypatch.setenv("JOBOPS_ALLOWED_HOSTS", json.dumps([SERVER, "localhost"]))
     monkeypatch.setenv("JOBOPS_MCP_TOKEN", TOKEN)
+    for name, value in GOOGLE.items():
+        monkeypatch.setenv(name.upper(), value)
     s = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
     assert (s.jobops_app_url, s.jobops_allowed_hosts) == (
         f"https://{SERVER}",
@@ -72,6 +80,8 @@ def on_server(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("JOBOPS_APP_URL", f"https://{SERVER}")
     monkeypatch.setenv("JOBOPS_ALLOWED_HOSTS", json.dumps([SERVER]))
     monkeypatch.setenv("JOBOPS_MCP_TOKEN", TOKEN)
+    for name, value in GOOGLE.items():
+        monkeypatch.setenv(name.upper(), value)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

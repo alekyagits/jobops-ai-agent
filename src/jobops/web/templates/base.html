@@ -35,6 +35,12 @@
         <a class="add-job" href="/add?{{ {'profile': profile.slug} | urlencode }}">{{ icon("plus") }}Add a job</a>
       </nav>
       {% endif %}
+      {% if signed_in %}
+      <form class="account" method="post" action="/sign-out">
+        <span class="meta">{{ signed_in }}</span>
+        <button type="submit">Sign out</button>
+      </form>
+      {% endif %}
     </div>
   </header>
   <main>

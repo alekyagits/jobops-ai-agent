@@ -43,8 +43,10 @@ from jobops import __version__
 # Fields every LogRecord has; anything else passed via `extra=` is copied into the JSON.
 _RESERVED = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
 
-# Health checks run every few seconds; keep them out of traces.
-EXCLUDED_URLS = "healthz"
+# Health checks run every few seconds; keep them out of traces. The address Google sends the
+# browser back to holds a one-time sign-in code: keep that out of traces and logs too.
+SIGN_IN_CALLBACK = "/sign-in/google/callback"
+EXCLUDED_URLS = f"healthz,{SIGN_IN_CALLBACK}"
 
 
 _log_fields: ContextVar[Mapping[str, object] | None] = ContextVar("log_fields", default=None)
@@ -68,6 +70,21 @@ class ContextFilter(logging.Filter):
             if not hasattr(record, key):
                 setattr(record, key, value)
         return True
+
+
+class NoSignInCode(logging.Filter):
+    """Cut the query off that address in uvicorn's access log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        match record.args:
+            case (client, method, str(path), *rest) if path.startswith(SIGN_IN_CALLBACK):
+                record.args = (client, method, SIGN_IN_CALLBACK, *rest)
+            case _:
+                pass
+        return True
+
+
+_no_sign_in_code = NoSignInCode()  # one object, so that it is added only once
 
 
 class JsonFormatter(logging.Formatter):
@@ -105,6 +122,7 @@ def configure_logging(level: str | None = None) -> None:
         uv_logger = logging.getLogger(name)
         uv_logger.handlers.clear()
         uv_logger.propagate = True
+    logging.getLogger("uvicorn.access").addFilter(_no_sign_in_code)
 
 
 def build_tracer_provider(

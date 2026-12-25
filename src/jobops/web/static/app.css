@@ -996,6 +996,49 @@ summary::marker { color: var(--muted); }
 .unmatched { margin-top: var(--space-5); }
 .unmatched summary { width: fit-content; cursor: pointer; color: var(--muted); }
 
+/* Signing in and out */
+
+.account { display: flex; align-items: center; gap: var(--space-3); margin: 0; }
+
+.account button {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--step--1);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account button:hover { border-color: var(--accent); background: var(--tint); color: var(--accent-strong); }
+
+.sign-in {
+  max-width: 26rem;
+  margin: var(--space-7) auto;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.sign-in .google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: var(--space-5);
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sign-in .google:hover { background: var(--accent-strong); }
+
 /* Narrow screens */
 
 @media (max-width: 30rem) {

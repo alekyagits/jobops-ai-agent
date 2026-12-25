@@ -8,9 +8,10 @@ can be bookmarked. ``skills`` (names with commas between) and ``match`` (all or 
 by tool; ``/skills/suggest`` completes what is typed (JOB-84). An unknown filter value counts
 as "any" rather than an error.
 
-The page shows personal data and has no login, so like ``/mcp`` it answers only to a local
-Host name: otherwise a web page could read it through DNS rebinding. For the same reason a
-button click counts only when it comes from JobOps' own pages (``jobops.web.guards``).
+The page shows personal data and can run without a sign-in, so like ``/mcp`` it answers only to
+the host names it was set up for: otherwise a web page could read it through DNS rebinding. For
+the same reason a button click counts only when it comes from JobOps' own pages
+(``jobops.web.guards``).
 """
 
 from __future__ import annotations
@@ -19,9 +20,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 from urllib.parse import urlencode, urlsplit
 
+import httpx2 as httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -49,6 +51,7 @@ from jobops.scoring.ranking import (
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.sign_in import sign_in_router
 from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
 from jobops.web.visit import Visit, visits
@@ -262,11 +265,19 @@ def _posting_id(text: str) -> int | None:
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 18 else None
 
 
+def _signed_in(request: Request) -> dict[str, Any]:
+    """For the header of every page: who is signed in, if anybody."""
+    return {"signed_in": getattr(request.state, "signed_in", None)}
+
+
 def jobs_router(
-    system: Engine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    system: Engine,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    google: httpx.BaseTransport | None = None,
 ) -> APIRouter:
+    """Every page. ``google`` replaces the network to Google in tests."""
     router = APIRouter(tags=["ui"], dependencies=[Depends(local_only)])
-    templates = Jinja2Templates(directory=HERE / "templates")
+    templates = Jinja2Templates(directory=HERE / "templates", context_processors=[_signed_in])
     visit = visits(system)
     helpers = {
         "days_ago": days_ago,
@@ -570,6 +581,7 @@ def jobs_router(
         )
 
     # Before the next route, which takes every other POST under a job.
+    router.include_router(sign_in_router(system, templates, clock, google))
     router.include_router(tailor_router(system, templates, clock))
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])

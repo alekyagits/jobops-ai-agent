@@ -3,6 +3,9 @@
 A handler gets a ``Visit`` and reads personal data only through it: its ``engine`` sees one
 person's data, and ``?profile=`` in the address picks among their own profiles. Another
 person's profile is answered like one that does not exist.
+
+With sign-in on, the person is the one whose session it is (JOB-101); a request without a
+session goes to the sign-in page. Without sign-in, it is ``JOBOPS_USER``.
 """
 
 from __future__ import annotations
@@ -14,7 +17,9 @@ from fastapi import HTTPException, Request
 from sqlalchemy import Engine
 
 from jobops.scoring.ranking import ProfileChoice, list_profiles
-from jobops.users import UnknownUser, current_person
+from jobops.settings import get_settings
+from jobops.users import Person, UnknownUser, current_person, engine_for
+from jobops.web.sign_in import ask_to_sign_in, session_of
 
 
 @dataclass(frozen=True)
@@ -33,13 +38,23 @@ class Visit:
 
 
 def visits(system: Engine) -> Callable[[Request], Visit]:
-    """The dependency that makes a ``Visit``. The sign-in will go here (JOB-101)."""
+    """The dependency that makes a ``Visit``."""
 
-    def visit(request: Request) -> Visit:
+    def who(request: Request) -> Person:
+        if get_settings().sign_in_on:
+            session = session_of(system, request)
+            if session is None:
+                raise ask_to_sign_in(request)
+            user_id, name = session
+            request.state.signed_in = name  # base.html shows it with the sign-out button
+            return Person(user_id, name, engine_for(system, user_id))
         try:
-            person = current_person(system)
+            return current_person(system)
         except UnknownUser as exc:
             raise HTTPException(403, str(exc)) from exc
+
+    def visit(request: Request) -> Visit:
+        person = who(request)
         profiles = list_profiles(person.engine, person.id)
         slug = request.query_params.get("profile") or (profiles[0].slug if profiles else "")
         profile = next((p for p in profiles if p.slug == slug), None)

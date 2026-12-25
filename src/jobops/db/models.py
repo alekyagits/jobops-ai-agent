@@ -64,9 +64,38 @@ class User(Base):
     """A person who uses JobOps (JOB-100). ``user`` alone is a reserved word in SQL."""
 
     __tablename__ = "app_user"
+    __table_args__ = (CheckConstraint("email = lower(email)", name="email"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
+    #: The Google address invited to sign in (JOB-101); empty: nobody can
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    #: The permanent id of the Google account, from its first sign-in on
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserSession(Base):
+    """One browser that is signed in (JOB-101). Only a hash of its cookie is kept."""
+
+    __tablename__ = "user_session"
+    __table_args__ = (Index("ix_user_session_user_id", "user_id"),)
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AgentKey(Base):
+    """The key a user's agent sends to the MCP server, as a hash (JOB-101)."""
+
+    __tablename__ = "agent_key"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
