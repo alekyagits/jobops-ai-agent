@@ -93,13 +93,23 @@ html:has(.auth) { scrollbar-gutter: auto; }
 .auth .sign-in .secret button:hover { background: none; color: var(--accent-strong); text-decoration: underline; }
 .auth [aria-disabled="true"] { opacity: 0.7; cursor: progress; }
 
+/* Too narrow for two halves: the panel becomes a banner above the form, without the jobs */
 @media (max-width: 56rem) {
-  .auth { grid-template-columns: minmax(0, 1fr); }
-  .pitch { display: none; }
-  .auth-top .brand { display: inline-flex; }
-  .auth main { align-items: start; padding-top: var(--space-6); }
+  .auth { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .pitch { padding: 20px var(--space-5) var(--space-6); }
+  .pitch-body { max-width: 28rem; margin: var(--space-5) auto 0; padding: 0; }
+  .pitch-body > p { font-size: 1rem; }
+  .pitch-body > .pitch-title { margin-bottom: var(--space-2); font-size: var(--step-3); }
+  .samples { display: none; }
+  .auth-top { position: absolute; top: 0; right: 0; }
+  .auth main { align-items: start; max-width: 31rem; padding-top: var(--space-6); }
 }
 
-@media (max-width: 30rem) {
+/* Phones: only the form */
+@media (max-width: 36rem) {
+  .auth { grid-template-rows: 1fr; }
+  .pitch { display: none; }
+  .auth-top { position: static; }
+  .auth-top .brand { display: inline-flex; }
   .auth-top, .auth main { padding-left: var(--space-4); padding-right: var(--space-4); }
 }

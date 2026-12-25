@@ -1038,8 +1038,6 @@ summary::marker { color: var(--muted); }
 }
 
 .sign-in .google:hover { background: var(--accent-strong); }
-.sign-in .google.second { margin-top: 0; border: 1px solid var(--control); background: var(--surface); color: var(--text); }
-.sign-in .google.second:hover { border-color: var(--accent); background: var(--tint); }
 .sign-in form { display: grid; gap: var(--space-4); margin-top: var(--space-5); }
 .sign-in label { display: block; font-size: var(--step--1); font-weight: 600; }
 

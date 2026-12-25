@@ -6,6 +6,11 @@
   <h1>Sign in to JobOps</h1>
   {{ alert(problem) }}
   {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+  {% if with_google %}
+  {% if not with_password %}<p>Use the Google account you were invited with. JobOps sees its email address and nothing else.</p>{% endif %}
+  <a class="google" href="/sign-in/google">Continue with Google</a>
+  {% endif %}
+  {% if with_google and with_password %}<p class="or">or</p>{% endif %}
   {% if with_password %}
   <form method="post" action="/sign-in/password">
     {{ email_field(email) }}
@@ -13,10 +18,6 @@
     <button type="submit">Sign in</button>
   </form>
   <p class="links"><a href="/sign-in/forgot">Forgot your password?</a> <a href="/sign-up">Sign up</a></p>
-  {% endif %}
-  {% if with_google %}
-  {% if with_password %}<p class="or">or</p>{% else %}<p>Use the Google account you were invited with. JobOps sees its email address and nothing else.</p>{% endif %}
-  <a class="google{% if with_password %} second{% endif %}" href="/sign-in/google">Continue with Google</a>
   {% endif %}
 </section>
 {% endblock %}
