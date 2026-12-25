@@ -113,3 +113,27 @@ html:has(.auth) { scrollbar-gutter: auto; }
   .auth-top .brand { display: inline-flex; }
   .auth-top, .auth main { padding-left: var(--space-4); padding-right: var(--space-4); }
 }
+
+/* The second step: QR code, key and backup codes */
+.auth .qr { width: fit-content; margin-top: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-small); background: #fff; }
+.auth .qr svg { display: block; max-width: 100%; height: auto; }
+.auth details { margin-top: var(--space-3); color: var(--text-2); font-size: var(--step--1); }
+.auth summary { color: var(--accent); cursor: pointer; }
+.auth .key, .auth .codes { font-family: ui-monospace, Consolas, monospace; user-select: all; }
+.auth .key { overflow-wrap: anywhere; }
+.auth .codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: var(--space-2) var(--space-4); margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-small); list-style: none; }
+
+.auth .next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: var(--space-5);
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth .next:hover { background: var(--accent-strong); }

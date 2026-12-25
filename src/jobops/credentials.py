@@ -24,7 +24,7 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import EmailLink, SignInTry, User, UserPassword, UserSession
+from jobops.db.models import EmailLink, PendingSignIn, SignInTry, User, UserPassword, UserSession
 from jobops.outbox import Mail
 from jobops.passwords import hash_password, is_password
 
@@ -49,7 +49,7 @@ def _clean(email: str) -> str:
     return email.strip().lower()
 
 
-def _count_try(engine: Engine, key: str, now: datetime) -> None:
+def count_try(engine: Engine, key: str, now: datetime, limit: int = TRIES) -> None:
     """Count this try, or refuse it. Counted first, so that parallel ones do not slip by."""
     with Session(engine) as s:
         s.execute(delete(SignInTry).where(SignInTry.tried_at <= now - TRIES_WITHIN))
@@ -57,11 +57,11 @@ def _count_try(engine: Engine, key: str, now: datetime) -> None:
         s.flush()
         tries = s.scalar(select(func.count()).where(SignInTry.key == _hash(key))) or 0
         s.commit()
-    if tries > TRIES:
+    if tries > limit:
         raise TooManyTries
 
 
-def _forget_tries(s: Session, key: str) -> None:
+def forget_tries(s: Session, key: str) -> None:
     s.execute(delete(SignInTry).where(SignInTry.key == _hash(key)))
 
 
@@ -113,6 +113,7 @@ def _set_password(s: Session, user_id: int, password_hash: str, now: datetime) -
     )
     s.execute(delete(EmailLink).where(EmailLink.user_id == user_id))
     s.execute(delete(UserSession).where(UserSession.user_id == user_id))
+    s.execute(delete(PendingSignIn).where(PendingSignIn.user_id == user_id))
 
 
 def _account(s: Session, email: str) -> tuple[int, str | None] | None:
@@ -165,14 +166,14 @@ def _have_one(s: Session, user_id: int, email: str, now: datetime) -> Mail | Non
 
 def activate(engine: Engine, token: str, password: str, now: datetime) -> int | None:
     """The user whose account is open now, or None when the link or password is wrong."""
-    _count_try(engine, f"link {token}", now)
+    count_try(engine, f"link {token}", now)
     with Session(engine) as s:
         link = _find_link(s, token, ACTIVATE, now)
         if not is_password(password, link.password_hash if link else None) or link is None:
             return None
         user_id = link.user_id
         _set_password(s, user_id, link.password_hash or "", now)
-        _forget_tries(s, f"link {token}")
+        forget_tries(s, f"link {token}")
         s.commit()
         return user_id
 
@@ -180,13 +181,13 @@ def activate(engine: Engine, token: str, password: str, now: datetime) -> int | 
 def sign_in(engine: Engine, email: str, password: str, now: datetime) -> int | None:
     """The user, or None when the address or the password is wrong."""
     key = f"email {_clean(email)}"
-    _count_try(engine, key, now)
+    count_try(engine, key, now)
     with Session(engine) as s:
         account = _account(s, email)
     if not is_password(password, account[1] if account else None) or account is None:
         return None
     with Session(engine) as s:
-        _forget_tries(s, key)
+        forget_tries(s, key)
         s.commit()
     return account[0]
 
@@ -225,7 +226,7 @@ def reset(engine: Engine, token: str, password: str, now: datetime) -> Mail | No
             return None
         email = s.scalar(select(User.email).where(User.id == link.user_id)) or ""
         _set_password(s, link.user_id, password_hash, now)
-        _forget_tries(s, f"email {email}")
+        forget_tries(s, f"email {email}")
         s.commit()
     return Mail(
         email,

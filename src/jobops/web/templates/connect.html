@@ -1,0 +1,21 @@
+{% extends "auth.html" %}
+{% from "_sign_in.html" import alert, code_field %}
+{% block title %}Connect your authenticator app - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Connect your authenticator app</h1>
+  {{ alert(problem) }}
+  <p>Open Google Authenticator or a similar app on your phone, add an account and scan this code.</p>
+  <div class="qr" role="img" aria-label="QR code for your authenticator app. The key below does the same.">{{ picture }}</div>
+  <details>
+    <summary>Cannot scan it?</summary>
+    <p>Add this key by hand, as a time-based one. Do not show it to anyone.</p>
+    <p class="key">{{ key }}</p>
+  </details>
+  <form method="post" action="/sign-in/code">
+    {{ code_field("Code from the app") }}
+    <button type="submit">Connect</button>
+  </form>
+  <p class="links"><a href="/sign-in">Start again</a></p>
+</section>
+{% endblock %}

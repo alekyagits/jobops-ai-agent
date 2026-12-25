@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import Engine, delete, select, text, update
 from sqlalchemy.orm import Session
 
+from authenticator import CODE_PAGE, SECRET_KEY, second_step
 from jobops import outbox
 from jobops.accounts import invite, uninvite
 from jobops.credentials import LINK_LASTS, LINKS_PER_HOUR, TRIES, TRIES_WITHIN
@@ -66,13 +67,22 @@ class Site:
 
     def activate(self, password: str = GOOD, client: TestClient | None = None) -> Any:
         page, token = self.link()
-        return (client or self.browser()).post(page, data={"token": token, "password": password})
+        client = client or self.browser()
+        return self.finish(client, client.post(page, data={"token": token, "password": password}))
+
+    def finish(self, client: TestClient, answer: Any) -> Any:
+        """The code from the app, when the password was right."""
+        if answer.headers.get("location") != CODE_PAGE:
+            return answer
+        assert "session" not in client.cookies  # a password alone opens nothing
+        return second_step(client, self.engine, self.now)
 
     def sign_in(
         self, email: str = BELA, password: str = GOOD, client: TestClient | None = None
     ) -> Any:
         form = {"email": email, "password": password}
-        return (client or self.browser()).post("/sign-in/password", data=form)
+        client = client or self.browser()
+        return self.finish(client, client.post("/sign-in/password", data=form))
 
     def forgot(self, email: str = BELA) -> Any:
         return self.browser().post("/sign-in/forgot", data={"email": email})
@@ -96,7 +106,12 @@ def site(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
     wipe()
     invite(engine, "owner", ASHA)
     invite(engine, "bela", BELA)
-    switches = {"JOBOPS_MCP_TOKEN": TOKEN, "JOBOPS_APP_URL": HOME, "JOBOPS_USER": "owner"}
+    switches = {
+        "JOBOPS_SECRET_KEY": SECRET_KEY,
+        "JOBOPS_MCP_TOKEN": TOKEN,
+        "JOBOPS_APP_URL": HOME,
+        "JOBOPS_USER": "owner",
+    }
     google = {"JOBOPS_GOOGLE_CLIENT_ID": "", "JOBOPS_GOOGLE_CLIENT_SECRET": ""}
     for name, value in (SMTP | switches | google).items():
         monkeypatch.setenv(name, value)

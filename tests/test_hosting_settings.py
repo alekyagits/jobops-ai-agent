@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from authenticator import SECRET_KEY
 from jobops.db import make_engine
 from jobops.mcp_server import create_server, http_app
 from jobops.settings import LOCAL_HOSTS, LOCAL_URL, Settings, get_settings
@@ -23,6 +24,7 @@ TOKEN = "test-token-" + "x" * 32  # a server needs one (JOB-89)
 GOOGLE = {
     "jobops_google_client_id": "test.apps.googleusercontent.com",
     "jobops_google_client_secret": "test-secret",
+    "jobops_secret_key": SECRET_KEY,
 }
 
 

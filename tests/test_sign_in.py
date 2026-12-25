@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import Engine, delete, select, text, update
 from sqlalchemy.orm import Session
 
+from authenticator import CODE_PAGE, SECRET_KEY, key_on, second_step
 from jobops import accounts
 from jobops.accounts import (
     IDLE,
@@ -38,6 +39,7 @@ from jobops.accounts import (
 from jobops.db.models import AgentKey, Profile, User, UserSession
 from jobops.mcp_server import AGENT_HEADER, create_server, http_app
 from jobops.profiles import sync_profiles
+from jobops.second_step import code_at, step_of
 from jobops.settings import Settings, get_settings
 from jobops.telemetry import NoSignInCode
 from jobops.web import app as web_app
@@ -62,6 +64,8 @@ def settings(**values: Any) -> Settings:
 
 class Google:
     """Trades a code for an ID token, as the real one does, and checks what it is sent."""
+
+    engine: Engine
 
     def __init__(self) -> None:
         self.claims: dict[str, Any] = {}
@@ -118,6 +122,7 @@ def switch_on(monkeypatch: pytest.MonkeyPatch, **more: str) -> None:
         "JOBOPS_GOOGLE_CLIENT_ID": CLIENT_ID,
         "JOBOPS_GOOGLE_CLIENT_SECRET": SECRET,
         "JOBOPS_MCP_TOKEN": TOKEN,
+        "JOBOPS_SECRET_KEY": SECRET_KEY,
         "JOBOPS_USER": "owner",
         "JOBOPS_APP_URL": HOME,
         "JOBOPS_AGENT": "test-agent",
@@ -139,6 +144,8 @@ type Browser = Callable[..., TestClient]
 
 @pytest.fixture
 def browser(engine: Engine, google: Google, on: None) -> Browser:
+    google.engine = engine
+
     def new(base_url: str = HOME) -> TestClient:
         app = FastAPI()
         app.include_router(jobs_router(engine, google=httpx.MockTransport(google.answer)))
@@ -172,7 +179,13 @@ CALLBACK = "/sign-in/google/callback"
 
 
 def sign_in(client: TestClient, google: Google, account: str, **claims: Any) -> httpx.Response:
-    return client.get(CALLBACK, params=begin(client, google, account, **claims))
+    """Both steps, when Google and JobOps accept the first one."""
+    session = client.cookies.get("session")
+    answer = client.get(CALLBACK, params=begin(client, google, account, **claims))
+    if answer.headers.get("location") != CODE_PAGE:
+        return answer
+    assert client.cookies.get("session") == session  # Google alone opens nothing
+    return second_step(client, google.engine)
 
 
 def in_(client: TestClient) -> bool:
@@ -266,6 +279,7 @@ OPEN = {
     "/sign-out",
     "/sign-up",
     "/sign-in/password",
+    CODE_PAGE,
     "/sign-in/activate",
     "/sign-in/forgot",
     "/sign-in/reset",
@@ -430,9 +444,12 @@ def test_the_cookies_on_a_server_are_locked_down(
     server = "https://jobs.example.org"
     switch_on(monkeypatch, JOBOPS_APP_URL=server, JOBOPS_ALLOWED_HOSTS='["jobs.example.org"]')
     client = browser(server)
-    done = sign_in(client, google, ASHA)
-    cookies = {c.split("=")[0]: c.lower() for c in done.headers.get_list("set-cookie")}
-    assert set(cookies) == {"__Host-session", "__Host-attempt"}
+    first = client.get(CALLBACK, params=begin(client, google, ASHA))
+    code = code_at(key_on(client.get(CODE_PAGE).text), step_of(now()))
+    second = client.post(CODE_PAGE, data={"code": code})
+    given = first.headers.get_list("set-cookie") + second.headers.get_list("set-cookie")
+    cookies = {c.split("=")[0]: c.lower() for c in given}
+    assert set(cookies) == {"__Host-session", "__Host-attempt", "__Host-pending"}
     for cookie in cookies.values():
         assert all(x in cookie for x in ("httponly", "samesite=lax", "secure", "path=/"))
         assert "domain" not in cookie

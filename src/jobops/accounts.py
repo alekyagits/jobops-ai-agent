@@ -12,7 +12,7 @@ The database keeps only a hash of tokens and keys, so nobody can sign in with a 
 They are long and random, so a plain SHA-256 is enough: there is nothing to guess.
 
 Command line (``make users``, ``make invite``, ``make sign-out``, ``make uninvite``,
-``make agent-key``)::
+``make new-phone``, ``make agent-key``)::
 
     python -m jobops.accounts list
     python -m jobops.accounts invite NAME EMAIL
@@ -33,7 +33,16 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db import make_engine
-from jobops.db.models import AgentKey, EmailLink, User, UserPassword, UserSession
+from jobops.db.models import (
+    AgentKey,
+    Authenticator,
+    BackupCode,
+    EmailLink,
+    PendingSignIn,
+    User,
+    UserPassword,
+    UserSession,
+)
 
 IDLE = timedelta(days=7)
 LONGEST = timedelta(days=30)
@@ -181,9 +190,26 @@ def _user(s: Session, name: str) -> User:
 
 
 def _lock(s: Session, user_id: int) -> None:
-    """End their sessions, password and links."""
-    for table in (UserSession, UserPassword, EmailLink):
+    """End their sessions, password, links and authenticator."""
+    for table in (UserPassword, EmailLink):
         s.execute(delete(table).where(table.user_id == user_id))
+    _forget_app(s, user_id)
+
+
+def _forget_app(s: Session, user_id: int) -> None:
+    for table in (UserSession, PendingSignIn, Authenticator, BackupCode):
+        s.execute(delete(table).where(table.user_id == user_id))
+
+
+def reset_authenticator(engine: Engine, name: str) -> bool:
+    """For a user without phone and backup codes: the next sign-in connects a new app. They
+    are signed out everywhere. False when no app was connected."""
+    with Session(engine) as s:
+        user_id = _user(s, name).id
+        had = s.get(Authenticator, user_id) is not None
+        _forget_app(s, user_id)
+        s.commit()
+    return had
 
 
 def invite(engine: Engine, name: str, email: str) -> bool:
@@ -214,9 +240,11 @@ def invite(engine: Engine, name: str, email: str) -> bool:
 def sign_out(engine: Engine, name: str) -> int:
     """End every session of this user, on all devices; how many there were."""
     with Session(engine) as s:
+        user_id = _user(s, name).id
+        s.execute(delete(PendingSignIn).where(PendingSignIn.user_id == user_id))
         ended = s.scalars(
             delete(UserSession)
-            .where(UserSession.user_id == _user(s, name).id)
+            .where(UserSession.user_id == user_id)
             .returning(UserSession.token_hash)
         ).all()
         s.commit()
@@ -245,7 +273,8 @@ def overview(engine: Engine, now: datetime) -> list[str]:
             .scalar_subquery()
         )
         rows = s.execute(
-            select(User, live, AgentKey.user_id, UserPassword.user_id)
+            select(User, live, AgentKey.user_id, UserPassword.user_id, Authenticator.user_id)
+            .outerjoin(Authenticator, Authenticator.user_id == User.id)
             .outerjoin(AgentKey, AgentKey.user_id == User.id)
             .outerjoin(UserPassword, UserPassword.user_id == User.id)
             .order_by(User.id)
@@ -254,9 +283,10 @@ def overview(engine: Engine, now: datetime) -> list[str]:
         f"{user.name}: {user.email or 'not invited'}"
         + (", never signed in" if user.email and not (user.google_sub or password) else "")
         + (", has a password" if password else "")
+        + (", has an authenticator" if app else "")
         + f", signed in on {sessions} browser(s)"
         + (", has an agent key" if key else "")
-        for user, sessions, key, password in rows
+        for user, sessions, key, password, app in rows
     ]
 
 
@@ -264,7 +294,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m jobops.accounts")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    for command in ("invite", "sign-out", "uninvite", "new-key", "cancel-key"):
+    for command in ("invite", "sign-out", "uninvite", "new-key", "cancel-key", "new-phone"):
         commands.add_parser(command).add_argument("name")
     commands.choices["invite"].add_argument("email")
     args = parser.parse_args(argv)
@@ -276,6 +306,13 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"{args.name} can sign up or sign in now" + (" (a new user)" if new else ""))
             case "sign-out":
                 print(f"{args.name} is signed out of {sign_out(engine, args.name)} browser(s)")
+            case "new-phone":
+                had = reset_authenticator(engine, args.name)
+                print(
+                    f"{args.name} connects a new authenticator app at the next sign-in"
+                    if had
+                    else f"{args.name} has no authenticator app connected"
+                )
             case "uninvite":
                 uninvite(engine, args.name)
                 print(f"{args.name} cannot sign in any more, and their agent key is cancelled")

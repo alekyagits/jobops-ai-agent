@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
 from jobops.accounts import LONGEST, end_session, find_invited, find_session, start_session
+from jobops.second_step import PENDING_LASTS, begin
 from jobops.settings import LOCAL_HOSTS, get_settings
 from jobops.web.google import Attempt, Client, SignInFailed, finish, start
 from jobops.web.guards import HEADERS, local_only, own_page_only
@@ -26,6 +27,8 @@ log = logging.getLogger(__name__)
 
 SIGN_IN = "/sign-in"
 CALLBACK = "/sign-in/google/callback"
+#: The second step, after the password or Google
+CODE = "/sign-in/code"
 #: The time to pick an account and type a password at Google
 ATTEMPT_LASTS = 600
 
@@ -66,12 +69,36 @@ def ask_to_sign_in(request: Request) -> HTTPException:
     return HTTPException(303, "sign in first", headers=HEADERS | {"Location": SIGN_IN})
 
 
-def let_in(system: Engine, request: Request, user_id: int, now: datetime) -> Response:
-    """Start a session for a user who has shown who they are, and go to the job list."""
+def ask_for_code(system: Engine, user_id: int, now: datetime) -> Response:
+    """After the right password or Google account: go on to the second step."""
+    response = RedirectResponse(CODE, status_code=303, headers=HEADERS)
+    token = begin(system, user_id, now)
+    _set_cookie(response, "pending", token, int(PENDING_LASTS.total_seconds()))
+    return response
+
+
+def pending_of(request: Request) -> str:
+    return request.cookies.get(_cookie("pending"), "")
+
+
+def forget_pending(response: Response) -> None:
+    _set_cookie(response, "pending", "", 0)
+
+
+def open_session(
+    system: Engine, request: Request, response: Response, user_id: int, now: datetime
+) -> None:
+    """Sign the browser in with this response. Only after both steps."""
     log.info("signed in", extra={"user_id": user_id})
     token = start_session(system, user_id, now, request.cookies.get(_cookie("session"), ""))
-    response = RedirectResponse("/", status_code=303, headers=HEADERS)
     _set_cookie(response, "session", token, int(LONGEST.total_seconds()))
+    forget_pending(response)
+
+
+def let_in(system: Engine, request: Request, user_id: int, now: datetime) -> Response:
+    """Sign in after both steps, and go to the job list."""
+    response = RedirectResponse("/", status_code=303, headers=HEADERS)
+    open_session(system, request, response, user_id, now)
     return response
 
 
@@ -149,7 +176,7 @@ def sign_in_router(
                     request, "This Google account is not invited. Try another one.", 403
                 )
             else:
-                response = let_in(system, request, user_id, now)
+                response = ask_for_code(system, user_id, now)
         _set_cookie(response, "attempt", "", 0)  # each attempt works once
         return response
 

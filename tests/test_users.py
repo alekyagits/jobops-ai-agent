@@ -99,6 +99,9 @@ SYSTEM_ONLY = {
     "user_password",
     "email_link",
     "sign_in_try",
+    "authenticator",
+    "backup_code",
+    "pending_sign_in",
 }
 
 
