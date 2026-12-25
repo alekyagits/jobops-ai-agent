@@ -28,7 +28,7 @@ REGIONS: dict[str, Region] = {
     region.name: region
     for region in (
         Region("india", "India", places=("Bengaluru, India", "Hyderabad, India", "Remote, India")),
-        # No cities yet: the parser learns them in JOB-108.
+        # Cities come from the person: there are too many good ones to guess.
         Region("us", "United States", places=("United States", "Remote, United States")),
     )
 }

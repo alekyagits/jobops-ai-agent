@@ -54,19 +54,19 @@
 - locations: ["Remote, APAC"]
   expect: {labels: ["Remote, APAC"], mode: remote, scope: apac}
 - locations: ["US-Remote"]
-  expect: {labels: ["Remote, United States"], mode: remote, scope: elsewhere}
+  expect: {labels: ["Remote, United States"], mode: remote, scope: us}
 - locations: ["Remote - United Kingdom"]
   expect: {labels: ["Remote, United Kingdom"], mode: remote, scope: elsewhere}
 - locations: ["Remote, Canada; Remote, United States"]
-  expect: {labels: ["Remote, Canada", "Remote, United States"], mode: remote, scope: elsewhere}
+  expect: {labels: ["Remote, Canada", "Remote, United States"], mode: remote, scope: us}
 - locations: ["San Francisco, Remote in US, Remote in Canada"]
-  expect: {labels: ["San Francisco", "Remote, United States", "Remote, Canada"], mode: unknown, scope: elsewhere}
+  expect: {labels: ["San Francisco, CA, United States", "Remote, United States", "Remote, Canada"], mode: unknown, scope: us}
 - locations: ["Bangalore, India; Remote, Poland"]
   expect: {labels: ["Bengaluru, India", "Remote, Poland"], mode: unknown, scope: elsewhere}
-# Not India, kept as written
+# Not India
 - locations: ["Indiana; Florida"]
-  expect: {labels: ["Indiana", "Florida"], mode: unknown, scope: null}
+  expect: {labels: ["Indiana, United States", "Florida, United States"], mode: unknown, scope: null}
 - locations: ["Dublin,  Ireland"]
   expect: {labels: ["Dublin, Ireland"], mode: unknown, scope: null}
 - locations: ["Redwood City, CA (Hybrid)"]
-  expect: {labels: ["Redwood City, CA"], mode: hybrid, scope: null}
+  expect: {labels: ["Redwood City, CA, United States"], mode: hybrid, scope: null}
