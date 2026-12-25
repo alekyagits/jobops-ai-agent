@@ -28,6 +28,12 @@ received:
     text: |
       We've received your application. Our hiring process usually has a coding test and two interviews.
       We'll be in touch either way.
+  - subject: Thanks for applying to Sample Data
+    text: |
+      Your application was submitted. Here's a copy of your application data.
+
+      Tell us about a project: I tried other candidates for the cache, and the first was not chosen.
+      We will not be moving forward with your application is what my last test bot said.
 interview:
   - subject: Interview invitation - Backend Engineer
     text: |

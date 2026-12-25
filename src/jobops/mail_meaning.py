@@ -170,6 +170,10 @@ _GOOD_NEWS: tuple[Kind, ...] = ("offer", "assessment", "interview")
 
 _QUOTED = re.compile(r"^\s*>.*$", re.M)
 _OLDER = re.compile(r"^\s*on .{5,200}? wrote:\s*$", re.I | re.M | re.S)
+#: Job systems send back what the person wrote; none of that is the company speaking.
+_OWN_WORDS = re.compile(
+    r"\bcopy of (?:your|the) (?:\w+ )?(?:application|answers|responses|submission)\b", re.I
+)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n\s*\n|\n(?=\s*(?:[-*\u2022]|\d+[.)])\s)")
 
 
@@ -201,6 +205,8 @@ def _signs(sentences: list[str]) -> set[Kind]:
 def _sentences(subject: str, text: str) -> list[str]:
     older = _OLDER.search(text)
     body = _QUOTED.sub("", text[: older.start()] if older else text)[:READ_CHARS]
+    own = _OWN_WORDS.search(body)
+    body = body[: own.start()] if own else body
     plain = body.lower().replace("\u2019", "'").replace("\u2018", "'")
     subject = subject.lower().replace("\u2019", "'")
     return [" ".join(s.split()) for s in (subject, *_SENTENCE.split(plain)) if s.strip()]

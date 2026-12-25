@@ -440,7 +440,7 @@ one. **Tracker** at the top shows how many jobs are at each stage, moves them al
 each job's dated history. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
 posting is never deleted.
 
-JobOps can also read the replies companies send, from a separate mailbox for job emails. It is off
+JobOps can also read the replies companies send, from your mailbox. It is off
 until you set it up ([runbook](docs/runbooks/job-mailbox.md)), it never changes the mailbox, and it
 stores only the sender, subject, date and message id. It works out which of your applications each
 one is about (`jobops/mail_matching.py`), or which ones it could be, and what it means (`jobops/mail_meaning.py`). The tracker then suggests the next stage, and

@@ -36,6 +36,7 @@ JOB_SYSTEMS = (
     "workable.com",
     "workablemail.com",
     "keka.com",
+    "kekamail.com",
 )
 #: A subject that speaks of an application, not a newsletter that names a company.
 ABOUT_APPLYING = re.compile(
@@ -50,7 +51,7 @@ SECOND_LEVEL = frozenset({"ac", "co", "com", "gov", "net", "org"})
 #: A shorter name says too little as a domain without its ending.
 MIN_CORE = 4
 
-_FORWARDED_SUBJECT = re.compile(r"^\s*(?:fwd?|fw)\s*:", re.I)
+FORWARDED_SUBJECT = re.compile(r"^\s*(?:fwd?|fw)\s*:", re.I)
 _FORWARDED_START = re.compile(
     r"^[>\s]*(?:-+\s*(?:forwarded message|original message)\s*-+|begin forwarded message:)\s*$",
     re.I | re.M,
@@ -78,7 +79,7 @@ class Applied:
 
 def original(email: Email) -> Email:
     """A hand-forwarded email as the company sent it; any other email as it is."""
-    if not _FORWARDED_SUBJECT.match(email.subject):
+    if not FORWARDED_SUBJECT.match(email.subject):
         return email
     start = _FORWARDED_START.search(email.text)
     if start is None:
@@ -91,7 +92,7 @@ def original(email: Email) -> Email:
     return replace(
         email,
         sender=found["from"],
-        subject=found.get("subject", _FORWARDED_SUBJECT.sub("", email.subject).strip()),
+        subject=found.get("subject", FORWARDED_SUBJECT.sub("", email.subject).strip()),
     )
 
 
@@ -108,10 +109,20 @@ def match(email: Email, applied: Iterable[Applied]) -> list[Applied]:
     return at_company
 
 
+def about_applying(email: Email) -> bool:
+    """Whether it looks like an email about an application, to any company."""
+    return _host(email.sender)[1] is not None or bool(ABOUT_APPLYING.search(email.subject))
+
+
+def _host(sender: str) -> tuple[str, str | None]:
+    """The sender's host, and the job system it belongs to, if any."""
+    host = parseaddr(sender)[1].rpartition("@")[2].lower().rstrip(".")
+    return host, next((s for s in JOB_SYSTEMS if host == s or host.endswith(f".{s}")), None)
+
+
 def _company(email: Email, applied: Sequence[Applied]) -> list[Applied]:
-    name, address = parseaddr(email.sender)
-    host = address.rpartition("@")[2].lower().rstrip(".")
-    system = next((s for s in JOB_SYSTEMS if host == s or host.endswith(f".{s}")), None)
+    name = parseaddr(email.sender)[0]
+    host, system = _host(email.sender)
     labels = _names_in_host(host, system)
 
     signs: list[Callable[[Applied], bool]] = [
