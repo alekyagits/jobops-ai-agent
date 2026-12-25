@@ -298,6 +298,8 @@ def test_the_sign_in_page(browser: Browser, users: dict[str, int]) -> None:
     page = browser().get("/sign-in")
     assert page.status_code == 200 and "Continue with Google" in page.text
     assert "Sign out" not in page.text and "Add a job" not in page.text
+    # the split screen: the panel beside the form, and the dark mode button only once
+    assert 'class="pitch"' in page.text and page.text.count('class="theme"') == 1
     assert "no-store" in page.headers["Cache-Control"]
 
 
