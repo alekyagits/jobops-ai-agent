@@ -1,10 +1,22 @@
 {% extends "base.html" %}
+{% from "_sign_in.html" import alert, email_field, password_field %}
 {% block title %}Sign in - JobOps{% endblock %}
 {% block main %}
 <section class="sign-in">
   <h1>Sign in to JobOps</h1>
-  {% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
-  <p>Use the Google account you were invited with. JobOps sees its email address and nothing else.</p>
-  <a class="google" href="/sign-in/google">Continue with Google</a>
+  {{ alert(problem) }}
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+  {% if with_password %}
+  <form method="post" action="/sign-in/password">
+    {{ email_field(email) }}
+    {{ password_field("JobOps password") }}
+    <button type="submit">Sign in</button>
+  </form>
+  <p class="links"><a href="/sign-in/forgot">Forgot your password?</a> <a href="/sign-up">Sign up</a></p>
+  {% endif %}
+  {% if with_google %}
+  {% if with_password %}<p class="or">or</p>{% else %}<p>Use the Google account you were invited with. JobOps sees its email address and nothing else.</p>{% endif %}
+  <a class="google{% if with_password %} second{% endif %}" href="/sign-in/google">Continue with Google</a>
+  {% endif %}
 </section>
 {% endblock %}

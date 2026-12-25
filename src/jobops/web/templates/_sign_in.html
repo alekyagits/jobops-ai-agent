@@ -1,0 +1,17 @@
+{# The fields of the sign-in pages. A password manager reads the autocomplete values. #}
+{% macro email_field(email) %}
+<label>Email address
+  <input type="email" name="email" value="{{ email or '' }}" maxlength="254" autocomplete="username" required>
+</label>
+{% endmacro %}
+{% macro password_field(label, name="password", kind="current-password") %}
+<label>{{ label }}
+  <input type="password" name="{{ name }}" maxlength="256" autocomplete="{{ kind }}" required{% if kind == "new-password" %} minlength="12"{% endif %}>
+</label>
+{% endmacro %}
+{% macro new_passwords() %}
+{{ password_field("New JobOps password", kind="new-password") }}
+<p class="hint">At least 12 characters. Make a new one for JobOps; never use your email password.</p>
+{{ password_field("Confirm password", "again", "new-password") }}
+{% endmacro %}
+{% macro alert(problem) %}{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}{% endmacro %}

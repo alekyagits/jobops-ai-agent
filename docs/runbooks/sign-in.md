@@ -1,15 +1,22 @@
 # Runbook: Switch on sign-in, or someone cannot sign in
 
-- **Applies to:** `jobops.accounts`, `jobops.web.sign_in`, the MCP server's keys
-- **Last checked:** 2026-12-25 (JOB-101)
+- **Applies to:** `jobops.accounts`, `jobops.credentials`, `jobops.outbox`, `jobops.web.sign_in`,
+  the MCP server's keys
+- **Last checked:** 2026-12-25 (JOB-122)
 
 ## Symptoms
 
 - You want each user to sign in, or you are about to put JobOps on a server.
 - Google shows an error, or JobOps says "This Google account is not invited".
+- The activation or reset email does not arrive.
 - An agent gets `JobOps refused this call`.
 
 ## Switch it on
+
+There are two ways to sign in, and you can use one or both: **with Google**, and **with a
+password**. Both need an invite.
+
+### With Google
 
 You need a Google account to manage the sign-in; it costs nothing.
 
@@ -41,8 +48,31 @@ You need a Google account to manage the sign-in; it costs nothing.
 
 Open <http://127.0.0.1:8000>: it asks you to sign in.
 
-An address must be a Gmail one, or belong to a company that uses Google for its email. Google
-does not vouch for others, so JobOps refuses them.
+### With a password
+
+JobOps sends an activation link when someone signs up, so it needs an account to send from. With
+Gmail:
+
+1. Turn on 2-Step Verification for that account: <https://myaccount.google.com/security>.
+2. Create an app password named `JobOps sending`: <https://myaccount.google.com/apppasswords>.
+3. Put it in `.env`, without its spaces. Keep it out of chats and commits:
+
+   ```sh
+   JOBOPS_SMTP_HOST=smtp.gmail.com
+   JOBOPS_SMTP_USER=<the sending address>
+   JOBOPS_SMTP_PASSWORD=...
+   ```
+
+4. Restart, then try it: `make up` and `make email-test TO=<your address>`.
+
+An invited user then opens **Sign up**, picks a password for JobOps, opens the link in the email
+and types the password once more. The link leads to `JOBOPS_APP_URL`: while that is
+`http://127.0.0.1:8000`, it works only in a browser on the computer JobOps runs on.
+
+### Addresses for Google
+
+With Google, an address must be a Gmail one, or belong to a company that uses Google for its
+email. Google does not vouch for others, so JobOps refuses them.
 
 ## Give a user's agent its key
 
@@ -59,7 +89,7 @@ The agent sends it as `Authorization: Bearer <key>` and reaches only that user's
 
 ```sh
 make users                                          # who is invited, and who is signed in
-docker compose logs app --since 10m | grep sign-in  # why a sign-in failed
+docker compose logs app --since 10m | grep -E "sign-in|email"  # what went wrong
 ```
 
 ## Fix
@@ -71,6 +101,9 @@ docker compose logs app --since 10m | grep sign-in  # why a sign-in failed
 | Google: `invalid_client`; JobOps: "Google did not accept this sign-in" | Copy the client id and secret again, then `make up` |
 | "This Google account is not invited" | `make users` shows the invited addresses; use the main address of the account, not an alias |
 | The same, for a user who signed in before | They use another account now. `make uninvite NAME=...`, then invite them again |
+| No activation or reset email | Look in spam. Then check `make users` for the address, `make email-test TO=...`, and the log for `an email was not sent` |
+| "This link was used already or is older than 30 minutes" | Sign up again, or ask for a new link |
+| "Too many tries" | Wait 15 minutes, or use Google or **Forgot your password?** |
 | "This sign-in took too long or began in another window" | Start again from the sign-in page; the browser must accept cookies |
 | The app does not start | Its log names the setting: both Google values, `JOBOPS_MCP_TOKEN` and, off this computer, an `https://` address are needed |
 
@@ -96,5 +129,6 @@ Open JobOps in a private window: it shows the sign-in page. After signing in, yo
 
 ## Related
 
+- [ADR 0013: Passwords with an activation link](../adr/0013-passwords-with-an-activation-link.md)
 - [ADR 0012: Sign in with Google](../adr/0012-sign-in-with-google.md)
 - [ADR 0011: Keep people apart in the code and in the database](../adr/0011-keep-people-apart-in-the-database.md)

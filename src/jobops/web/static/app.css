@@ -1038,6 +1038,44 @@ summary::marker { color: var(--muted); }
 }
 
 .sign-in .google:hover { background: var(--accent-strong); }
+.sign-in .google.second { margin-top: 0; border: 1px solid var(--control); background: var(--surface); color: var(--text); }
+.sign-in .google.second:hover { border-color: var(--accent); background: var(--tint); }
+.sign-in form { display: grid; gap: var(--space-4); margin-top: var(--space-5); }
+.sign-in label { display: block; font-size: var(--step--1); font-weight: 600; }
+
+.sign-in input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--control);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.sign-in input:hover { border-color: var(--muted); }
+.sign-in input:focus-visible { outline-offset: 0; border-color: var(--accent); }
+
+.sign-in form button {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sign-in form button:hover { background: var(--accent-strong); }
+.sign-in .hint { margin: calc(-1 * var(--space-2)) 0 0; color: var(--muted); font-size: var(--step--1); }
+.sign-in .links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-5) 0 0; font-size: var(--step--1); }
+.sign-in .or { margin: var(--space-5) 0; color: var(--muted); font-size: var(--step--1); text-align: center; }
 
 /* Narrow screens */
 

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_sign_in.html" import alert, email_field, new_passwords %}
+{% block title %}Sign up - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Sign up for JobOps</h1>
+  {{ alert(problem) }}
+  <p>Use the address you were invited with. You get an email with a link to activate your account.</p>
+  <form method="post" action="/sign-up">
+    {{ email_field(email) }}
+    {{ new_passwords() }}
+    <button type="submit">Sign up</button>
+  </form>
+  <p class="links">Have an account? <a href="/sign-in">Sign in</a></p>
+</section>
+{% endblock %}

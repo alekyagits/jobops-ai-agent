@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_sign_in.html" import alert, new_passwords %}
+{% block title %}Set a new password - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Set a new password</h1>
+  {{ alert(problem) }}
+  <p>This signs you out on every device.</p>
+  <form method="post" action="/sign-in/reset">
+    <input type="hidden" name="token" value="{{ token }}">
+    {{ new_passwords() }}
+    <button type="submit">Save the new password</button>
+  </form>
+</section>
+{% endblock %}

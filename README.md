@@ -252,12 +252,13 @@ except one that only another user added by hand.
 
 The database starts with one user, `owner`. On your own computer there is no sign-in at first:
 everyone who opens the app is the user in `JOBOPS_USER`, and `make profiles` gives the files to
-that user. Anywhere else the app starts only with **sign-in with Google**, for the people you
-invite ([ADR 0012](docs/adr/0012-sign-in-with-google.md)). The
+that user. Anywhere else the app starts only with **sign-in**, for the people you invite: with
+Google ([ADR 0012](docs/adr/0012-sign-in-with-google.md)), or with a password and an activation
+link by email ([ADR 0013](docs/adr/0013-passwords-with-an-activation-link.md)). The
 [sign-in runbook](docs/runbooks/sign-in.md) has the steps.
 
 ```sh
-make invite NAME=bela EMAIL=<their address>  # let this Google account sign in
+make invite NAME=bela EMAIL=<their address>  # let this address sign up or sign in
 make users                                   # who may sign in, and who is signed in
 make agent-key NAME=bela                     # a key for their agent, shown once
 ```

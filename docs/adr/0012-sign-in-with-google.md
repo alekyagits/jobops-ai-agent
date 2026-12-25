@@ -1,6 +1,6 @@
 # 0012: Sign in with Google, and keep sessions in the database
 
-- **Status:** Accepted
+- **Status:** Accepted; [ADR 0013](0013-passwords-with-an-activation-link.md) adds passwords
 - **Date:** 2026-12-25
 - **Jira:** JOB-101
 

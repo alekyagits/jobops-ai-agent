@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_sign_in.html" import alert, email_field %}
+{% block title %}Forgot your password - JobOps{% endblock %}
+{% block main %}
+<section class="sign-in">
+  <h1>Forgot your password?</h1>
+  {{ alert(problem) }}
+  <p>You get an email with a link to set a new one.</p>
+  <form method="post" action="/sign-in/forgot">
+    {{ email_field(email) }}
+    <button type="submit">Send the link</button>
+  </form>
+  <p class="links"><a href="/sign-in">Back to sign in</a></p>
+</section>
+{% endblock %}

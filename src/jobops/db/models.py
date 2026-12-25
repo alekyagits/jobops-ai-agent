@@ -87,6 +87,51 @@ class UserSession(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class UserPassword(Base):
+    """The password of a user who has one, as a slow hash (``jobops.passwords``, JOB-122)."""
+
+    __tablename__ = "user_password"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    password_hash: Mapped[str] = mapped_column(String(200))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EmailLink(Base):
+    """A link sent by email that works once (JOB-122). ``password_hash`` is the password
+    chosen at sign-up; it counts only once the link is used."""
+
+    __tablename__ = "email_link"
+    __table_args__ = (
+        CheckConstraint(
+            "(purpose = 'activate') = (password_hash IS NOT NULL)"
+            " AND purpose IN ('activate', 'reset')",
+            name="purpose",
+        ),
+        Index("ix_email_link_user_id", "user_id"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    purpose: Mapped[str] = mapped_column(String(16))
+    password_hash: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SignInTry(Base):
+    """One try to use a password, to limit guessing (JOB-122). ``key`` is a hash of the
+    address or link, whether or not it exists."""
+
+    __tablename__ = "sign_in_try"
+    __table_args__ = (Index("ix_sign_in_try_key", "key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64))
+    tried_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AgentKey(Base):
     """The key a user's agent sends to the MCP server, as a hash (JOB-101)."""
 

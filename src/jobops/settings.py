@@ -88,6 +88,12 @@ class Settings(BaseSettings):
         default="", pattern=r"^([A-Za-z0-9_-]+\.apps\.googleusercontent\.com)?$"
     )
     jobops_google_client_secret: SecretStr = SecretStr("")
+    #: Sign-in with a password needs to send emails (JOB-122): an SMTP server with TLS from the
+    #: start, such as smtp.gmail.com with an app password. Set all three or none.
+    jobops_smtp_host: str = ""
+    jobops_smtp_port: int = Field(default=465, ge=1, le=65535)
+    jobops_smtp_user: str = Field(default="", pattern=r"^([^@\s<>]+@[^@\s<>]+)?$")
+    jobops_smtp_password: SecretStr = SecretStr("")
     #: Whose data the mailbox, the tailor helper, ``make profiles`` and ``JOBOPS_MCP_TOKEN``
     #: use, and without a sign-in also the pages (JOB-100). The database starts with ``owner``.
     jobops_user: str = Field(default="owner", min_length=1, max_length=64)
@@ -169,6 +175,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "sign-in needs both JOBOPS_GOOGLE_CLIENT_ID and JOBOPS_GOOGLE_CLIENT_SECRET"
             )
+        smtp = [
+            self.jobops_smtp_host,
+            self.jobops_smtp_user,
+            self.jobops_smtp_password.get_secret_value(),
+        ]
+        if any(smtp) and not all(smtp):
+            raise ValueError(
+                "emails need JOBOPS_SMTP_HOST, JOBOPS_SMTP_USER and JOBOPS_SMTP_PASSWORD"
+            )
         if self.sign_in_on and not self.jobops_mcp_token.get_secret_value():
             raise ValueError(
                 "JOBOPS_MCP_TOKEN is empty while sign-in is on: any agent could read "
@@ -179,7 +194,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"there is no sign-in while the app answers on {', '.join(others)}: anyone who "
                 "reaches it would see your data. Set JOBOPS_GOOGLE_CLIENT_ID and "
-                "JOBOPS_GOOGLE_CLIENT_SECRET (docs/runbooks/sign-in.md)"
+                "JOBOPS_GOOGLE_CLIENT_SECRET, or JOBOPS_SMTP_* (docs/runbooks/sign-in.md)"
             )
         url = urlsplit(self.jobops_app_url)
         if url.scheme != "https" and url.hostname not in LOCAL_HOSTS:
@@ -210,8 +225,16 @@ class Settings(BaseSettings):
         return self
 
     @property
-    def sign_in_on(self) -> bool:
+    def google_sign_in_on(self) -> bool:
         return bool(self.jobops_google_client_id)
+
+    @property
+    def password_sign_in_on(self) -> bool:
+        return bool(self.jobops_smtp_host)
+
+    @property
+    def sign_in_on(self) -> bool:
+        return self.google_sign_in_on or self.password_sign_in_on
 
     @property
     def regions(self) -> tuple[Region, ...]:

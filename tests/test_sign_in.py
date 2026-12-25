@@ -258,7 +258,18 @@ def test_no_token_or_key_is_stored(engine: Engine, users: dict[str, int]) -> Non
 # --- without a session ------------------------------------------------------------------
 
 #: What a stranger may open; none of it shows anybody's data.
-OPEN = {"/healthz", "/sign-in", "/sign-in/google", CALLBACK, "/sign-out"}
+OPEN = {
+    "/healthz",
+    "/sign-in",
+    "/sign-in/google",
+    CALLBACK,
+    "/sign-out",
+    "/sign-up",
+    "/sign-in/password",
+    "/sign-in/activate",
+    "/sign-in/forgot",
+    "/sign-in/reset",
+}
 
 
 def test_every_page_needs_a_session(
