@@ -184,6 +184,8 @@ class Onboarding(Base):
     region: Mapped[str] = mapped_column(String(32))
     locations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     resume_text: Mapped[str | None] = mapped_column(Text)
+    #: The fields of the check page, once the person saved them (``jobops.details``)
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -370,7 +372,8 @@ ENTRY_KINDS = ("role", "project", "bullet", "skill")
 
 
 class Profile(Base):
-    """One job seeker's targets and weights (JOB-36). Loaded from ``profiles/<id>.yaml``.
+    """One job seeker's targets and weights (JOB-36). Loaded from ``profiles/<id>.yaml``, or
+    made on the web by a person who has no file (JOB-126): ``source_file`` is ``web`` then.
 
     ``slug`` is the file's ``profile.id``. Every per-profile table points here.
     """

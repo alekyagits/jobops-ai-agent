@@ -4,8 +4,9 @@
    ``JOBOPS_REGIONS`` can be picked, and only places whose jobs this installation keeps.
 2. One resume. Its text is kept, not the file.
 
-Both are drafts. Checking them and creating the profile comes next (JOB-126). Everything here
-goes through the engine of one person, so it can only be about that person.
+Both are drafts. ``jobops.details`` makes the profile, once the person checked what was read
+(JOB-126). Everything here goes through the engine of one person, so it can only be about
+that person.
 """
 
 from __future__ import annotations
@@ -95,12 +96,12 @@ def save_places(
 
 
 def save_resume(engine: Engine, user_id: int, text: str, now: datetime) -> None:
-    """Keep the text in place of an earlier one."""
+    """Keep the text in place of an earlier one; the details are read from it again."""
     with Session(engine) as s:
         s.execute(
             update(Onboarding)
             .where(Onboarding.user_id == user_id)
-            .values(resume_text=text, updated_at=now)
+            .values(resume_text=text, draft=None, updated_at=now)
         )
         s.commit()
 

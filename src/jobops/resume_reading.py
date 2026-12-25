@@ -1,0 +1,342 @@
+"""A first draft of a person's details from the text of their resume (JOB-126).
+
+Simple rules, no model: they look for the usual headings, for dates and for well-known words.
+What they are not sure about stays empty, and nothing is made up. The person corrects the
+draft before JobOps uses any of it (``jobops.details``).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from jobops.postings.location import canonical_city
+from jobops.postings.skills import canonical_skill, extract_skills
+from jobops.role_tailoring.inputs import EMAIL, LINK, PHONE
+from jobops.scoring.rules import default_roles, is_role
+
+type Draft = dict[str, Any]
+
+HEADINGS = {
+    "summary": "summary|professional summary|career summary|profile|about|about me|objective"
+    "|career objective",
+    "jobs": "experience|work experience|professional experience|employment|employment history"
+    "|work history|career history|internships?|internship experience",
+    "projects": "projects|personal projects|academic projects|key projects|selected projects",
+    "skills": "skills|technical skills|key skills|core skills|skills and tools|technologies"
+    "|technical expertise|core competencies|skills & tools|tools and technologies",
+    "education": "education|academic background|qualifications|education and training"
+    "|academic qualifications|educational qualifications",
+    "certifications": "certifications?|certificates|licenses and certifications"
+    "|licenses & certifications|courses and certifications",
+    "": "achievements|awards|awards and achievements|languages|interests|hobbies|references"
+    "|declaration|publications|personal details|volunteering|activities|extracurricular activities",
+}
+_HEADINGS = {
+    section: re.compile(f"(?:{words})", re.IGNORECASE) for section, words in HEADINGS.items()
+}
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_POINT = rf"(?:{_MONTH}[\s,']*(?:19|20)\d\d|(?:0?[1-9]|1[0-2])/(?:19|20)\d\d|(?:19|20)\d\d)"
+_NOW = r"(?:present|current|now|today|till\s+date|to\s+date|ongoing)"
+PERIOD = re.compile(
+    rf"\(?\b(?P<start>{_POINT}|{_MONTH})\s*(?:-|\u2013|\u2014|\bto\b|\buntil\b)\s*(?P<end>{_POINT}|{_NOW})\b\)?",
+    re.IGNORECASE,
+)
+_MARK = re.compile(r"^(?:[•▪●○◦\u2023·\u2219■□➢➤✓✔*]|[-\u2013\u2014](?=\s))\s*")
+_BETWEEN = re.compile(r"\s+[|•·\u2013\u2014-]\s+|\s*\|\s*|\t+|\s+(?:at|@)\s+")
+_TITLE = re.compile(
+    r"\b(?:engineer|developer|intern|administrator|admin|analyst|manager|lead|consultant"
+    r"|architect|assistant|tester|specialist|scientist|designer|associate|trainee|officer"
+    r"|programmer|sre|dba|freelancer?|head|director|technician|executive)\b",
+    re.IGNORECASE,
+)
+_DEGREE = re.compile(
+    r"\b(?:b\.?\s?tech|m\.?\s?tech|b\.?e\.?|m\.?s\.?|b\.?\s?sc|m\.?\s?sc|bca|mca|mba|bba|ph\.?\s?d"
+    r"|bachelor(?:'?s)?|master(?:'?s)?|diploma|intermediate|associate degree)(?=[\s,.:(-]|$)",
+    re.IGNORECASE,
+)
+_SCHOOL = re.compile(
+    r"\b(?:university|college|institute|school|academy|polytechnic|iit|nit)\b", re.IGNORECASE
+)
+_GRADE = re.compile(r"\b(?:c?gpa|percentage|grade)\b[^|;]{0,30}", re.IGNORECASE)
+LONGEST_HEADER = 160
+
+
+@dataclass(frozen=True)
+class Period:
+    """``start`` and ``end`` as ``2025-01`` where the resume names the month."""
+
+    start: str
+    end: str  # "present", or "" when not known
+    said: str
+
+
+def read_details(text: str, today: date) -> Draft:
+    """The draft the check page starts with (``jobops.details.blank`` has the same fields)."""
+    top, sections = _sections(text)
+    jobs = _jobs(sections.get("jobs", []))
+    head = [line for line in top if line][:8]
+    titles = [str(job["title"]) for job in jobs] + head[1:3]
+    # "Software Engineering Intern" has been a software engineer
+    titles = [re.sub(r"(?i)\bengineering\b", "engineer", title) for title in titles]
+    known = [f for f in families() if any(is_role(title, f) for title in titles)]
+    years = _years(jobs, today)
+    return {
+        "name": _name(head),
+        "email": _first(EMAIL, text).strip("|,;<>()"),
+        "phone": next(
+            (m.group() for m in PHONE.finditer(text) if sum(map(str.isdigit, m.group())) >= 10), ""
+        ),
+        "location": _city(head),
+        "links": _links([*top, *sections.get("", [])]),
+        "summary": " ".join(sections.get("summary", [])),
+        "roles": known,
+        "other_roles": [] if known or not jobs else [str(jobs[0]["title"])],
+        "years_from": "" if years is None else str(max(0, math.floor(years) - 1)),
+        "years_to": "" if years is None else str(math.ceil(years) + 2),
+        "jobs": jobs,
+        "projects": _projects(sections.get("projects", [])),
+        "skills": _skills(text, sections.get("skills", [])),
+        "education": _education(sections.get("education", [])),
+        "certifications": [_plain(x) for x in sections.get("certifications", []) if _plain(x)],
+    }
+
+
+def families() -> list[str]:
+    """The kinds of roles JobOps knows well."""
+    return list(dict.fromkeys(family.name for family in default_roles().by_name.values()))
+
+
+def _sections(text: str) -> tuple[list[str], dict[str, list[str]]]:
+    """The lines before the first heading, and those under each kind of heading."""
+    top: list[str] = []
+    found: dict[str, list[str]] = {}
+    lines = top
+    for line in filter(None, (raw.strip() for raw in text.splitlines())):
+        title = " ".join(line.strip(" :-\u2013\u2014_|•").split())
+        section = next((k for k, words in _HEADINGS.items() if words.fullmatch(title)), None)
+        if section is not None:
+            lines = found.setdefault(section, [])
+        else:
+            lines.append(line)
+    return top, found
+
+
+def _plain(line: str) -> str:
+    return " ".join(_MARK.sub("", line).split())
+
+
+def _first(pattern: re.Pattern[str], text: str) -> str:
+    match = pattern.search(text)
+    return match.group() if match else ""
+
+
+def _name(head: Sequence[str]) -> str:
+    for line in head[:3]:
+        first = re.split(r"[|,•]", line)[0].strip()
+        words = first.split()
+        letters = all(re.fullmatch(r"[^\W\d_][^\W\d_.'\u2019-]*\.?", w) for w in words)
+        if 2 <= len(words) <= 5 and letters and not _TITLE.search(first):
+            return first
+    return ""
+
+
+def _city(head: Iterable[str]) -> str:
+    for line in head:
+        for part in re.split(r"[|,•·;]", line):
+            if city := canonical_city(part.strip()):
+                return city
+    return ""
+
+
+def _links(lines: Iterable[str]) -> list[str]:
+    found = [m.group().rstrip(".,;|)") for line in lines for m in LINK.finditer(line)]
+    whole = [x if x.lower().startswith("http") else f"https://{x}" for x in found]
+    return list(dict.fromkeys(whole))
+
+
+# --- dates ------------------------------------------------------------------------------
+
+
+def _month_of(words: str, year: str = "") -> str:
+    """``Jan 2025`` and ``1/2025`` give ``2025-01``; a year alone does not name a month."""
+    found = re.search(r"(?:19|20)\d\d", words)
+    year = found.group() if found else year
+    if not year:
+        return ""
+    if slash := re.match(r"(\d{1,2})/", words):
+        return f"{year}-{int(slash.group(1)):02d}"
+    name = words[:3].lower()
+    return f"{year}-{_MONTHS.index(name) + 1:02d}" if name in _MONTHS else ""
+
+
+def _period(line: str) -> tuple[Period | None, str]:
+    """The dates in a line, and the line without them."""
+    match = PERIOD.search(line)
+    if match is None:
+        return None, line
+    start, end = match["start"], match["end"]
+    now = re.fullmatch(_NOW, end, re.IGNORECASE) is not None
+    year = _first(re.compile(r"(?:19|20)\d\d"), end)  # "Jan - May 2023"
+    if not re.search(r"\d", start) and not year:
+        return None, line
+    period = Period(
+        _month_of(start, year), "present" if now else _month_of(end), match.group().strip("() ")
+    )
+    rest = f"{line[: match.start()]} {line[match.end() :]}"
+    return period, rest.strip(" \t|,;:•·\u2013\u2014-(")
+
+
+def _years(jobs: Iterable[Draft], today: date) -> float | None:
+    """Years worked, counting months with two jobs once."""
+    months: set[int] = set()
+    for job in jobs:
+        start, end = str(job["start"]), str(job["end"]) or f"{today:%Y-%m}"
+        if start and not (job["said"] and not job["end"]):
+            a, b = (int(x[:4]) * 12 + int(x[5:]) for x in (start, end))
+            months.update(range(a, min(b, a + 600)))
+    return len(months) / 12 if months else None
+
+
+# --- jobs, projects, education, skills --------------------------------------------------
+
+
+def _parts(text: str) -> list[str]:
+    parts = [p.strip(" ,;()") for p in _BETWEEN.split(text)]
+    parts = [p for p in parts if p]
+    if len(parts) == 1 and "," in text:
+        first, _, rest = parts[0].partition(",")
+        parts = [first.strip(), rest.strip()]
+    return parts
+
+
+def _is_header(line: str) -> bool:
+    return len(line) <= 90 and not _MARK.match(line) and not line.endswith((".", ";"))
+
+
+def _jobs(lines: list[str]) -> list[Draft]:
+    """A line with dates starts a job. Its title or company can be on the line next to it."""
+    starts: list[tuple[int, Period, list[str]]] = []
+    used: set[int] = set()
+    for i, line in enumerate(lines):
+        if len(line) > LONGEST_HEADER or _MARK.match(line):
+            continue
+        period, rest = _period(line)
+        if period is None:
+            continue
+        parts = _parts(rest)
+        used.add(i)
+        if len(parts) < 2:
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(lines) and j not in used and _is_header(lines[j]):
+                    if _period(lines[j])[0] is not None:
+                        continue
+                    parts += _parts(lines[j])
+                    used.add(j)
+                    break
+        starts.append((i, period, parts))
+    jobs: list[Draft] = []
+    for n, (i, period, parts) in enumerate(starts):
+        title = next((p for p in parts if _TITLE.search(p)), parts[0] if parts else "")
+        company = next((p for p in parts if p != title), "")
+        until = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+        body = [lines[j] for j in range(i + 1, until) if j not in used]
+        known = bool(period.start and period.end)
+        jobs.append(
+            {
+                "title": title,
+                "company": company,
+                "start": period.start,
+                "end": "" if period.end == "present" else period.end,
+                "said": "" if known else period.said,
+                "points": _points(body),
+            }
+        )
+    return jobs
+
+
+def _points(lines: list[str]) -> list[str]:
+    """One text per point. Lines of a PDF are cut at the edge of the page, so a line can go on
+    with the one before it."""
+    marked = any(_MARK.match(line) for line in lines)
+    points: list[str] = []
+    for line in lines:
+        text = _plain(line)
+        if marked:
+            goes_on = not _MARK.match(line)
+        else:
+            goes_on = text[:1].islower() and points[-1:] != [] and points[-1][-1] not in ".!?"
+        if points and goes_on:
+            points[-1] += f" {text}"
+        elif text:
+            points.append(text)
+    return points
+
+
+def _projects(lines: list[str]) -> list[Draft]:
+    found: list[Draft] = []
+    bodies: list[list[str]] = []
+    marked = any(_MARK.match(line) for line in lines)
+    for line in lines:
+        # With marks, a wrapped line can look like a name; it starts in lower case then
+        name = _is_header(line) and not line[:1].islower()
+        if name and marked and bodies and bodies[-1] and len(line) > 70:
+            name = False
+        if name:
+            link = _links([line])
+            title = LINK.sub("", _period(line)[1]).strip(" |,\u2013\u2014-()")
+            found.append({"name": title, "url": link[0] if link else "", "points": []})
+            bodies.append([])
+        elif bodies:
+            bodies[-1].append(line)
+    for project, body in zip(found, bodies, strict=True):
+        project["points"] = _points(body)
+    return [p for p in found if p["name"]]
+
+
+def _education(lines: list[str]) -> list[Draft]:
+    found: list[Draft] = []
+    for line in map(_plain, lines):
+        period, rest = _period(line)
+        grade = _first(_GRADE, rest).strip(" ,;()")
+        rest = _GRADE.sub("", rest).strip(" |,;()")
+        parts = [p for p in _parts(rest) if p]
+        degree = next((p for p in parts if _DEGREE.search(p)), "")
+        school = next((p for p in parts if p != degree and _SCHOOL.search(p)), "")
+        if degree and school and rest.count(",") > 1 and len(parts) == 2:
+            # "B.Tech, Computer Science, Example University": the subject belongs to the degree
+            words = [w.strip() for w in rest.split(",")]
+            at = next((i for i, w in enumerate(words) if _SCHOOL.search(w)), 1)
+            degree, school = ", ".join(words[:at]) or degree, ", ".join(words[at:])
+        if not (degree or school or period or grade):
+            continue
+        last = found[-1] if found else None
+        if last is None or (degree and last["degree"]) or (school and last["school"]):
+            last = {"degree": "", "school": "", "start": "", "end": "", "note": ""}
+            found.append(last)
+        last["degree"] = last["degree"] or degree
+        last["school"] = last["school"] or school
+        last["note"] = last["note"] or grade
+        if period and not last["start"]:
+            last["start"] = period.start
+            last["end"] = "" if period.end == "present" else period.end
+    return found
+
+
+def _skills(text: str, lines: list[str]) -> list[str]:
+    """Known skills from anywhere, and what the skills section lists besides them."""
+    found = {name.casefold(): name for name in extract_skills(text)}
+    for line in lines:
+        listed = re.sub(r"^[^:,]{1,40}:\s*", "", _plain(line))
+        for part in re.split(r"[,;|•·]|\s+/\s+", re.sub(r"[()]", ",", listed)):
+            name = part.strip(" .")
+            if 1 < len(name) <= 40 and len(name.split()) <= 4:
+                name = canonical_skill(name) or name
+                found.setdefault(name.casefold(), name)
+    return list(found.values())

@@ -1,11 +1,12 @@
-"""The first pages of a new user: country and places, then a resume (JOB-103)."""
+"""The first pages of a new user: country and places (JOB-103), a resume, and checking what
+JobOps read from it (JOB-126). Later, the same pages change a profile made here."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import AsyncGenerator, Callable
 from datetime import datetime
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -15,17 +16,21 @@ from sqlalchemy import Engine
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from jobops import onboarding
+from jobops import details, onboarding
+from jobops.details import NotReady
 from jobops.onboarding import WORK_MODES, ChoiceError
+from jobops.resume_reading import Draft, families
 from jobops.resume_text import LARGEST_FILE, ResumeError, read_resume
+from jobops.scoring.prescore import score_stale
+from jobops.scoring.ranking import ProfileChoice
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.visit import Visit, visits
 
 log = logging.getLogger(__name__)
 
-START, RESUME = "/start", "/start/resume"
+START, RESUME, CHECK = "/start", "/start/resume", "/start/check"
 SMALL = 10_000
-TOO_LARGE = "This file is larger than 5 MB."
+LONG_FORM = 500_000
 
 
 class _InMemory(MultiPartParser):
@@ -34,7 +39,9 @@ class _InMemory(MultiPartParser):
     spool_max_size = LARGEST_FILE + SMALL
 
 
-async def _limited(request: Request, limit: int) -> AsyncGenerator[bytes]:
+async def _limited(
+    request: Request, limit: int, problem: str = "This file is larger than 5 MB."
+) -> AsyncGenerator[bytes]:
     size = 0
     chunks = request.stream()
     async for chunk in chunks:
@@ -46,7 +53,7 @@ async def _limited(request: Request, limit: int) -> AsyncGenerator[bytes]:
                 size += len(rest)
                 if size > 10 * limit:
                     break
-            raise HTTPException(413, TOO_LARGE)
+            raise HTTPException(413, problem)
         yield chunk
 
 
@@ -76,25 +83,38 @@ def start_router(
     visit = visits(system)
     posted = [Depends(own_page_only)]
 
+    def mine(me: Visit) -> ProfileChoice | None:
+        return next((p for p in me.profiles if p.on_web), None)
+
     def newcomer(me: Visit = Depends(visit)) -> Visit:
-        """These pages are for someone without a profile; others go to their jobs."""
-        if me.profiles:
+        """These pages are for someone without a profile, or with one made here. The profile
+        of a file is changed in the file."""
+        if me.profiles and mine(me) is None:
             raise HTTPException(303, "you have a profile", headers=HEADERS | {"Location": "/"})
         return me
 
     def go(address: str) -> RedirectResponse:
         return RedirectResponse(address, status_code=303, headers=HEADERS)
 
-    def page(request: Request, name: str, status: int = 200, **more: object) -> HTMLResponse:
+    def page(
+        request: Request, me: Visit, name: str, status: int = 200, **more: object
+    ) -> HTMLResponse:
+        values = {"profiles": me.profiles, "profile": mine(me), **more}
         return templates.TemplateResponse(
-            request, name, {"profiles": [], **more}, status_code=status, headers=HEADERS
+            request, name, values, status_code=status, headers=HEADERS
         )
 
     def places_page(
-        request: Request, region: str, places: set[str], modes: set[str], problem: str = ""
+        request: Request,
+        me: Visit,
+        region: str,
+        places: set[str],
+        modes: set[str],
+        problem: str = "",
     ) -> HTMLResponse:
         return page(
             request,
+            me,
             "start_places.html",
             400 if problem else 200,
             choices=onboarding.choices(),
@@ -111,10 +131,10 @@ def start_router(
         if saved is None:
             only = onboarding.choices()
             first = only[0].region.name if len(only) == 1 else ""
-            return places_page(request, first, set(), set(WORK_MODES))
+            return places_page(request, me, first, set(), set(WORK_MODES))
         places = {str(place["city"]) for place in saved.locations}
         modes = {str(mode) for place in saved.locations for mode in place["work_modes"]}
-        return places_page(request, saved.region, places, modes)
+        return places_page(request, me, saved.region, places, modes)
 
     @router.post(START, dependencies=posted)
     async def save_places(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -126,17 +146,18 @@ def start_router(
         try:
             found = onboarding.locations(region, places, modes)
         except ChoiceError as exc:
-            return places_page(request, region, places, modes, str(exc))
+            return places_page(request, me, region, places, modes, str(exc))
         await run_in_threadpool(
             onboarding.save_places, me.engine, me.user_id, region, found, clock()
         )
-        return go(RESUME)
+        saved = await run_in_threadpool(onboarding.find, me.engine)
+        return go(CHECK if saved and saved.resume_text else RESUME)
 
     def resume_page(request: Request, me: Visit, problem: str = "", status: int = 200) -> Response:
         saved = onboarding.find(me.engine)
         if saved is None:
             return go(START)
-        return page(request, "start_resume.html", status, saved=saved, problem=problem)
+        return page(request, me, "start_resume.html", status, saved=saved, problem=problem)
 
     @router.get(RESUME)
     def resume_form(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -151,16 +172,80 @@ def start_router(
         except ResumeError as exc:
             log.info("a resume was not accepted", extra={"user_id": me.user_id})
             return await run_in_threadpool(resume_page, request, me, str(exc), 400)
-        except HTTPException:
-            return await run_in_threadpool(resume_page, request, me, TOO_LARGE, 413)
+        except HTTPException as exc:
+            return await run_in_threadpool(resume_page, request, me, str(exc.detail), 413)
         await run_in_threadpool(onboarding.save_resume, me.engine, me.user_id, text, clock())
         log.info("a resume was uploaded", extra={"user_id": me.user_id, "characters": len(text)})
         return go(RESUME)
 
     @router.post("/start/forget", dependencies=posted)
     def forget(me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
+        if me.profiles:  # the answers belong to the profile now
+            return go(CHECK)
         onboarding.forget(me.engine, me.user_id)
         log.info("the answers of a new user were deleted", extra={"user_id": me.user_id})
         return go("/")
+
+    def check_page(
+        request: Request,
+        me: Visit,
+        draft: Draft,
+        problems: dict[str, str] | None = None,
+        saved_now: bool = False,
+    ) -> HTMLResponse:
+        return page(
+            request,
+            me,
+            "start_check.html",
+            400 if problems else 200,
+            draft=draft,
+            problems=problems or {},
+            families=families(),
+            saved_now=saved_now,
+        )
+
+    @router.get(CHECK)
+    def check_form(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
+        saved = onboarding.find(me.engine)
+        if saved is None or not saved.resume_text:
+            return go(START if saved is None else RESUME)
+        draft = details.draft_of(saved, clock().date())
+        return check_page(request, me, draft, saved_now="saved" in request.query_params)
+
+    @router.post(CHECK, dependencies=posted)
+    async def check(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
+        body = b"".join(
+            [chunk async for chunk in _limited(request, LONG_FORM, "This is too long.")]
+        )
+        form = parse_qs(body.decode("utf-8", "replace"), max_num_fields=2000)
+        return await run_in_threadpool(checked, request, me, form)
+
+    def checked(request: Request, me: Visit, form: dict[str, list[str]]) -> Response:
+        saved = onboarding.find(me.engine)
+        if saved is None or not saved.resume_text:
+            return go(START if saved is None else RESUME)
+        draft, now = details.from_form(form), clock()
+        what = form.get("do", ["save"])[0]
+        verb, _, target = what.partition("-")
+        block, _, number = target.partition("-")
+        place = f"{CHECK}?saved=1"
+        if verb == "add" and block in details.BLOCKS:
+            place = f"{CHECK}#{block}-{details.add_block(draft, block)}"
+        elif verb == "remove" and block in details.BLOCKS and number.isdecimal():
+            draft[block] = [row for n, row in enumerate(draft[block]) if n != int(number)]
+            place = CHECK
+        details.save_draft(me.engine, me.user_id, draft, now)
+        if what != "confirm":
+            return go(place)
+        try:
+            slug = details.confirm(me.engine, me.user_id, draft, now)
+        except NotReady as exc:
+            return check_page(request, me, draft, exc.problems)
+        log.info("a profile was made on the web", extra={"user_id": me.user_id})
+        try:
+            score_stale(system, [slug], now=now)
+        except Exception:  # the profile is there; the next run scores for it
+            log.exception("the jobs could not be scored now", extra={"user_id": me.user_id})
+        return go("/?" + urlencode({"profile": slug}))
 
     return router
