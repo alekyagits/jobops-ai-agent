@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import Engine, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -32,7 +32,9 @@ from jobops.sources.base import CompanyTarget
 
 log = logging.getLogger(__name__)
 
-Ats = Literal["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "keka"]
+Ats = Literal[
+    "greenhouse", "lever", "ashby", "smartrecruiters", "workable", "keka", "eightfold", "oracle"
+]
 
 PUBLIC_BOARD_URL: dict[str, str] = {
     "greenhouse": "https://job-boards.greenhouse.io/{slug}",
@@ -41,6 +43,9 @@ PUBLIC_BOARD_URL: dict[str, str] = {
     "smartrecruiters": "https://jobs.smartrecruiters.com/{slug}",
     "workable": "https://apply.workable.com/{slug}/",
     "keka": "https://{slug}.keka.com/careers/",
+    # Their board_slug is host/name (jobops.sources.described)
+    "eightfold": "https://{host}/careers",
+    "oracle": "https://{host}/hcmUI/CandidateExperience/en/sites/{part}/jobs",
 }
 
 
@@ -52,7 +57,9 @@ class Entry(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str = Field(min_length=1, max_length=200)
-    board_slug: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._-]+$")
+    board_slug: str = Field(
+        min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$"
+    )
     enabled: bool = True
     careers_url: str | None = None
     #: Fetch it only when one of these is in JOBOPS_REGIONS; empty: always (JOB-111)
@@ -65,9 +72,17 @@ class Entry(BaseModel):
     def _known_regions(cls, names: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(region.name for region in pick_regions(names)) if names else ()
 
+    @model_validator(mode="after")
+    def _slug_fits(self) -> Entry:
+        if ("/" in self.board_slug) != (self.ats in ("eightfold", "oracle")):
+            raise ValueError("board_slug is host/name for eightfold and oracle, else one name")
+        return self
+
     @property
     def url(self) -> str:
-        return self.careers_url or PUBLIC_BOARD_URL[self.ats].format(slug=self.board_slug)
+        host, _, part = self.board_slug.partition("/")
+        address = PUBLIC_BOARD_URL[self.ats].format(slug=self.board_slug, host=host, part=part)
+        return self.careers_url or address
 
 
 def default_path() -> Path:

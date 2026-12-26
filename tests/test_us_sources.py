@@ -127,7 +127,7 @@ def test_the_shipped_us_companies_are_only_for_the_us(
     american = {e.name for e in entries if e.regions == ("us",)}
     assert len(american) >= 30
     sync(clean, entries)
-    ats = ("greenhouse", "lever", "ashby", "workable", "keka")
+    ats = ("greenhouse", "lever", "ashby", "workable", "keka", "eightfold", "oracle")
     regions('["india"]')
     without = {t.name for a in ats for t in targets(clean, a)}
     regions('["india", "us"]')

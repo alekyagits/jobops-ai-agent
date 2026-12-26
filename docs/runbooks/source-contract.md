@@ -1,7 +1,7 @@
 # Runbook: A source changed its response shape
 
-- **Applies to:** `jobops.sources`, today the Keka and Workable adapters (`sources/keka.py`,
-  `sources/workable.py`)
+- **Applies to:** `jobops.sources`, today the Keka, Workable, Eightfold and Oracle adapters
+  (`sources/keka.py`, `workable.py`, `eightfold.py`, `oracle.py`)
 - **Last checked:** 2026-12-17
 
 ## Symptoms
@@ -31,7 +31,8 @@ There is no push notification: the alert shows on the dashboard and in Grafana u
 
 1. Update the adapter's contract model and the saved sample (`tests/fixtures/keka/`, fake
    data in the new shape), then run `make test`.
-2. Re-parse the stored responses: see [replay](replay.md).
+2. Re-parse the stored responses: see [replay](replay.md). Eightfold and Oracle are not replayed;
+   their next run reads everything again.
 3. If the source now refuses us (403, a login or a bot check), do not work around it:
    set its companies to `enabled: false` in the watchlist.
 

@@ -1,0 +1,9 @@
+{
+  "domain": "example.com",
+  "count": 3,
+  "positions": [
+    {"id": 700000000001, "name": "Site Reliability Engineer", "location": "Los Gatos,California,United States of America", "locations": ["Los Gatos,California,United States of America", "New York,New York,United States of America"], "department": "Engineering", "t_create": 1797897600, "t_update": 1797897600, "job_description": "", "work_location_option": "onsite", "canonicalPositionUrl": "https://jobs.example.com/careers/job/700000000001"},
+    {"id": 700000000002, "name": "Platform Engineer", "location": "Remote, United States", "locations": ["Remote, United States"], "department": null, "t_create": 1797811200, "t_update": 1797811200, "job_description": "", "work_location_option": "onsite", "canonicalPositionUrl": "https://jobs.example.com/careers/job/700000000002"},
+    {"id": 700000000003, "name": "Data Engineer", "location": "Warsaw,Masovia,Poland", "locations": ["Warsaw,Masovia,Poland"], "department": "Data", "t_create": 1797724800, "t_update": 1797724800, "job_description": "", "work_location_option": "remote_local", "canonicalPositionUrl": "https://jobs.example.com/careers/job/700000000003"}
+  ]
+}
