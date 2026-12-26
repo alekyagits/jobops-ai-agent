@@ -184,6 +184,7 @@ docker compose logs app --since 10m | grep -E "sign-in|email"  # what went wrong
 | No activation or reset email | Look in spam. Then check `make users` for the address, `make email-test TO=...`, and the log for `an email was not sent` |
 | "This link was used already or is older than 30 minutes" | Sign up again, or ask for a new link |
 | "Too many tries" | Wait 15 minutes. For a password, Google or **Forgot your password?** works meanwhile |
+| "Too many tries" on every sign-in page, for everyone | One computer sent 60 forms in 15 minutes. Behind a proxy, set `JOBOPS_PROXY_IPS`, or all visitors count as one ([security check](../verification/security-check.md)) |
 | "This code is wrong or was used already" | Wait for the next code. If all are wrong, set the phone's clock to automatic |
 | "Your authenticator cannot be checked" | `JOBOPS_SECRET_KEY` changed. Put the old key back, or run `make new-phone` for every user |
 | "This sign-in took too long or began in another window" | Start again from the sign-in page; the browser must accept cookies |

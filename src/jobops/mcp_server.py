@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import time
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from typing import Annotated, Any
@@ -58,6 +59,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from jobops import __version__
 from jobops.db.models import AgentScore, Posting
+from jobops.limits import KEY_TRIES, KEY_WITHIN, Limiter, client_of
 from jobops.llm import Author, LLMBackend, ResultRejected, UnknownTask, make_backend
 from jobops.resume import page_count, render
 from jobops.role_tailoring.job import RoleTailorJob, task_key
@@ -540,12 +542,15 @@ class NeedsToken:
 
     An empty token lets a request without one in (allowed only on this computer, see the
     settings). A wrong one is refused also then: it may be a key that was cancelled.
-    The token is compared in constant time and never logged or echoed."""
+    The token is compared in constant time and never logged or echoed.
+
+    A computer that keeps sending wrong ones has to wait, also with a right one (JOB-105)."""
 
     def __init__(self, app: ASGIApp, token: str, find_key: Callable[[str], int | None]) -> None:
         self.app = app
         self.token = token.encode()
         self.find_key = find_key
+        self.wrong = Limiter(KEY_TRIES, KEY_WITHIN)
 
     async def caller(self, sent: str) -> int | None:
         """Whose agent sent this header: a user id, ``OWNER``, or None to refuse it."""
@@ -563,12 +568,18 @@ class NeedsToken:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        client, now = client_of(scope), time.monotonic()
+        if self.wrong.is_over(client, now):
+            message = "JobOps refused this call: too many came with a wrong token. Wait a minute"
+            await _refuse(429, message)(scope, receive, send)
+            return
         sent = Headers(scope=scope).get("authorization", "")
         caller = await self.caller(sent)
         if caller is not None:
             state = {**scope.get("state", {}), "caller": caller}
             await self.app({**scope, "state": state}, receive, send)
             return
+        self.wrong.count(client, now)
         problem = "a wrong token" if sent else "no token"
         log.warning("MCP request refused", extra={"reason": problem})
         message = (
@@ -576,9 +587,12 @@ class NeedsToken:
             "Authorization: Bearer <token>, with the JOBOPS_MCP_TOKEN from the JobOps .env "
             "or the agent key you were given"
         )
-        error = {"code": -32001, "message": message}
-        response = JSONResponse({"jsonrpc": "2.0", "id": None, "error": error}, status_code=403)
-        await response(scope, receive, send)
+        await _refuse(403, message)(scope, receive, send)
+
+
+def _refuse(status: int, message: str) -> JSONResponse:
+    error = {"code": -32001, "message": message}
+    return JSONResponse({"jsonrpc": "2.0", "id": None, "error": error}, status_code=status)
 
 
 def only_agent(active: str) -> ServerMiddleware[Any]:

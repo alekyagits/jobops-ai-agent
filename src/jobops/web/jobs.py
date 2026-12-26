@@ -16,6 +16,7 @@ the same reason a button click counts only when it comes from JobOps' own pages
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -32,6 +33,7 @@ from sqlalchemy import Engine
 from starlette.datastructures import QueryParams
 
 from jobops.decisions import ACTIONS, Action, decide
+from jobops.limits import SIGN_IN_TRIES, SIGN_IN_WITHIN, Limiter, client_of
 from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
@@ -66,6 +68,8 @@ from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
 from jobops.web.users import users_router
 from jobops.web.visit import Visit, visits
+
+log = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
 STATIC_DIR = HERE / "static"
@@ -765,9 +769,22 @@ def jobs_router(
         )
 
     # Before the next route, which takes every other POST under a job.
-    router.include_router(sign_in_router(system, templates, clock, google))
-    router.include_router(password_router(system, templates, clock, post))
-    router.include_router(second_step_router(system, templates, clock))
+    knocks = Limiter(SIGN_IN_TRIES, SIGN_IN_WITHIN)
+
+    def not_too_often(request: Request) -> None:
+        """For the pages before a sign-in: looking is free, trying is not."""
+        path = request.url.path
+        tries = request.method == "POST" and path != "/sign-out"
+        if not tries and not path.startswith("/sign-in/google"):
+            return
+        if not knocks.count(client_of(request.scope), clock().timestamp()):
+            log.warning("sign-in was refused: too many tries from one computer")
+            raise HTTPException(429, "too many tries; wait 15 minutes", headers=HEADERS)
+
+    knocking = [Depends(not_too_often)]
+    router.include_router(sign_in_router(system, templates, clock, google), dependencies=knocking)
+    router.include_router(password_router(system, templates, clock, post), dependencies=knocking)
+    router.include_router(second_step_router(system, templates, clock), dependencies=knocking)
     router.include_router(users_router(system, templates, clock, post))
     router.include_router(agent_router(system, templates, clock))
     router.include_router(start_router(system, templates, clock))
