@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% macro code_form(address, button) %}
+<form method="post" action="{{ address }}">
+  <label>Code from your own authenticator
+    <input type="text" name="code" maxlength="30" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required>
+  </label>
+  <button type="submit">{{ button }}</button>
+</form>
+{% endmacro %}
+{% block title %}Users - JobOps{% endblock %}
+{% block main %}
+<div class="people">
+<h1>Users</h1>
+{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+
+{% if waiting %}
+<section aria-labelledby="waiting">
+  <h2 id="waiting">Waiting for your answer</h2>
+  <ul class="cards">
+    {% for r in waiting %}
+    <li>
+      <h3>{{ r.email }}</h3>
+      <p class="meta">Address proven {{ "with Google" if r.with_google else "by email" }} on {{ r.proven_at.strftime("%d %b %Y") }}</p>
+      {% if r.kept_until %}<p class="notice">This address had the account <b>{{ r.name }}</b>. Accepting opens it again with its data.</p>{% endif %}
+      <div class="does">
+        <form method="post" action="/users/requests/{{ r.id }}/accept">
+          {% if r.kept_until %}<input type="hidden" name="name" value="{{ r.name }}">{% else %}
+          <label>Name in JobOps
+            <input type="text" name="name" value="{{ r.name }}" maxlength="40" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, digits and dashes" autocomplete="off" required>
+          </label>{% endif %}
+          <button class="primary" type="submit">Accept</button>
+        </form>
+        <form method="post" action="/users/requests/{{ r.id }}/refuse"><button type="submit">Refuse</button></form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section aria-labelledby="accounts">
+  <h2 id="accounts">Accounts</h2>
+  <ul class="cards">
+    {% for a in accounts %}
+    <li>
+      <h3>{{ a.name }}{% if a.name == me %} <span class="meta">(you)</span>{% endif %}</h3>
+      <p class="meta">{{ a.email or "Not invited" }}</p>
+      <ul class="chips">
+        <li>{{ "Admin" if a.admin else "User" }}</li>
+        {% if a.kept_until %}<li class="missing">No access, data deleted after {{ a.kept_until.strftime("%d %b %Y") }}</li>{% else %}
+        <li>{{ a.country or "No country yet" }}</li>
+        {% if a.password %}<li>Password</li>{% endif %}
+        {% if a.google %}<li>Google</li>{% endif %}
+        {% if a.email and not a.signed_in_before %}<li>Never signed in</li>{% endif %}
+        <li class="{{ 'have' if a.authenticator else 'missing' }}">{{ "Authenticator" if a.authenticator else "No authenticator" }}</li>
+        <li>{% if a.sessions %}Signed in on {{ a.sessions }} browser{{ "s" if a.sessions != 1 }}{% else %}Not signed in{% endif %}</li>
+        {% endif %}
+      </ul>
+      {% if a.email and not a.kept_until %}
+      <div class="does">
+        {% if a.sessions %}<form method="post" action="/users/{{ a.name }}/sign-out"><button type="submit">Sign out everywhere</button></form>{% endif %}
+        {% if a.authenticator %}
+        <details>
+          <summary>New authenticator</summary>
+          <p>For a lost phone. Make sure it is really {{ a.name }} who asks. {{ a.name }} is signed out and connects a new app at the next sign-in.</p>
+          {{ code_form("/users/" ~ a.name ~ "/new-phone", "Reset authenticator") }}
+        </details>
+        {% endif %}
+        {% if not a.admin %}
+        <details>
+          <summary>Remove access</summary>
+          <p>{{ a.name }} is signed out and cannot sign in. The data is deleted after 60 days, unless they ask to join again with the same address and you accept.</p>
+          {{ code_form("/users/" ~ a.name ~ "/remove", "Remove access") }}
+        </details>
+        {% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section aria-labelledby="invite">
+  <h2 id="invite">Invite someone</h2>
+  <p>{% if open_sign_up %}Anyone can ask for an account on the sign-up page, and waits for your answer. Someone you invite does not wait.{% else %}Only people you invite can sign up.{% endif %}</p>
+  <form class="invite" method="post" action="/users/invite">
+    <label>Name in JobOps
+      <input type="text" name="name" maxlength="40" pattern="[a-z0-9][a-z0-9\-]*" title="Lowercase letters, digits and dashes" autocomplete="off" required>
+    </label>
+    <label>Email address
+      <input type="email" name="email" maxlength="254" autocomplete="off" required>
+    </label>
+    <button class="primary" type="submit">Invite</button>
+  </form>
+</section>
+
+{% if events %}
+<section aria-labelledby="changes">
+  <h2 id="changes">Latest changes</h2>
+  <ul class="record">
+    {% for e in events %}
+    <li><span class="meta">{{ e.happened_at.strftime("%d %b %Y, %H:%M") }} UTC</span> {{ e.actor }}: {{ e.action }}, <b>{{ e.subject }}</b></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+</div>
+{% endblock %}

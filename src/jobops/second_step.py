@@ -161,6 +161,42 @@ def connect(engine: Engine, token: str, code: str, now: datetime) -> tuple[int, 
     return user_id, ["-".join(re.findall("....", c)) for c in codes]
 
 
+def _use_code(s: Session, user_id: int, code: str, now: datetime) -> tuple[bool, int | None]:
+    """Whether the code is right, which uses it up, and how many backup codes are left if it
+    was one."""
+    app = s.get(Authenticator, user_id, with_for_update=True)
+    if app is None:
+        return False, None
+    code = _plain(code)
+    if re.fullmatch(r"[0-9]{6}", code):
+        step = _matching_step(_open(app.secret), code, now, app.last_step)
+        if step is None:
+            return False, None
+        app.last_step = step
+        return True, None
+    used = s.scalar(
+        delete(BackupCode)
+        .where(BackupCode.user_id == user_id, BackupCode.code_hash == _hash(code))
+        .returning(BackupCode.user_id)
+    )
+    if used is None:
+        return False, None
+    return True, s.scalar(select(func.count()).where(BackupCode.user_id == user_id)) or 0
+
+
+def confirm(engine: Engine, user_id: int, code: str, now: datetime) -> bool:
+    """Whether a signed-in user has their authenticator at hand, before something that matters
+    (JOB-128). The code is used up. Raises ``TooManyTries``."""
+    key = f"code {user_id}"
+    count_try(engine, key, now, CODE_TRIES)
+    with Session(engine) as s:
+        right, _ = _use_code(s, user_id, code, now)
+        if right:
+            forget_tries(s, key)
+        s.commit()
+    return right
+
+
 def finish(engine: Engine, token: str, code: str, now: datetime) -> tuple[int, int | None] | None:
     """The user when the code is right, and how many backup codes are left if it was one.
 
@@ -173,27 +209,13 @@ def finish(engine: Engine, token: str, code: str, now: datetime) -> tuple[int, i
         user_id = pending.user_id
     key = f"code {user_id}"
     count_try(engine, key, now, CODE_TRIES)
-    code = _plain(code)
     with Session(engine) as s:
         pending = _find(s, token, now)
-        app = s.get(Authenticator, user_id, with_for_update=True)
-        if pending is None or app is None:
+        if pending is None:
             return None
-        left = None
-        if re.fullmatch(r"[0-9]{6}", code):
-            step = _matching_step(_open(app.secret), code, now, app.last_step)
-            if step is None:
-                return None
-            app.last_step = step
-        else:
-            used = s.scalar(
-                delete(BackupCode)
-                .where(BackupCode.user_id == user_id, BackupCode.code_hash == _hash(code))
-                .returning(BackupCode.user_id)
-            )
-            if used is None:
-                return None
-            left = s.scalar(select(func.count()).where(BackupCode.user_id == user_id)) or 0
+        right, left = _use_code(s, user_id, code, now)
+        if not right:
+            return None
         s.delete(pending)
         forget_tries(s, key)
         s.commit()

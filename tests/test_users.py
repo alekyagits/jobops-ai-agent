@@ -104,6 +104,8 @@ SYSTEM_ONLY = {
     "authenticator",
     "backup_code",
     "pending_sign_in",
+    "access_request",
+    "account_event",
 }
 
 
@@ -284,6 +286,8 @@ def every_request(p: People) -> list[tuple[str, str]]:
         "email_id": [str(e) for e in p.emails.values()],
         "stage": ["interviewing", "rejected"],
         "action": ["save", "skip", "applied", "undo"],
+        "name": ["owner"],
+        "request_id": ["1"],
     }
     app = FastAPI()
     app.include_router(jobs_router(p.system))

@@ -39,6 +39,7 @@
       {% endif %}
       {% if signed_in %}
       <form class="account" method="post" action="/sign-out">
+        {% if requests_waiting is not none %}<a class="users" href="/users">Users{% if requests_waiting %} <b>{{ requests_waiting }}<span class="hidden-text"> waiting</span></b>{% endif %}</a>{% endif %}
         <span class="meta">{{ signed_in }}</span>
         <button type="submit">Sign out</button>
       </form>

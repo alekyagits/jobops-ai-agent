@@ -20,14 +20,14 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
-from jobops import credentials
+from jobops import credentials, joining
 from jobops.accounts import EMAIL
 from jobops.credentials import ACTIVATE, RESET, TooManyTries
 from jobops.outbox import Mail, send
 from jobops.passwords import problem_with
 from jobops.settings import get_settings
 from jobops.web.guards import HEADERS, local_only, own_page_only
-from jobops.web.sign_in import ask_for_code
+from jobops.web.sign_in import ASKED, ask_for_code
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +87,11 @@ def password_router(
             problem = "The two passwords are not the same."
         return password, problem
 
+    def link_works(token: str, now: datetime) -> bool:
+        return credentials.link_works(system, token, ACTIVATE, now) or joining.link_works(
+            system, token, now
+        )
+
     @router.get(SIGN_UP)
     def sign_up_form(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
         return page(request, "sign_up.html")
@@ -100,17 +105,19 @@ def password_router(
         if problem:
             return page(request, "sign_up.html", 400, problem=problem, email=email)
         link = get_settings().jobops_app_url + ACTIVATE_PAGE
-        mail = credentials.sign_up(system, email, password, link, clock())
+        mail = joining.sign_up(system, email, password, link, clock())
         return message(
             request,
             "Check your email",
-            f"If {email} is invited, an email with an activation link is on its way. {SENT}",
+            f"An email with a link is on its way to {email}. {SENT}"
+            if get_settings().jobops_open_sign_up
+            else f"If {email} is invited, an email with an activation link is on its way. {SENT}",
             mail,
         )
 
     @router.get(ACTIVATE_PAGE)
     def activate_form(request: Request, token: str = "") -> Response:  # pyright: ignore[reportUnusedFunction]
-        if not credentials.link_works(system, token, ACTIVATE, clock()):
+        if not link_works(token, clock()):
             return page(request, "sign_up.html", 400, problem=LINK_OVER)
         return page(request, "activate.html", token=token)
 
@@ -118,11 +125,17 @@ def password_router(
     def activate(request: Request, form: Values) -> Response:  # pyright: ignore[reportUnusedFunction]
         token, now = form.get("token", ""), clock()
         try:
-            user_id = credentials.activate(system, token, form.get("password", ""), now)
+            if joining.link_works(system, token, now):
+                if joining.prove(system, token, form.get("password", ""), now):
+                    log.info("someone asked to join")
+                    return message(request, *ASKED)
+                user_id = None
+            else:
+                user_id = credentials.activate(system, token, form.get("password", ""), now)
         except TooManyTries:
             return page(request, "activate.html", 429, problem=WAIT, token=token)
         if user_id is None:
-            if not credentials.link_works(system, token, ACTIVATE, now):
+            if not link_works(token, now):
                 return page(request, "sign_up.html", 400, problem=LINK_OVER)
             problem = "This is not the password you chose when you signed up."
             return page(request, "activate.html", 400, problem=problem, token=token)

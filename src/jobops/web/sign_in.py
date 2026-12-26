@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
+from jobops import joining
 from jobops.accounts import LONGEST, end_session, find_invited, find_session, start_session
 from jobops.second_step import PENDING_LASTS, begin
 from jobops.settings import LOCAL_HOSTS, get_settings
@@ -29,6 +30,12 @@ SIGN_IN = "/sign-in"
 CALLBACK = "/sign-in/google/callback"
 #: The second step, after the password or Google
 CODE = "/sign-in/code"
+#: What someone without an account sees once their address is proven
+ASKED = (
+    "Your request is sent",
+    "Your address is confirmed. The admin of JobOps has to accept your request before you can "
+    "sign in. You get an email then.",
+)
 #: The time to pick an account and type a password at Google
 ATTEMPT_LASTS = 600
 
@@ -170,7 +177,13 @@ def sign_in_router(
             response = page(request, str(exc), 400)
         else:
             user_id = find_invited(system, account)
-            if user_id is None:
+            if user_id is None and joining.ask_with_google(system, account, now):
+                log.info("someone asked to join")
+                title, text = ASKED
+                response = templates.TemplateResponse(
+                    request, "message.html", {"title": title, "text": text}, headers=HEADERS
+                )
+            elif user_id is None:
                 log.warning("sign-in refused: this Google account is not invited")
                 response = page(
                     request, "This Google account is not invited. Try another one.", 403

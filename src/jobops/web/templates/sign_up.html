@@ -5,7 +5,7 @@
 <section class="sign-in">
   <h1>Sign up for JobOps</h1>
   {{ alert(problem) }}
-  <p>Use the address you were invited with. You get an email with a link to activate your account.</p>
+  <p>{% if open_sign_up %}You get an email with a link to confirm your address. Without an invite, your account opens once it is accepted.{% else %}Use the address you were invited with. You get an email with a link to activate your account.{% endif %}</p>
   <form method="post" action="/sign-up">
     {{ email_field(email) }}
     {{ new_passwords() }}

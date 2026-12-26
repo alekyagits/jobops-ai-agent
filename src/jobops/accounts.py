@@ -3,6 +3,11 @@
 - An **invite** is a user with an email address. The first sign-in with a Google account of
   that address ties the user to the account's permanent id. From then on only the id counts,
   so an address that Google gives to someone else later opens nothing.
+- **Removing access** closes the account: sign-in, sessions and the agent key end at once, and
+  the data stays for ``KEPT_FOR``. Within that time, the same address can come back to it;
+  after it, ``jobops.retention`` deletes everything (JOB-128).
+- An **admin** may use the Users page. Only a command here makes or unmakes one, and there is
+  always one left.
 - A **session** is a random token in a cookie. It ends after ``IDLE`` without a visit, after
   ``LONGEST`` in any case, and at once when the person signs out.
 - An **agent key** lets one agent work for one user. There is one per user; a new one
@@ -12,7 +17,7 @@ The database keeps only a hash of tokens and keys, so nobody can sign in with a 
 They are long and random, so a plain SHA-256 is enough: there is nothing to guess.
 
 Command line (``make users``, ``make invite``, ``make sign-out``, ``make uninvite``,
-``make new-phone``, ``make agent-key``)::
+``make new-phone``, ``make agent-key``, ``make admin``)::
 
     python -m jobops.accounts list
     python -m jobops.accounts invite NAME EMAIL
@@ -34,18 +39,26 @@ from sqlalchemy.orm import Session
 
 from jobops.db import make_engine
 from jobops.db.models import (
+    AccountEvent,
     AgentKey,
     Authenticator,
     BackupCode,
     EmailLink,
+    Onboarding,
     PendingSignIn,
+    Profile,
     User,
     UserPassword,
     UserSession,
 )
+from jobops.postings.area import own_regions
+from jobops.regions import REGIONS
+from jobops.retention import KEPT_FOR
 
 IDLE = timedelta(days=7)
 LONGEST = timedelta(days=30)
+#: Who did it, in the record of changes, when it was one of the commands
+COMMAND = "a command"
 #: How exact ``last_seen_at`` is, so that not every click writes to the database.
 SEEN_EVERY = timedelta(hours=1)
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -77,11 +90,17 @@ def _hash(token: str) -> str:
 def find_invited(engine: Engine, account: GoogleAccount) -> int | None:
     """The user this Google account signs in, or None when nobody invited it."""
     with Session(engine) as s:
-        user_id = s.scalar(select(User.id).where(User.google_sub == account.sub))
+        user_id = s.scalar(
+            select(User.id).where(User.google_sub == account.sub, User.closed_at.is_(None))
+        )
         if user_id is None and account.by_google:
             user_id = s.scalar(
                 update(User)
-                .where(User.email == account.email.lower(), User.google_sub.is_(None))
+                .where(
+                    User.email == account.email.lower(),
+                    User.google_sub.is_(None),
+                    User.closed_at.is_(None),
+                )
                 .values(google_sub=account.sub)
                 .returning(User.id)
             )
@@ -121,6 +140,7 @@ def find_session(engine: Engine, token: str, now: datetime) -> tuple[int, str] |
                 UserSession.token_hash == _hash(token),
                 UserSession.last_seen_at > now - IDLE,
                 UserSession.created_at > now - LONGEST,
+                User.closed_at.is_(None),
             )
         ).one_or_none()
         if row is None:
@@ -157,10 +177,13 @@ def new_key(engine: Engine, name: str) -> str:
     """A key for this user's agent. An earlier one stops working."""
     key = secrets.token_urlsafe(32)
     with Session(engine) as s:
+        user = _user(s, name)
+        if user.closed_at is not None:
+            raise AccountError(f"{name} has no access; invite them first")
         values = {"token_hash": _hash(key), "created_at": func.now()}
         s.execute(
             insert(AgentKey)
-            .values(user_id=_user(s, name).id, **values)
+            .values(user_id=user.id, **values)
             .on_conflict_do_update(index_elements=[AgentKey.user_id], set_=values)
         )
         s.commit()
@@ -189,6 +212,14 @@ def _user(s: Session, name: str) -> User:
     return user
 
 
+def note(s: Session, by: str, action: str, subject: str, now: datetime | None = None) -> None:
+    """Add to the record of changes, together with the change itself."""
+    now = now or datetime.now(UTC)
+    s.execute(
+        insert(AccountEvent).values(happened_at=now, actor=by, action=action, subject=subject)
+    )
+
+
 def _lock(s: Session, user_id: int) -> None:
     """End their sessions, password, links and authenticator."""
     for table in (UserPassword, EmailLink):
@@ -201,67 +232,139 @@ def _forget_app(s: Session, user_id: int) -> None:
         s.execute(delete(table).where(table.user_id == user_id))
 
 
-def reset_authenticator(engine: Engine, name: str) -> bool:
+def reset_authenticator(engine: Engine, name: str, by: str = COMMAND) -> bool:
     """For a user without phone and backup codes: the next sign-in connects a new app. They
     are signed out everywhere. False when no app was connected."""
     with Session(engine) as s:
         user_id = _user(s, name).id
-        had = s.get(Authenticator, user_id) is not None
+        had = s.scalar(select(Authenticator.user_id).where(Authenticator.user_id == user_id))
         _forget_app(s, user_id)
+        note(s, by, "reset the authenticator", name)
         s.commit()
-    return had
+    return had is not None
 
 
-def invite(engine: Engine, name: str, email: str) -> bool:
+def invite(engine: Engine, name: str, email: str, by: str = COMMAND) -> bool:
     """Let this address sign up and sign in as ``name``. True when the user is new.
 
     Another address than before signs the user out, and forgets the Google account and the
-    password."""
+    password. An address whose account was closed gets that account back, under its name; the
+    data of a closed account never goes to another address."""
     email = email.strip().lower()
     if not NAME.fullmatch(name):
         raise AccountError("NAME must be lowercase letters, digits and dashes, such as bela")
     if not EMAIL.fullmatch(email):
         raise AccountError("EMAIL must be an email address")
     with Session(engine) as s:
-        taken = s.scalar(select(User.name).where(User.email == email, User.name != name))
-        if taken is not None:
-            raise AccountError(f"this address already signs in as {taken!r}")
+        theirs = s.scalars(select(User).where(User.email == email)).one_or_none()
+        if theirs is not None and theirs.closed_at is not None:
+            if theirs.name != name:
+                raise AccountError(f"this address had an account; use its name, {theirs.name!r}")
+            theirs.closed_at = None
+            note(s, by, "reopened the account", name)
+            s.commit()
+            return False
+        if theirs is not None and theirs.name != name:
+            raise AccountError(f"this address already signs in as {theirs.name!r}")
         user = s.scalars(select(User).where(User.name == name)).one_or_none()
+        if user is not None and user.closed_at is not None:
+            raise AccountError(f"{name!r} is the closed account of someone else; use another name")
+        # The admin's page may not change an address: that would hand one person's data over
+        if user is not None and by != COMMAND:
+            raise AccountError(f"the name {name!r} is taken")
         new = user is None
         if user is None:
-            s.add(User(name=name, email=email))
+            s.execute(insert(User).values(name=name, email=email))
+            note(s, by, "invited", name)
         elif user.email != email:
             user.email, user.google_sub = email, None
             _lock(s, user.id)
+            note(s, by, "changed the address", name)
         s.commit()
     return new
 
 
-def sign_out(engine: Engine, name: str) -> int:
+def sign_out(engine: Engine, name: str, by: str = COMMAND) -> int:
     """End every session of this user, on all devices; how many there were."""
     with Session(engine) as s:
         user_id = _user(s, name).id
         s.execute(delete(PendingSignIn).where(PendingSignIn.user_id == user_id))
         ended = s.scalars(
-            delete(UserSession)
-            .where(UserSession.user_id == user_id)
-            .returning(UserSession.token_hash)
+            delete(UserSession).where(UserSession.user_id == user_id).returning(UserSession.user_id)
         ).all()
+        note(s, by, "signed out everywhere", name)
         s.commit()
     return len(ended)
 
 
-def uninvite(engine: Engine, name: str) -> None:
-    """No more sign-in and no agent key. The user's data stays."""
+def uninvite(engine: Engine, name: str, by: str = COMMAND, now: datetime | None = None) -> None:
+    """Close the account: no more sign-in and no agent key. The data stays for ``KEPT_FOR``."""
+    now = now or datetime.now(UTC)
     with Session(engine) as s:
         user = _user(s, name)
-        user.email = user.google_sub = None
+        if user.is_admin:
+            raise AccountError(f"{name} is an admin; take that away first: make not-admin")
+        if user.closed_at is not None or user.email is None:
+            raise AccountError(f"{name} has no access already")
+        user.closed_at, user.google_sub = now, None
         _lock(s, user.id)
         s.execute(delete(AgentKey).where(AgentKey.user_id == user.id))
+        note(s, by, "removed access", name, now)
         s.commit()
 
 
-def overview(engine: Engine, now: datetime) -> list[str]:
+# --- admins -----------------------------------------------------------------------------
+
+
+def is_admin(engine: Engine, user_id: int) -> bool:
+    with Session(engine) as s:
+        return bool(s.scalar(select(User.is_admin).where(User.id == user_id)))
+
+
+def set_admin(engine: Engine, name: str, admin: bool) -> None:
+    """Only the commands call this: the role of the Users page may not."""
+    with Session(engine) as s:
+        # Locked, so that two admins cannot take it from each other at once
+        admins = s.scalars(select(User).where(User.is_admin).with_for_update()).all()
+        user = _user(s, name)
+        if admin and (user.closed_at is not None or user.email is None):
+            raise AccountError(f"{name} has no access; invite them first")
+        if not admin and [u.id for u in admins] == [user.id]:
+            raise AccountError(f"{name} is the only admin; make another one first")
+        if user.is_admin != admin:
+            user.is_admin = admin
+            note(s, COMMAND, "made an admin" if admin else "is no admin any more", name)
+        s.commit()
+
+
+# --- the list ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Account:
+    """What the admin sees of a user: nothing they keep in JobOps."""
+
+    name: str
+    email: str | None
+    admin: bool
+    country: str  # empty until they chose one
+    google: bool
+    password: bool
+    authenticator: bool
+    sessions: int
+    key: bool
+    closed_at: datetime | None
+
+    @property
+    def signed_in_before(self) -> bool:
+        return self.google or self.password
+
+    @property
+    def kept_until(self) -> datetime | None:
+        return self.closed_at + KEPT_FOR if self.closed_at else None
+
+
+def accounts(engine: Engine, now: datetime) -> list[Account]:
     with Session(engine) as s:
         live = (
             select(func.count())
@@ -279,14 +382,48 @@ def overview(engine: Engine, now: datetime) -> list[str]:
             .outerjoin(UserPassword, UserPassword.user_id == User.id)
             .order_by(User.id)
         ).all()
+        regions: dict[int, set[str]] = {}
+        for user_id, region in s.execute(select(Onboarding.user_id, Onboarding.region)):
+            regions[user_id] = {region}
+        for user_id, places in s.execute(select(Profile.user_id, Profile.locations)):
+            regions.setdefault(user_id, set()).update(own_regions(places))
+        return [
+            Account(
+                name=user.name,
+                email=user.email,
+                admin=user.is_admin,
+                country=" and ".join(
+                    r.country for r in REGIONS.values() if r.name in regions.get(user.id, ())
+                ),
+                google=user.google_sub is not None,
+                password=bool(password),
+                authenticator=bool(app),
+                sessions=sessions,
+                key=bool(key),
+                closed_at=user.closed_at,
+            )
+            for user, sessions, key, password, app in rows
+        ]
+
+
+def events(engine: Engine, many: int = 20) -> list[AccountEvent]:
+    """The newest changes to accounts."""
+    with Session(engine) as s:
+        return list(s.scalars(select(AccountEvent).order_by(AccountEvent.id.desc()).limit(many)))
+
+
+def overview(engine: Engine, now: datetime) -> list[str]:
     return [
-        f"{user.name}: {user.email or 'not invited'}"
-        + (", never signed in" if user.email and not (user.google_sub or password) else "")
-        + (", has a password" if password else "")
-        + (", has an authenticator" if app else "")
-        + f", signed in on {sessions} browser(s)"
-        + (", has an agent key" if key else "")
-        for user, sessions, key, password, app in rows
+        f"{a.name}: closed, data kept until {a.kept_until:%Y-%m-%d}"
+        if a.kept_until
+        else f"{a.name}: {a.email or 'not invited'}"
+        + (", admin" if a.admin else "")
+        + (", never signed in" if a.email and not a.signed_in_before else "")
+        + (", has a password" if a.password else "")
+        + (", has an authenticator" if a.authenticator else "")
+        + f", signed in on {a.sessions} browser(s)"
+        + (", has an agent key" if a.key else "")
+        for a in accounts(engine, now)
     ]
 
 
@@ -294,7 +431,16 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m jobops.accounts")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    for command in ("invite", "sign-out", "uninvite", "new-key", "cancel-key", "new-phone"):
+    for command in (
+        "invite",
+        "sign-out",
+        "uninvite",
+        "new-key",
+        "cancel-key",
+        "new-phone",
+        "admin",
+        "not-admin",
+    ):
         commands.add_parser(command).add_argument("name")
     commands.choices["invite"].add_argument("email")
     args = parser.parse_args(argv)
@@ -315,7 +461,13 @@ def main(argv: list[str] | None = None) -> None:
                 )
             case "uninvite":
                 uninvite(engine, args.name)
-                print(f"{args.name} cannot sign in any more, and their agent key is cancelled")
+                print(
+                    f"{args.name} cannot sign in any more, and their agent key is cancelled. "
+                    f"Their data is deleted in {KEPT_FOR.days} days"
+                )
+            case "admin" | "not-admin":
+                set_admin(engine, args.name, args.command == "admin")
+                print(f"{args.name} is {'an' if args.command == 'admin' else 'no'} admin now")
             case "new-key":
                 key = new_key(engine, args.name)
                 print(f"The key of {args.name}'s agent, shown only now. An earlier one is off:")
