@@ -19,15 +19,14 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
-from jobops import accounts, joining, second_step
+from jobops import accounts, joining
 from jobops.accounts import AccountError
-from jobops.credentials import TooManyTries
 from jobops.outbox import Mail, send
 from jobops.settings import get_settings
 from jobops.users import admin_engine
 from jobops.web.guards import HEADERS, local_only, own_page_only
-from jobops.web.password import WAIT, Values
-from jobops.web.second_step import UNREADABLE, WRONG
+from jobops.web.password import Values
+from jobops.web.second_step import code_problem
 from jobops.web.sign_in import SIGN_IN, ask_to_sign_in, session_of
 
 log = logging.getLogger(__name__)
@@ -105,17 +104,6 @@ def users_router(
         text = str(exc)
         return page(request, me, problem=text[:1].upper() + text[1:], status=400)
 
-    def code_problem(me: Admin, form: dict[str, str]) -> tuple[str, int]:
-        """What is wrong with the admin's code, and the status of the answer."""
-        try:
-            right = second_step.confirm(system, me.id, form.get("code", ""), clock())
-        except TooManyTries:
-            log.warning("a change to an account was refused: too many codes")
-            return WAIT, 429
-        except second_step.Unreadable:
-            return UNREADABLE, 500
-        return ("", 200) if right else (WRONG, 400)
-
     def sign_in_page() -> str:
         return get_settings().jobops_app_url + SIGN_IN
 
@@ -178,7 +166,7 @@ def users_router(
     def new_phone(  # pyright: ignore[reportUnusedFunction]
         request: Request, name: str, form: Values, me: Admin = Depends(admin)
     ) -> Response:
-        problem, status = code_problem(me, form)
+        problem, status = code_problem(system, me.id, form, clock())
         if problem:
             return page(request, me, problem=problem, status=status)
         try:
@@ -193,7 +181,7 @@ def users_router(
     def remove(  # pyright: ignore[reportUnusedFunction]
         request: Request, name: str, form: Values, me: Admin = Depends(admin)
     ) -> Response:
-        problem, status = code_problem(me, form)
+        problem, status = code_problem(system, me.id, form, clock())
         if problem:
             return page(request, me, problem=problem, status=status)
         try:

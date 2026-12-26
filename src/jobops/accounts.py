@@ -173,7 +173,13 @@ def find_key(engine: Engine, key: str) -> int | None:
         return s.scalar(select(AgentKey.user_id).where(AgentKey.token_hash == _hash(key)))
 
 
-def new_key(engine: Engine, name: str) -> str:
+def key_made_at(engine: Engine, user_id: int) -> datetime | None:
+    """When this user's key was made, or None without one."""
+    with Session(engine) as s:
+        return s.scalar(select(AgentKey.created_at).where(AgentKey.user_id == user_id))
+
+
+def new_key(engine: Engine, name: str, by: str = COMMAND) -> str:
     """A key for this user's agent. An earlier one stops working."""
     key = secrets.token_urlsafe(32)
     with Session(engine) as s:
@@ -186,17 +192,20 @@ def new_key(engine: Engine, name: str) -> str:
             .values(user_id=user.id, **values)
             .on_conflict_do_update(index_elements=[AgentKey.user_id], set_=values)
         )
+        note(s, by, "made an agent key", name)
         s.commit()
     return key
 
 
-def cancel_key(engine: Engine, name: str) -> bool:
+def cancel_key(engine: Engine, name: str, by: str = COMMAND) -> bool:
     """False when there was none."""
     with Session(engine) as s:
         user_id = _user(s, name).id
         gone = s.scalars(
             delete(AgentKey).where(AgentKey.user_id == user_id).returning(AgentKey.user_id)
         ).all()
+        if gone:
+            note(s, by, "cancelled the agent key", name)
         s.commit()
         return bool(gone)
 

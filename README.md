@@ -352,7 +352,8 @@ The token is `JOBOPS_MCP_TOKEN` in `.env`. `make agent` creates it the first tim
 print it; copy it from `.env` into your agent's settings. A call with no token or a wrong one
 is refused with a 403 and a message that says so. The tailor helper sends the token by
 itself. Without a token the check is off, which the app allows only while it answers on this
-computer alone.
+computer alone. Every other user makes a key of their own under **Agent access** in the account
+menu, and sends it in place of the token; their agent reaches only their data.
 
 It has nine tools:
 
@@ -462,6 +463,9 @@ The web app cannot start an agent, so a small helper on your computer does
 ```sh
 make tailor-helper
 ```
+
+It works for the user in `JOBOPS_USER`. Another user makes a key under **Agent access** in the
+account menu and starts a helper with `make tailor-helper KEY=1`, which asks for that key.
 
 It makes one resume at a time. A job whose role has no base resume uses the one of a close role
 (Developer and Software Engineer, DevOps and SRE); without that, the button says what is missing.
