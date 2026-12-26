@@ -1,17 +1,18 @@
 {% from "_icon.html" import icon %}
 {% include "_picked.html" %}
-{% if search.skills %}
-<p class="count"><b>{{ result.matching }}</b> {{ "job matches" if result.matching == 1 else "jobs match" }} {{ search.skills | join(" or " if search.match else " + ") }}
-{%- else %}
-<p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
-{% include "_stats.html" %}
+{% include "_picks.html" %}
 <div class="toolbar">
+  {% if search.skills %}
+  <p class="count"><b>{{ result.matching }}</b> {{ "job matches" if result.matching == 1 else "jobs match" }} {{ search.skills | join(" or " if search.match else " + ") }}
+  {%- else %}
+  <p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}</p>
   {% if chips %}
   <div class="active">
-    <span>Active:</span>
+    <span>Filters:</span>
     {% for chip in chips %}
     <a href="{{ chip.url }}" aria-label="{{ chip.text }}: remove this filter">{{ chip.text }}{{ icon("close") }}</a>
     {% endfor %}
+    <a class="clear" href="{{ clear_url }}">Clear all</a>
   </div>
   {% endif %}
   <label class="sort">{{ sort.label }}
@@ -53,3 +54,4 @@
 {% else %}
 <p class="empty">No scored jobs from the last {{ result.max_age_days }} days yet. They appear after the next ingestion run, or run <code>make prescore</code>.</p>
 {% endif %}
+{% if partial %}{% with swap = true %}{% include "_stats.html" %}{% endwith %}{% endif %}

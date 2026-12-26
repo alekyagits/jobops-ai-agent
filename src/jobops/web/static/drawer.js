@@ -35,11 +35,12 @@
     return true;
   };
 
-  const openCard = async (card, from) => {
-    const id = card.closest("li").id.replace("job-", "");
+  const openCard = async (card, selector) => {
+    const from = card.closest("li").id; // job-ID in the list, pick-ID above it
+    const id = from.replace(/^\w+-/, "");
     await steppingBack?.promise; // or it would undo the step forward below
     if (!(await open(id, card.dataset.drawer))) return;
-    returnTo = { id, selector: from };
+    returnTo = { id, from, selector };
     history.pushState({ drawer: id }, "", withJob(location.href, id));
   };
 
@@ -53,12 +54,12 @@
   );
 
   document.addEventListener("click", (event) => {
-    const card = event.target.closest(".job");
+    const card = event.target.closest(".job, .pick");
     if (!card) return;
     if (event.target.closest(".peek")) return void openCard(card, ".peek");
     if (event.target.closest("a, button, details, .popover") || tappedPopover) return;
     if (String(getSelection())) return; // selecting text is not a click
-    openCard(card, "h2 a");
+    openCard(card, ":is(h2, h3) a");
   });
 
   // The work after closing is done at once. The close event can come so late that another
@@ -74,8 +75,9 @@
       history.back();
     } else history.replaceState(history.state, "", withJob(location.href, null));
     const id = returnTo?.id ?? dialog.querySelector("[data-job]")?.dataset.job;
-    const row = document.getElementById(`job-${id}`);
-    (row?.querySelector(returnTo?.selector ?? "h2 a") ?? row?.querySelector("button"))?.focus();
+    // a pick that was saved or skipped in the drawer is gone: then its row in the list
+    const row = document.getElementById(returnTo?.from) ?? document.getElementById(`job-${id}`);
+    (row?.querySelector(returnTo?.selector ?? ":is(h2, h3) a") ?? row?.querySelector("button"))?.focus();
     returnTo = null;
   };
 

@@ -1,5 +1,6 @@
+{% from "_icon.html" import icon %}
 <nav class="stats" id="stats" aria-label="Quick filters"{% if swap %} hx-swap-oob="true"{% endif %}>
   {% for tile in tiles %}
-  <a href="{{ tile.url }}"{% if tile.current %} aria-current="true"{% endif %}><span>{{ tile.label }}</span> <b>{{ tile.count }}</b></a>
+  <a class="tile-{{ tile.name }}" href="{{ tile.url }}"{% if tile.current %} aria-current="true"{% endif %}>{{ icon(tile.icon) }}<span>{{ tile.label }}</span> <b>{{ tile.count }}</b></a>
   {% endfor %}
 </nav>

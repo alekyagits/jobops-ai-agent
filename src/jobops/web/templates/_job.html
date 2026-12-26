@@ -9,7 +9,6 @@
 {% else %}
 {% set number = score_text(job.score) %}
 {% set fit = fits[id] %}
-{% set asked = years(job.experience_min, job.experience_max) %}
 {% set countries = job_countries(job) %}
 {% set places = job.locations[:3] %}
 {% set skills = skill_line(fit, job_skills.get(id, ()), search.skills) %}
@@ -35,8 +34,7 @@
         <div>
           <div class="title">
             <h2><a href="{{ job_url(id) }}">{{ job.title }}</a></h2>
-            <span class="years {{ fit.experience or 'unknown' }}">{{ icon("bag") }}{% if asked %}{{ asked }}{% if fit.experience %} · {{ experience_labels[fit.experience] }}{% endif %}{% else %}Experience not stated{% endif %}</span>
-            <time class="posted {{ freshness(job.posted_at, now) }}" datetime="{{ job.posted_at.isoformat() }}">{{ icon("clock") }}<span class="hidden-text">Posted </span>{{ days_ago(job.posted_at, now) | capitalize }}</time>
+            {% include "_badges.html" %}
             <button class="peek" type="button" aria-haspopup="dialog" aria-label="Quick view: {{ job.title }}">Quick view</button>
           </div>
           <ul class="facts">

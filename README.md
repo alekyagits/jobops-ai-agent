@@ -473,7 +473,9 @@ It makes one resume at a time. A job whose role has no base resume uses the one 
 ## Job list
 
 http://127.0.0.1:8000 lists a profile's open postings, best first. The score is the agent
-score when there is one, else the pre-score, and each job says which. Filter by role, city,
+score when there is one, else the pre-score, and each job says which. Above it are your numbers, each
+one a filter, and up to three **top picks**: the best jobs of the last 3 days with a score of 70 or
+more that you have not decided on. They are left out while you filter or search. Filter by role, city,
 work mode, lowest score and how long ago it was posted; the filters are in the address, so
 a view can be bookmarked. With several countries in
 `JOBOPS_REGIONS`, the header has a button for each, **India** and **USA**, next to the logo. A list

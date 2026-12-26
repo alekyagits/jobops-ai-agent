@@ -1,0 +1,21 @@
+{# The best new jobs, above the list. A click on one opens its drawer, like a row. #}
+{% from "_icon.html" import icon %}
+<section class="picks" id="picks" aria-label="Top picks"{% if swap %} hx-swap-oob="true"{% endif %}>
+  {% if picks %}
+  <h2>{{ icon("spark") }}Top picks <span>your best matches from the last {{ recent_days }} days</span></h2>
+  <ul>
+    {% for job in picks %}
+    {% set fit = pick_fits[job.posting_id] %}
+    <li id="pick-{{ job.posting_id }}" class="pick" data-drawer="{{ drawer_url(job.posting_id) }}">
+      <div class="pick-top">
+        <span class="initial tone-{{ company_tone(job.company) }}" aria-hidden="true">{{ job.company | trim | first | upper }}</span>
+        <strong class="{{ score_tier(job.score) }}">{{ score_text(job.score) }} match</strong>
+      </div>
+      <h3><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h3>
+      <p>{{ job.company }}{% if job.locations %} · {{ job.locations[0] }}{% if job.locations | length > 1 %} +{{ job.locations | length - 1 }}{% endif %}{% endif %}</p>
+      <div class="pick-badges">{% include "_badges.html" %}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
