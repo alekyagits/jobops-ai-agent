@@ -1,0 +1,22 @@
+{# The weekly goal: how many applications were sent since Monday, and a form to change it. #}
+{% macro form(text) %}
+  <details class="set-goal">
+    <summary>{{ text }}</summary>
+    <form class="actions" method="post" action="/tracker/goal?{{ query }}" hx-post="/tracker/goal?{{ query }}" hx-target="#tracker" hx-swap="outerHTML">
+      <label for="goal">Applications a week</label>
+      <input id="goal" name="goal" type="number" inputmode="numeric" min="1" max="{{ max_goal }}" value="{{ goal or 10 }}" required>
+      <button class="primary">Set goal</button>
+      {% if goal %}<button class="quiet" name="remove" value="1" formnovalidate>Remove goal</button>{% endif %}
+    </form>
+  </details>
+{% endmacro %}
+<section class="goal{% if goal and this_week >= goal %} reached{% endif %}" aria-label="Weekly goal">
+  {% if goal %}
+  <p><b>This week: {{ this_week }} of {{ goal }} {{ "application" if goal == 1 else "applications" }}</b> <span>{% if this_week >= goal %}{{ icon("spark") }}Goal reached. Well done!{% else %}{{ goal - this_week }} to go{% endif %}</span></p>
+  <progress value="{{ [this_week, goal] | min }}" max="{{ goal }}" aria-label="Applications this week">{{ this_week }} of {{ goal }}</progress>
+  {{ form("Change goal") }}
+  {% else %}
+  <p><b>This week: {{ this_week }} {{ "application" if this_week == 1 else "applications" }}</b> <span>A goal shows how far you are.</span></p>
+  {{ form("Set a weekly goal") }}
+  {% endif %}
+</section>

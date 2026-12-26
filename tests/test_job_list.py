@@ -23,10 +23,9 @@ from jobops.scoring.prescore import score_stale
 from jobops.scoring.rules import is_role
 from jobops.settings import INDIA
 from jobops.web import jobs
+from jobops.web.companies import COMPANY_TONES, company_tone
 from jobops.web.jobs import (
-    COMPANY_TONES,
     PICK_SCORE,
-    company_tone,
     days_ago,
     freshness,
     greeting,

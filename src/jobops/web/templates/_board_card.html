@@ -1,0 +1,41 @@
+{# One job on the board. board.js moves it by pressing its own buttons, so the same rules apply. #}
+{% set step = next_step(stage) %}
+{% macro button(to) %}
+{% set back = is_back(stage, to) %}
+{% set text = ("Back to " ~ to) if back else (to | capitalize) %}
+<button data-to="{{ to }}" formaction="/tracker/{{ job.posting_id }}/{{ to }}?{{ query }}" hx-post="/tracker/{{ job.posting_id }}/{{ to }}?{{ query }}"{% if back %} class="quiet"{% endif %} aria-label="{{ text }}: {{ job.title }}, {{ job.company }}">{{ text }}</button>
+{% endmacro %}
+<li class="board-card" id="card-{{ job.posting_id }}" draggable="true">
+  <div class="board-title">
+    <span class="initial tone-{{ company_tone(job.company) }}" aria-hidden="true">{{ job.company | trim | first | upper }}</span>
+    <div>
+      <h3><a href="/jobs/{{ job.posting_id }}?{{ query }}" draggable="false">{{ job.title }}</a></h3>
+      <p class="company">{{ job.company }}</p>
+    </div>
+  </div>
+  <p class="meta">{{ stage | capitalize }} on {{ day(job.since) }}{% if job.closed %}. The company no longer lists this job{% endif %}</p>
+  <form class="actions" method="post" hx-target="#tracker" hx-swap="outerHTML">
+    {% if step %}{{ button(step) }}{% endif %}
+    {% if moves[stage] | length > (1 if step else 0) %}
+    <details class="move">
+      <summary aria-label="Move {{ job.title }} to another stage">Move to&hellip;</summary>
+      <div>{% for to in moves[stage] if to != step %}{{ button(to) }}{% endfor %}</div>
+    </details>
+    {% endif %}
+  </form>
+  <details class="history">
+    <summary>History{% if job.posting_id in mail.by_job %} and emails{% endif %}</summary>
+    <ol>
+      {% for change in job.changes %}
+      <li><time datetime="{{ change.at.isoformat() }}">{{ day(change.at) }}</time> {{ change.after | capitalize }}{% if change.from_email %}, from an email{% endif %}</li>
+      {% endfor %}
+    </ol>
+    {% if job.posting_id in mail.by_job %}
+    <ul class="mails" aria-label="Emails">
+      {% for m in mail.by_job[job.posting_id] %}
+      <li><time datetime="{{ m.received_at.isoformat() }}">{{ day(m.received_at) }}</time> {{ mail_kinds[m.kind] }}: {{ m.subject or "(no subject)" }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </details>
+</li>

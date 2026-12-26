@@ -23,7 +23,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import urlencode, urlsplit
-from zlib import crc32
 
 import httpx2 as httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -59,6 +58,7 @@ from jobops.settings import get_settings
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.agent import agent_router, helper_command
+from jobops.web.companies import company_tone
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.password import password_router
 from jobops.web.second_step import second_step_router
@@ -129,8 +129,6 @@ EXPERIENCE_FITS = {
     "much more": "asks for more",
     "less": "below your level",
 }
-#: Colours for the letter of a company, ``.tone-0`` and on in app.css.
-COMPANY_TONES = 8
 #: Posted this many days ago or less is still marked as recent in the list.
 RECENT_DAYS = 3
 #: Skills shown on a row: those the person has, and those they miss.
@@ -383,11 +381,6 @@ def years(low: float | None, high: float | None) -> str:
 def score_text(score: float) -> str:
     """One decimal, and none for a whole number."""
     return f"{round(score, 1):g}"
-
-
-def company_tone(company: str) -> int:
-    """The same colour for a company every time, whatever else is in the list."""
-    return crc32(company.strip().casefold().encode()) % COMPANY_TONES
 
 
 def skill_line(fit: Fit, named: Sequence[str], searched: Sequence[str]) -> SkillLine:

@@ -1,4 +1,5 @@
-"""The tracker at ``/tracker`` (R8.2, JOB-50): jobs by stage, with counts and history.
+"""The tracker at ``/tracker`` (R8.2, JOB-50): a board with a column per stage, the history of
+each job, and a weekly goal (JOB-137).
 
 Every stage button redraws the whole tracker, since a move changes two stages' counts. So do
 the answers to a company's email (JOB-120).
@@ -8,9 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
@@ -18,19 +20,32 @@ from sqlalchemy import Engine
 from jobops.mail_meaning import Kind
 from jobops.mail_suggestions import accept, choose, ignore, overview
 from jobops.settings import get_settings
-from jobops.tracker import MOVES, Stage, furthest, move, tracked_jobs
+from jobops.tracker import (
+    MAX_GOAL,
+    MOVES,
+    STEPS,
+    Stage,
+    furthest,
+    move,
+    sent_since,
+    set_weekly_goal,
+    tracked_jobs,
+    week_start,
+    weekly_goal,
+)
+from jobops.web.companies import company_tone
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.visit import Visit, visits
 
-#: The order of the sections: what needs attention first, finished ones last.
-SECTIONS: tuple[Stage, ...] = (
-    "offer",
-    "interviewing",
-    "applied",
-    "saved",
-    "rejected",
-    "withdrawn",
-)
+#: The columns of the board, and what an empty one says.
+COLUMNS: dict[Stage, str] = {
+    "saved": "Jobs you save in the list wait here.",
+    "applied": "Move a job here when you have applied.",
+    "interviewing": "Interviews show up here.",
+    "offer": "Good things land here.",
+}
+#: Below the board: where the way ended.
+ENDED: dict[Stage, str] = {"rejected": "None, and that is fine.", "withdrawn": "None."}
 
 #: The answer to a click from an old tab.
 STALE = "Nothing changed: this email was answered or its job moved in the meantime."
@@ -57,6 +72,12 @@ def is_back(before: Stage, after: Stage) -> bool:
     return order.index(after) < order.index(before)
 
 
+def next_step(stage: Stage) -> Stage | None:
+    """The usual next stage, which has a button of its own on the card."""
+    to = MOVES[stage][0]
+    return to if to in STEPS and not is_back(stage, to) else None
+
+
 def number(text: str) -> int:
     """An id from an address; 404 for anything else."""
     if not (text.isascii() and text.isdigit() and len(text) <= 18):
@@ -80,6 +101,7 @@ def tracker_router(
     ) -> HTMLResponse:
         profile = me.chosen
         jobs = tracked_jobs(me.engine, profile.id)
+        now = clock()
         return templates.TemplateResponse(
             request,
             "_tracker.html" if partial else "tracker.html",
@@ -89,12 +111,22 @@ def tracker_router(
                 "query": urlencode({"profile": profile.slug}),
                 "counts": {stage: sum(j.stage == stage for j in jobs) for stage in MOVES},
                 "reached": {s: furthest(jobs, s) for s in ("applied", "interviewing", "offer")},
-                "sections": [(s, [j for j in jobs if j.stage == s]) for s in SECTIONS],
+                "columns": [
+                    (s, says, [j for j in jobs if j.stage == s]) for s, says in COLUMNS.items()
+                ],
+                "ended": [
+                    (s, says, [j for j in jobs if j.stage == s]) for s, says in ENDED.items()
+                ],
+                "goal": weekly_goal(me.engine, profile.id),
+                "max_goal": MAX_GOAL,
+                "this_week": sent_since(jobs, week_start(now, get_settings().jobops_timezone)),
                 "moves": MOVES,
                 "is_back": is_back,
+                "company_tone": company_tone,
+                "next_step": next_step,
                 "day": day,
                 "notice": notice,
-                "mail": overview(me.engine, profile.id, clock()),
+                "mail": overview(me.engine, profile.id, now),
                 "mail_kinds": MAIL_KINDS,
                 "open_unmatched": open_unmatched,
             },
@@ -124,6 +156,24 @@ def tracker_router(
                 headers=HEADERS,
             )
         return page(request, me)
+
+    @router.post("/tracker/goal", dependencies=[Depends(own_page_only)])
+    def goal(  # pyright: ignore[reportUnusedFunction]
+        request: Request,
+        goal: Annotated[str, Form()] = "",
+        remove: Annotated[str, Form()] = "",
+        me: Visit = Depends(visit),
+    ) -> Response:
+        """Set the weekly goal, or remove it."""
+        profile = me.chosen
+        if remove:
+            set_weekly_goal(me.engine, profile.id, None)
+            return answer(request, me, "Weekly goal removed.")
+        text = goal.strip()
+        if not (text.isascii() and text.isdigit() and 1 <= int(text[:9]) <= MAX_GOAL):
+            raise HTTPException(422, f"a weekly goal is a number from 1 to {MAX_GOAL}")
+        set_weekly_goal(me.engine, profile.id, int(text[:9]))
+        return answer(request, me, f"Weekly goal set to {int(text[:9])}.")
 
     @router.post("/tracker/{posting_id}/{stage}", dependencies=[Depends(own_page_only)])
     def change(
