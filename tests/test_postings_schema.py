@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,9 +19,11 @@ from jobops.sources import (
     AdzunaAdapter,
     AshbyAdapter,
     CompanyTarget,
+    EightfoldAdapter,
     GreenhouseAdapter,
     KekaAdapter,
     LeverAdapter,
+    OracleAdapter,
     WorkableAdapter,
 )
 from jobops.sources.base import SourceAdapter, SourcePosting
@@ -33,6 +36,8 @@ SAMPLES: dict[str, tuple[type[SourceAdapter], str]] = {
     "ashby": (AshbyAdapter, "ashby/job-board.json"),
     "keka": (KekaAdapter, "keka/jobs.json"),
     "workable": (WorkableAdapter, "workable/widget.json"),
+    "eightfold": (EightfoldAdapter, "eightfold/jobs.json"),
+    "oracle": (OracleAdapter, "oracle/jobs.json"),
     "adzuna": (AdzunaAdapter, "adzuna/search.json"),
 }
 
@@ -40,7 +45,10 @@ SAMPLES: dict[str, tuple[type[SourceAdapter], str]] = {
 def sample_postings(source: str) -> list[SourcePosting]:
     adapter_cls, path = SAMPLES[source]
     data = json.loads((FIXTURES / path).read_text(encoding="utf-8"))
-    return adapter_cls().parse(COMPANY, data)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+    # Eightfold and Oracle have two parts in their slug
+    target = replace(COMPANY, board_slug="jobs.example.com/example.com")
+    company = target if source in ("eightfold", "oracle") else COMPANY
+    return adapter_cls().parse(company, data)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
 
 
 def test_every_registered_adapter_has_a_sample() -> None:
@@ -87,7 +95,8 @@ def test_lever_sections_become_bullets() -> None:
     assert (devops.experience_min, devops.experience_max) == (1.0, 3.0)
 
 
-@pytest.mark.parametrize("source", sorted(set(SAMPLES) - {"adzuna"}))  # one place per result
+# Adzuna has one place per result; the other two samples are American (test_described_sources.py)
+@pytest.mark.parametrize("source", sorted(set(SAMPLES) - {"adzuna", "eightfold", "oracle"}))
 def test_locations_and_work_mode_are_parsed(source: str) -> None:
     by_id = {p.external_id: from_source(p) for p in sample_postings(source)}
     first, remote, *_ = by_id.values()

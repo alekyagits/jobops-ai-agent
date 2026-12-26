@@ -69,7 +69,7 @@ uv run python -m jobops.db revision -m "add x"     # new migration from model ch
 
 [`src/jobops/data/watchlist.yaml`](src/jobops/data/watchlist.yaml) lists the companies
 to collect from, grouped by ATS (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
-Keka). Each entry has a `name` and `board_slug`, and can be switched off with
+Keka, Eightfold, Oracle Recruiting). Each entry has a `name` and `board_slug`, and can be switched off with
 `enabled: false`. An entry with `regions: [us]` is fetched only when that region is on in
 `JOBOPS_REGIONS`; without `regions` it is always fetched. `make up` syncs it into the `company` table; after editing, run:
 
@@ -105,8 +105,9 @@ uv run python -m jobops.ingest               # every source that is switched on
 uv run python -m jobops.ingest greenhouse    # one source
 ```
 
-Greenhouse, Lever, Ashby, Keka and Workable need no key. The job lists of Keka and Workable
-are undocumented, so every response is checked against a contract; when the shape changes, that company is skipped
+Greenhouse, Lever, Ashby, Keka, Workable, Eightfold and Oracle Recruiting need no key. Eightfold
+and Oracle list jobs without descriptions, so JobOps reads each description once, at most 150 per
+company and run. All but the first three are undocumented, so every response is checked against a contract; when the shape changes, that company is skipped
 with an `ALERT source contract` error and the run carries on
 ([runbook](docs/runbooks/source-contract.md)). **Adzuna** (keyword search, one search per
 profile role and city) is off by default, because every call is metered: the free key

@@ -5,7 +5,8 @@
 #
 # Fields
 #   name        company name, unique
-#   board_slug  the company's id on its ATS (the part of the public board URL)
+#   board_slug  the company's id on its ATS (the part of the public board URL); for eightfold
+#               and oracle host/name, see src/jobops/sources/
 #   enabled     false keeps the entry but skips it in runs (default true)
 #   regions     optional: fetch it only when one of these regions is on (JOBOPS_REGIONS)
 #   note        optional: why an entry is disabled, or anything worth remembering
@@ -185,3 +186,11 @@ keka:
   # no public careers portal
   - {name: Zessta, board_slug: zessta, enabled: false, note: "careers page 403 on 2026-12-15"}
   - {name: Agilisium, board_slug: agilisium, enabled: false, note: "careers page 403 on 2026-12-15"}
+
+eightfold:
+  # added 2026-12-26 (JOB-133): host/domain
+  - {name: Netflix, board_slug: explore.jobs.netflix.net/netflix.com, regions: [us]}
+
+oracle:
+  # added 2026-12-26 (JOB-133): host/site
+  - {name: Akamai, board_slug: fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/CX_1, regions: [us]}

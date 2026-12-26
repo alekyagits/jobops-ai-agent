@@ -45,6 +45,8 @@ ATS_VALUES = (
     "smartrecruiters",
     "workable",
     "keka",
+    "eightfold",
+    "oracle",
     "unknown",
 )
 RUN_STATUSES = ("running", "succeeded", "partial", "failed")
