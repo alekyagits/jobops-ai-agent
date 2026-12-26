@@ -21,6 +21,7 @@ import asyncio
 import hashlib
 import logging
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import RawFetch, Run
 from jobops.posting_trace import Stage, trace_postings
+from jobops.regions import REGIONS, region_label
 from jobops.settings import get_settings
 from jobops.sources import ADAPTERS, PoliteClient, collect_all
 from jobops.sources.base import (
@@ -50,10 +52,12 @@ log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
 meter = metrics.get_meter(__name__)
 fetched_postings = meter.create_counter(
-    "jobops.ingest.fetched", unit="{posting}", description="Postings fetched, by source"
+    "jobops.ingest.fetched", unit="{posting}", description="Postings fetched, by source and region"
 )
 new_postings = meter.create_counter(
-    "jobops.ingest.new", unit="{posting}", description="Postings seen for the first time, by source"
+    "jobops.ingest.new",
+    unit="{posting}",
+    description="Postings seen for the first time, by source and region",
 )
 source_errors = meter.create_counter(
     "jobops.ingest.errors", unit="{error}", description="Companies that failed, by source"
@@ -61,7 +65,7 @@ source_errors = meter.create_counter(
 run_duration = meter.create_histogram(
     "jobops.ingest.run.duration",
     unit="s",
-    description="How long a run took, by trigger and status",
+    description="How long a run took, by trigger, status and regions",
     explicit_bucket_boundaries_advisory=[10, 30, 60, 120, 300, 600, 1200, 1800, 3600],
 )
 
@@ -74,8 +78,11 @@ def start_counters() -> None:
     as an increase, since there is nothing to compare it with."""
     for name, adapter in ADAPTERS.items():
         if adapter.enabled():
-            for counter in (fetched_postings, new_postings, source_errors, contract_failures):
+            for counter in (source_errors, contract_failures):
                 counter.add(0, {"source": name})
+            for counter in (fetched_postings, new_postings):
+                for region in (*REGIONS, "several", "other"):
+                    counter.add(0, {"source": name, "region": region})
 
 
 def last_success(engine: Engine) -> datetime | None:
@@ -109,8 +116,12 @@ def report_last_success(engine: Engine) -> None:
 
 def _count(report: RunReport) -> None:
     for name, result in report.results.items():
-        fetched_postings.add(result.fetched, {"source": name})
-        new_postings.add(result.new, {"source": name})
+        for counter, by_region in (
+            (fetched_postings, result.fetched_in),
+            (new_postings, result.new_in),
+        ):
+            for region, n in by_region.items():
+                counter.add(n, {"source": name, "region": region})
         source_errors.add(len(result.errors), {"source": name})
 
 
@@ -230,7 +241,11 @@ async def run_pipeline(
                 report = await _run(engine, run_id, names, work, trigger, client)
             status = report.status
         finally:
-            run_duration.record(time.monotonic() - started, {"trigger": trigger, "status": status})
+            searched = " + ".join(region.name for region in get_settings().regions)
+            run_duration.record(
+                time.monotonic() - started,
+                {"trigger": trigger, "status": status, "regions": searched},
+            )
         _count(report)
     return run_id, report
 
@@ -287,6 +302,7 @@ def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
         for p in r.postings:
             with log_context(source=name, external_id=p.external_id):  # it has no id yet
                 normalized.append(from_source(p))
+                r.fetched_in[region_label(normalized[-1].locations)] += 1
     started = time.time_ns()
     with tracer.start_as_current_span("store postings") as span:
         postings, outside = split_by_area(normalized, target_area())
@@ -301,6 +317,7 @@ def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
     for name, result in report.results.items():
         result.outside = outside.get(name, 0)
         result.new = stored.new_by_source.get(name, 0)
+        result.new_in = Counter({r: n for (s, r), n in stored.new_by_region.items() if s == name})
         result.closed = closed.get(name, 0)
     stages.append(score_after_run(engine, run_id))
     fetches = {(n, key): f for n, r in report.results.items() for key, f in r.fetches.items()}

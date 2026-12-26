@@ -48,6 +48,8 @@
 <p class="empty">No interviews yet. When a company replies, move the job to interviewing in the <a href="{{ tracker_url }}">Tracker</a>.</p>
 {% elif show %}
 <p class="empty">No {{ show }} jobs yet. Use the buttons on a job to add one.</p>
+{% elif countries_off %}
+<p class="empty">JobOps does not search for jobs in {{ countries_off | join(" or ") }} at the moment. What you saved or applied to is still in your <a href="{{ tracker_url }}">Tracker</a>.</p>
 {% else %}
 <p class="empty">No scored jobs from the last {{ result.max_age_days }} days yet. They appear after the next ingestion run, or run <code>make prescore</code>.</p>
 {% endif %}

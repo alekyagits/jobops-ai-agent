@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -26,7 +26,9 @@ help:
 	@echo discover-list - proposals to review, with the watchlist line to paste [ALL=1]
 	@echo agent - let one agent use the MCP server: make agent NAME=my-agent, or NAME=off
 	@echo tailor-helper - make the resumes asked for with the Tailor resume button
-	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [DRY=1]
+	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [REGION=us] [DRY=1]
+	@echo regions - the countries that are on, and how many jobs each has
+	@echo purge  - count the jobs of a switched-off country, YES=1 deletes them: make purge REGION=us
 	@echo backup - save the database to backups/, and to the bucket if one is set
 	@echo backups - list the backups here and in the bucket
 	@echo restore - fill an empty database: make restore FILE=name.dump [TO=new_database]
@@ -153,7 +155,13 @@ restore:
 	uv run python -m jobops.backup restore "$(FILE)" $(if $(TO),--to $(TO))
 
 replay:
-	uv run python -m jobops.replay $(if $(RUN),--run $(RUN)) $(if $(SOURCE),--source $(SOURCE)) $(if $(DRY),--dry-run)
+	uv run python -m jobops.replay $(if $(RUN),--run $(RUN)) $(if $(SOURCE),--source $(SOURCE)) $(if $(REGION),--region $(REGION)) $(if $(DRY),--dry-run)
+
+regions:
+	uv run python -m jobops.postings.area show
+
+purge:
+	uv run python -m jobops.postings.area purge --region "$(REGION)" $(if $(YES),,--dry-run)
 
 test:
 	uv run pytest

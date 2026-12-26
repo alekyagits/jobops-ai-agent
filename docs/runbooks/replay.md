@@ -12,6 +12,9 @@
 - A source changed its response shape, the adapter was fixed, and the postings from the
   runs before the fix are missing or wrong.
 
+- A country was just switched on in `JOBOPS_REGIONS`, and its jobs should show before the next run.
+  Go to [Switch a country on](switch-regions.md).
+
 ## Check
 
 1. Find the run. The latest one is used by default:
@@ -39,6 +42,8 @@
    ```sh
    make replay                       # or: uv run python -m jobops.replay --run 9
    ```
+
+   New and changed postings are pre-scored at the same time, so they show in the list at once.
 
 2. Read the summary: `stored N postings: X new, Y changed`. `changed` counts postings
    whose stored content (description, work mode, experience range, locations) changed.

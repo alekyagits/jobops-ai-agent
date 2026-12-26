@@ -16,7 +16,27 @@
     "to": "now"
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "region",
+        "label": "Jobs in",
+        "type": "custom",
+        "description": "Filters the panels with fetched and new postings.",
+        "query": "India only : india, United States only : us, Several countries : several, Other places : other",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": []
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -542,7 +562,7 @@
             "uid": "tempo"
           },
           "queryType": "traceql",
-          "query": "{ name = \"ingest run\" } | select(span.jobops.run_id, span.jobops.trigger, span.jobops.status)",
+          "query": "{ name = \"ingest run\" } | select(span.jobops.run_id, span.jobops.trigger, span.jobops.status, span.jobops.regions)",
           "limit": 20,
           "tableType": "spans",
           "spss": 1
@@ -562,15 +582,17 @@
               "Start time": 1,
               "jobops.trigger": 2,
               "jobops.status": 3,
-              "Duration": 4,
-              "Span ID": 5
+              "Duration": 5,
+              "Span ID": 6,
+              "jobops.regions": 4
             },
             "renameByName": {
               "jobops.run_id": "Run",
               "Start time": "Started",
               "jobops.trigger": "Trigger",
               "jobops.status": "Status",
-              "Span ID": "Trace"
+              "Span ID": "Trace",
+              "jobops.regions": "Countries"
             }
           }
         }
@@ -633,8 +655,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (increase(jobops_ingest_run_duration_seconds_sum[$__rate_interval])) / (sum by (status) (increase(jobops_ingest_run_duration_seconds_count[$__rate_interval])) > 0)",
-          "legendFormat": "{{status}}",
+          "expr": "sum by (status, regions) (increase(jobops_ingest_run_duration_seconds_sum[$__rate_interval])) / (sum by (status, regions) (increase(jobops_ingest_run_duration_seconds_count[$__rate_interval])) > 0)",
+          "legendFormat": "{{status}} {{regions}}",
           "range": true
         }
       ],
@@ -644,7 +666,7 @@
       "id": 9,
       "title": "Fetched per source",
       "type": "timeseries",
-      "description": "Postings each source returned, before the ones outside the target area are dropped.",
+      "description": "Postings each source returned, before the ones outside the target area are dropped. Choose countries at the top.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -702,7 +724,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (source) (increase(jobops_ingest_fetched_total[$__rate_interval])) > 0",
+          "expr": "sum by (source) (increase(jobops_ingest_fetched_total{region=~\"$region\"}[$__rate_interval])) > 0",
           "legendFormat": "{{source}}",
           "range": true
         }
@@ -713,7 +735,7 @@
       "id": 10,
       "title": "New per source",
       "type": "timeseries",
-      "description": "Postings seen for the first time.",
+      "description": "Postings seen for the first time. Choose countries at the top.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -771,8 +793,146 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (source) (increase(jobops_ingest_new_total[$__rate_interval])) > 0",
+          "expr": "sum by (source) (increase(jobops_ingest_new_total{region=~\"$region\"}[$__rate_interval])) > 0",
           "legendFormat": "{{source}}",
+          "range": true
+        }
+      ],
+      "interval": "5m"
+    },
+    {
+      "id": 17,
+      "title": "Fetched per country",
+      "type": "timeseries",
+      "description": "Postings by where the job is. One in two countries counts as several; other is every place JobOps does not know.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "barAlignment": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (region) (increase(jobops_ingest_fetched_total[$__rate_interval])) > 0",
+          "legendFormat": "{{region}}",
+          "range": true
+        }
+      ],
+      "interval": "5m"
+    },
+    {
+      "id": 18,
+      "title": "New per country",
+      "type": "timeseries",
+      "description": "Postings seen for the first time, by where the job is.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "barAlignment": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (region) (increase(jobops_ingest_new_total[$__rate_interval])) > 0",
+          "legendFormat": "{{region}}",
           "range": true
         }
       ],
@@ -789,7 +949,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -858,7 +1018,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 32,
+        "y": 40,
         "w": 12,
         "h": 8
       },
@@ -927,7 +1087,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -992,7 +1152,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -1057,7 +1217,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 56,
         "w": 24,
         "h": 9
       },

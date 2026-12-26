@@ -180,6 +180,14 @@ def _region_select(profile: ProfileChoice) -> list[Select]:
     return [Select("region", "Region", "All my countries", [(r.name, r.country) for r in own])]
 
 
+def countries_off(profile: ProfileChoice) -> list[str]:
+    """The countries of this person, when none of them is searched at the moment."""
+    on = {region.name for region in get_settings().regions}
+    if on & set(profile.regions):
+        return []
+    return [REGIONS[name].country for name in profile.regions]
+
+
 def job_countries(job: RankedJob) -> list[str]:
     """The tag of a job: where it is. Nothing while only one country is searched."""
     if len(get_settings().regions) < 2:
@@ -456,6 +464,7 @@ def jobs_router(
                     + ([opened.job.posting_id] if opened else []),
                 ),
                 "result": result,
+                "countries_off": countries_off(profile),
                 "drawer": drawer(me, profile, opened) if opened else None,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
                 "url": url,

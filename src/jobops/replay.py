@@ -9,11 +9,18 @@ ones or mark anything as seen now: an old run says nothing about what is live to
 That stays with real runs (``jobops.postings.lifecycle``). Running the same replay twice
 changes nothing the second time.
 
+After a region was switched on, ``--region`` finds its postings in the stored responses, so
+they appear without waiting for the next run (JOB-114). Boards that were not asked while it was
+off have no response yet; the next run brings those.
+
+New and changed postings are pre-scored at once, because only scored ones are listed.
+
 Raw responses are kept for ``JOBOPS_RETENTION_DAYS`` (JOB-34), so only recent runs can
 be replayed. See docs/runbooks/replay.md.
 
     python -m jobops.replay                    # latest run
     python -m jobops.replay --run 9 --source lever
+    python -m jobops.replay --region us        # only postings in one region
     python -m jobops.replay --dry-run          # parse only, write nothing
 """
 
@@ -32,8 +39,10 @@ from sqlalchemy.orm import Session
 from jobops.db.models import Company, RawFetch, Run
 from jobops.ingest import raw_fetches_for
 from jobops.postings import NormalizedPosting, from_source
-from jobops.postings.area import split_by_area, target_area
+from jobops.postings.area import region_area, split_by_area, target_area
 from jobops.postings.dedupe import StoreReport, store_postings
+from jobops.regions import REGIONS
+from jobops.scoring.prescore import score_stale
 from jobops.sources import ADAPTERS, CompanyTarget
 
 log = logging.getLogger(__name__)
@@ -55,6 +64,7 @@ class ReplayReport:
     skipped: int = 0  # error responses (not 200) or sources without an adapter
     outside: Counter[str] = field(default_factory=Counter[str])  # not stored (JOB-60)
     stored: StoreReport | None = None
+    scored: int = 0  # pre-scores written
 
 
 def latest_run(engine: Engine) -> int | None:
@@ -68,8 +78,11 @@ def replay_run(
     run_id: int | None = None,
     source: str | None = None,
     dry_run: bool = False,
+    region: str | None = None,
 ) -> ReplayReport:
-    """Re-parse one run's stored responses (optionally one source) and upsert them."""
+    """Re-parse one run's stored responses and upsert them, optionally only one source, or only
+    postings in one region, which must be switched on."""
+    area = target_area() if region is None else region_area(region)
     if source is not None and source not in ADAPTERS:
         raise ValueError(f"no adapter for {source!r}; known: {sorted(ADAPTERS)}")
     newest = latest_run(engine)
@@ -92,6 +105,8 @@ def replay_run(
         span.set_attribute("jobops.dry_run", dry_run)
         if source:
             span.set_attribute("jobops.source", source)
+        if region:
+            span.set_attribute("jobops.region", region)
         with Session(engine) as s:
             companies = {
                 c.id: (c.name, c.board_slug or "")
@@ -121,12 +136,13 @@ def replay_run(
                 continue
             report.parsed[fetch.source] += len(normalized)
             postings += normalized
-        postings, report.outside = split_by_area(postings, target_area())
+        postings, report.outside = split_by_area(postings, area)
         span.set_attribute("jobops.outside", sum(report.outside.values()))
         if not dry_run:
             report.stored = store_postings(engine, postings, run_id, replay=True)
             span.set_attribute("jobops.new", report.stored.new)
             span.set_attribute("jobops.changed", report.stored.changed)
+            report.scored = score_stale(engine).scored
         span.set_attribute("jobops.parsed", sum(report.parsed.values()))
         span.set_attribute("jobops.unreadable", len(report.unreadable))
     return report
@@ -138,6 +154,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--run", type=int, help="run id (default: the latest run)")
     p.add_argument("--source", help=f"one source ({', '.join(ADAPTERS)})")
+    p.add_argument("--region", help=f"only postings in one region ({', '.join(REGIONS)})")
     p.add_argument("--dry-run", action="store_true", help="parse only, write nothing")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
@@ -146,7 +163,7 @@ def main(argv: list[str] | None = None) -> None:
 
     engine = make_engine()
     try:
-        r = replay_run(engine, a.run, a.source, a.dry_run)
+        r = replay_run(engine, a.run, a.source, a.dry_run, a.region)
     except (NothingToReplay, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
     finally:
@@ -166,6 +183,7 @@ def main(argv: list[str] | None = None) -> None:
         print(
             f"  stored {r.stored.postings} postings: {r.stored.new} new, {r.stored.changed} changed"
         )
+        print(f"  {r.scored} pre-scores written")
     for line in r.unreadable:
         print(f"  unreadable: {line}")
 

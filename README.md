@@ -177,6 +177,27 @@ uv run python -m jobops.postings.area purge --dry-run   # what would be deleted
 uv run python -m jobops.postings.area purge             # delete now
 ```
 
+### Regions
+
+`JOBOPS_REGIONS` in `.env` says which countries JobOps searches. After a change, run `make up`.
+
+| Value | Searches |
+| --- | --- |
+| `["india"]` | India (the default) |
+| `["us"]` | the United States |
+| `["india", "us"]` | both |
+
+```sh
+make regions                  # which are on, and how many jobs each has
+make replay REGION=us         # after switching on: its jobs from the latest run, without waiting
+make purge REGION=us          # after switching off: count what would be deleted
+make purge REGION=us YES=1    # delete it
+```
+
+Switching a country off hides its jobs at once and deletes nothing: switch it on again and they are
+back. Jobs you saved or applied to stay in the Tracker either way, and a purge never deletes them.
+See the [runbook](docs/runbooks/switch-regions.md).
+
 ### Skills
 
 Each posting's skills are read from its title and description using the taxonomy in

@@ -15,6 +15,7 @@ import asyncio
 import logging
 import time
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -149,6 +150,9 @@ class SourceResult:
     outside: int = 0
     #: Requests sent this run, retries included (the Adzuna call budget counts these).
     calls: int = 0
+    #: ``fetched`` and ``new`` by region, for the metrics (JOB-114).
+    fetched_in: Counter[str] = field(default_factory=Counter[str])
+    new_in: Counter[str] = field(default_factory=Counter[str])
     #: When each posting was fetched, by external id (for its trace).
     fetches: dict[str, Stage] = field(default_factory=dict[str, Stage])
 

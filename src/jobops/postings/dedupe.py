@@ -34,6 +34,7 @@ from sqlalchemy.sql.dml import ReturningInsert
 from jobops.db.models import Company, Posting, PostingSource
 from jobops.posting_trace import Touched
 from jobops.postings.schema import NormalizedPosting
+from jobops.regions import region_label
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +99,8 @@ class StoreReport:
     reposted: int = 0  # existing postings listed again under a new id
     changed: int = 0  # existing postings whose stored content changed
     new_by_source: Counter[str] = field(default_factory=Counter[str])
+    #: The same by source and region (``jobops.regions.region_label``)
+    new_by_region: Counter[tuple[str, str]] = field(default_factory=Counter[tuple[str, str]])
     touched: list[Touched] = field(default_factory=list[Touched])  # new, reposted or changed
 
 
@@ -136,7 +139,10 @@ def store_postings(
                 if inserted:
                     created.add(posting_id)
                     report.new += 1
-                    report.new_by_source[_best(groups[fp]).source] += 1
+                    source = _best(groups[fp]).source
+                    places = [label for p in groups[fp] for label in p.locations]
+                    report.new_by_source[source] += 1
+                    report.new_by_region[source, region_label(places)] += 1
         reposted = [] if replay else _relisted(s, groups, ids, created)
 
         listings = {
