@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     jobops_smtp_port: int = Field(default=465, ge=1, le=65535)
     jobops_smtp_user: str = Field(default="", pattern=r"^([^@\s<>]+@[^@\s<>]+)?$")
     jobops_smtp_password: SecretStr = SecretStr("")
+    #: Anyone may ask for an account, and the admin accepts or refuses (JOB-128). Off: only
+    #: people who were invited first can sign up.
+    jobops_open_sign_up: bool = True
     #: Encrypts the authenticator secrets in the database (JOB-123). ``make secret-key``
     #: creates it; with another key, every user has to connect their app again.
     jobops_secret_key: SecretStr = SecretStr("")

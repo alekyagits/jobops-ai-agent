@@ -111,6 +111,7 @@ def site(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
         "JOBOPS_MCP_TOKEN": TOKEN,
         "JOBOPS_APP_URL": HOME,
         "JOBOPS_USER": "owner",
+        "JOBOPS_OPEN_SIGN_UP": "false",  # with it on: test_admin.py
     }
     google = {"JOBOPS_GOOGLE_CLIENT_ID": "", "JOBOPS_GOOGLE_CLIENT_SECRET": ""}
     for name, value in (SMTP | switches | google).items():

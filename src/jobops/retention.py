@@ -11,6 +11,10 @@ Deletes, once a day:
 A dry run counts the rows and the space their bodies take, before anything is deleted.
 Postgres reuses the freed space for new rows; the table file itself does not shrink.
 
+* accounts closed more than 60 days ago (``jobops.accounts``, JOB-128), with everything that
+  belongs to them, also the jobs that only they added by hand;
+* requests to join that nobody answered for 30 days.
+
 Open postings and ``run`` rows are never deleted here.
 
 **Tracked postings are never deleted.** Any table that points at ``posting`` with a
@@ -44,13 +48,25 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    update,
 )
 
-from jobops.db.models import Posting, RawFetch
+from jobops.db.models import (
+    AccessRequest,
+    AccountEvent,
+    Posting,
+    PostingSource,
+    RawFetch,
+    User,
+)
 from jobops.settings import get_settings
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
+
+#: The data of an account whose access was removed, and a request nobody answered (JOB-128)
+KEPT_FOR = timedelta(days=60)
+REQUEST_LASTS = timedelta(days=30)
 
 #: Child tables that belong to a posting and go with it, so they do not protect it.
 OWNED_BY_POSTING = frozenset(
@@ -69,6 +85,7 @@ class RetentionReport:
     raw_bytes: int = 0  # stored size of the raw responses deleted
     raw_kept: int = 0  # raw responses that stay
     raw_kept_bytes: int = 0
+    accounts: int = 0  # closed accounts deleted
 
 
 def tracking_references(conn: Connection) -> list[tuple[str, str]]:
@@ -142,13 +159,26 @@ def purge(
         else:
             postings = conn.execute(delete(Posting).where(deletable)).rowcount
             raw = conn.execute(delete(RawFetch).where(old_raw)).rowcount
+            conn.execute(
+                delete(AccessRequest).where(AccessRequest.created_at < now - REQUEST_LASTS)
+            )
+        accounts = _closed_accounts(conn, now, dry_run)
         span.set_attribute("jobops.retention.postings", postings)
         span.set_attribute("jobops.retention.raw_fetches", raw)
         span.set_attribute("jobops.retention.raw_bytes", raw_bytes)
         span.set_attribute("jobops.retention.kept_tracked", kept)
         span.set_attribute("jobops.retention.dry_run", dry_run)
     report = RetentionReport(
-        cutoff, postings, raw, kept, dry_run, raw_cutoff, raw_bytes, raw_kept, raw_kept_bytes
+        cutoff,
+        postings,
+        raw,
+        kept,
+        dry_run,
+        raw_cutoff,
+        raw_bytes,
+        raw_kept,
+        raw_kept_bytes,
+        accounts,
     )
     log.info(
         "retention%s: %d closed postings older than %s; %d tracked kept; "
@@ -163,7 +193,34 @@ def purge(
         raw_kept,
         megabytes(raw_kept_bytes),
     )
+    if accounts:
+        log.info("retention: %d closed accounts%s", accounts, " (dry run)" if dry_run else "")
     return report
+
+
+def _closed_accounts(conn: Connection, now: datetime, dry_run: bool) -> int:
+    """Delete the accounts whose time is over; how many there are."""
+    over = conn.execute(
+        select(User.id, User.name).where(User.closed_at < now - KEPT_FOR).with_for_update()
+    ).all()
+    if dry_run or not over:
+        return len(over)
+    ids, names = [row.id for row in over], [row.name for row in over]
+    by_hand = list(
+        conn.scalars(select(PostingSource.posting_id).where(PostingSource.added_by.in_(ids)))
+    )
+    conn.execute(delete(User).where(User.id.in_(ids)))  # their data goes with them
+    conn.execute(
+        delete(Posting).where(
+            Posting.id.in_(by_hand),
+            ~exists().where(PostingSource.posting_id == Posting.id),
+        )
+    )
+    for column in (AccountEvent.subject, AccountEvent.actor):
+        conn.execute(
+            update(AccountEvent).where(column.in_(names)).values({column: "a deleted account"})
+        )
+    return len(over)
 
 
 def megabytes(size: int) -> str:
@@ -193,7 +250,8 @@ def main(argv: list[str] | None = None) -> None:
         f"{verb} {r.postings} closed postings closed before {r.cutoff:%Y-%m-%d %H:%M} UTC; "
         f"kept {r.kept_tracked} tracked\n"
         f"{verb} {r.raw_fetches} raw responses ({megabytes(r.raw_bytes)}) fetched before "
-        f"{raw_cutoff:%Y-%m-%d %H:%M} UTC; {r.raw_kept} ({megabytes(r.raw_kept_bytes)}) stay"
+        f"{raw_cutoff:%Y-%m-%d %H:%M} UTC; {r.raw_kept} ({megabytes(r.raw_kept_bytes)}) stay\n"
+        f"{verb} {r.accounts} accounts closed more than {KEPT_FOR.days} days ago"
     )
 
 

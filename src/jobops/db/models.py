@@ -24,6 +24,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -64,7 +65,10 @@ class User(Base):
     """A person who uses JobOps (JOB-100). ``user`` alone is a reserved word in SQL."""
 
     __tablename__ = "app_user"
-    __table_args__ = (CheckConstraint("email = lower(email)", name="email"),)
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="email"),
+        CheckConstraint("NOT (is_admin AND closed_at IS NOT NULL)", name="open_admin"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
@@ -72,7 +76,48 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
     #: The permanent id of the Google account, from its first sign-in on
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    #: May use the Users page (JOB-128). Only a command can change it
+    is_admin: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    #: Access was removed: nobody signs in, and the data is deleted some time later
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AccessRequest(Base):
+    """Someone who wants an account (``jobops.joining``, JOB-128). ``token_hash`` is of the
+    link in their email; once it is used, ``proven_at`` is set and the admin can answer."""
+
+    __tablename__ = "access_request"
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="email"),
+        Index(
+            "uq_access_request_proven_email",
+            "email",
+            unique=True,
+            postgresql_where=text("proven_at IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(254))
+    password_hash: Mapped[str | None] = mapped_column(String(200))
+    google_sub: Mapped[str | None] = mapped_column(String(255))
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    proven_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AccountEvent(Base):
+    """Who changed which account, and when (JOB-128). Names only, so that it can stay when
+    an account is deleted."""
+
+    __tablename__ = "account_event"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    happened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(64))
+    subject: Mapped[str] = mapped_column(String(64))
 
 
 class UserSession(Base):

@@ -20,6 +20,7 @@ from jobops.scoring.ranking import ProfileChoice, list_profiles
 from jobops.settings import get_settings
 from jobops.users import Person, UnknownUser, current_person, engine_for
 from jobops.web.sign_in import ask_to_sign_in, session_of
+from jobops.web.users import waiting_for
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ def visits(system: Engine) -> Callable[[Request], Visit]:
                 raise ask_to_sign_in(request)
             user_id, name = session
             request.state.signed_in = name  # base.html shows it with the sign-out button
+            request.state.waiting = waiting_for(system, user_id)
             return Person(user_id, name, engine_for(system, user_id))
         try:
             return current_person(system)

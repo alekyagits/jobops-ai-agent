@@ -126,6 +126,7 @@ def switch_on(monkeypatch: pytest.MonkeyPatch, **more: str) -> None:
         "JOBOPS_USER": "owner",
         "JOBOPS_APP_URL": HOME,
         "JOBOPS_AGENT": "test-agent",
+        "JOBOPS_OPEN_SIGN_UP": "false",  # with it on: test_admin.py
     }
     for name, value in (values | more).items():
         monkeypatch.setenv(name, value)

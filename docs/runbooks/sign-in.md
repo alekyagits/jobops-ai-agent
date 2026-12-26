@@ -2,7 +2,7 @@
 
 - **Applies to:** `jobops.accounts`, `jobops.credentials`, `jobops.second_step`, `jobops.outbox`,
   `jobops.web.sign_in`, the MCP server's keys
-- **Last checked:** 2026-12-25 (JOB-123)
+- **Last checked:** 2026-12-26 (JOB-128)
 
 ## Symptoms
 
@@ -14,7 +14,7 @@
 ## Switch it on
 
 There are two ways to sign in, and you can use one or both: **with Google**, and **with a
-password**. Both need an invite, and both then ask for a code from an authenticator app.
+password**. Both need an account, from an invite or a request you accepted, and both then ask for a code from an authenticator app.
 
 First create the key that protects the authenticator secrets. With sign-in on, the app does not
 start without it:
@@ -98,6 +98,30 @@ From then on every sign-in asks for a code. Agents are not affected: they use th
   make new-phone NAME=bela
   ```
 
+## The Users page
+
+An admin has a **Users** link at the top of every page. The first user, `owner`, is one. The page
+shows each account, who is signed in, who waits for an answer, and the latest changes. It does not
+show anybody's resume, applications, notes or emails.
+
+- **Someone asks to join:** they press **Sign up**, open the link in their email and type their
+  password once more. Then they appear under **Waiting for your answer**. Accept only people you
+  know. They get an email when you accept, and none when you refuse.
+- **Invite someone:** they sign up with that address and do not wait.
+- **Remove access:** needs a code from your own authenticator. They are signed out at once. Their
+  data is deleted after 60 days. If they ask again before that with the same address and you
+  accept, they have everything back.
+- **New authenticator:** the same as `make new-phone`, and also needs your code.
+
+Only a command makes someone an admin or takes it away, and the last admin stays one:
+
+```sh
+make admin NAME=bela
+make not-admin NAME=bela
+```
+
+To let only invited people sign up, put `JOBOPS_OPEN_SIGN_UP=false` in `.env` and run `make up`.
+
 ## A new user's first pages
 
 A user without a profile sees **Get started**: they pick a country, places and ways to work, then
@@ -136,6 +160,7 @@ docker compose logs app --since 10m | grep -E "sign-in|email"  # what went wrong
 | Google: `redirect_uri_mismatch` | The address under **Authorized redirect URIs** is not exactly `JOBOPS_APP_URL` plus `/sign-in/google/callback` |
 | Google: `access_denied`, "has not completed the verification process" | Add the address under **Audience**, **Test users** |
 | Google: `invalid_client`; JobOps: "Google did not accept this sign-in" | Copy the client id and secret again, then `make up` |
+| Someone asked to join and is not on the Users page | They have to open the link in the email first, within 30 minutes. After many requests at once, ask them to sign up again 15 minutes later |
 | "This Google account is not invited" | `make users` shows the invited addresses; use the main address of the account, not an alias |
 | The same, for a user who signed in before | They use another account now. `make uninvite NAME=...`, then invite them again |
 | No activation or reset email | Look in spam. Then check `make users` for the address, `make email-test TO=...`, and the log for `an email was not sent` |
@@ -152,7 +177,7 @@ docker compose logs app --since 10m | grep -E "sign-in|email"  # what went wrong
 make sign-out NAME=bela           # ends every session of this user at once
 make new-phone NAME=bela          # the same, and the lost phone no longer gives valid codes
 make agent-key NAME=bela          # replaces their key
-make uninvite NAME=bela           # no sign-in and no key; the data stays
+make uninvite NAME=bela           # no sign-in and no key; the data is deleted after 60 days
 ```
 
 For `JOBOPS_MCP_TOKEN`, delete the line in `.env` and run `make agent NAME=...`. If the client
@@ -169,6 +194,7 @@ Open JobOps in a private window: it shows the sign-in page. After the code, your
 
 ## Related
 
+- [ADR 0017: An admin decides who joins](../adr/0017-an-admin-decides-who-joins.md)
 - [ADR 0016: People can make their profile on the web](../adr/0016-people-can-make-their-profile-on-the-web.md)
 - [ADR 0015: Uploaded resumes are read in a process of their own](../adr/0015-uploaded-resumes-are-read-in-a-process-of-their-own.md)
 - [ADR 0014: A code at every sign-in](../adr/0014-a-code-at-every-sign-in.md)

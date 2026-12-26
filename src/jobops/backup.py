@@ -22,7 +22,7 @@ from sqlalchemy.engine import URL, make_url
 from jobops.bucket import Bucket, BucketError, bucket_from
 from jobops.retention import megabytes
 from jobops.settings import get_settings
-from jobops.users import create_role
+from jobops.users import create_roles
 
 FOLDER = Path("backups")
 PREFIX = "jobops-"
@@ -177,7 +177,7 @@ def restore(path: Path, url: URL) -> dict[str, int]:
     engine = create_engine(url)
     try:
         with engine.begin() as conn:
-            create_role(conn)
+            create_roles(conn)
     finally:
         engine.dispose()
     run_tool(

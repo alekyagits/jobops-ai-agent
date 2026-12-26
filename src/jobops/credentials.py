@@ -1,13 +1,13 @@
 """Accounts with an email address and a password (JOB-122, ADR 0013).
 
 1. ``sign_up`` keeps the new password's hash with a one-time link, and gives the email with
-   that link. The account is not open yet.
+   that link. The account is not open yet. Someone who has none asks (``jobops.joining``).
 2. ``activate`` needs the link and the same password again. The link proves the address, and
    the password that this person asked for the link: otherwise someone could sign up with
    another person's address, and that person's click would open it for them.
 3. ``sign_in`` checks the password. ``forgot`` and ``reset`` replace it by another link.
 
-Only invited addresses get an email. The pages say the same to everyone, and unknown
+The pages say the same to everyone, and unknown
 addresses take as long, so nobody can find out who has an account.
 
 Tries are counted for each address before the password is checked. After ``TRIES`` of them the
@@ -41,7 +41,7 @@ class TooManyTries(Exception):
     """This address has to wait before the next try."""
 
 
-def _hash(text: str) -> str:
+def hash_of(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -53,16 +53,16 @@ def count_try(engine: Engine, key: str, now: datetime, limit: int = TRIES) -> No
     """Count this try, or refuse it. Counted first, so that parallel ones do not slip by."""
     with Session(engine) as s:
         s.execute(delete(SignInTry).where(SignInTry.tried_at <= now - TRIES_WITHIN))
-        s.add(SignInTry(key=_hash(key), tried_at=now))
+        s.add(SignInTry(key=hash_of(key), tried_at=now))
         s.flush()
-        tries = s.scalar(select(func.count()).where(SignInTry.key == _hash(key))) or 0
+        tries = s.scalar(select(func.count()).where(SignInTry.key == hash_of(key))) or 0
         s.commit()
     if tries > limit:
         raise TooManyTries
 
 
 def forget_tries(s: Session, key: str) -> None:
-    s.execute(delete(SignInTry).where(SignInTry.key == _hash(key)))
+    s.execute(delete(SignInTry).where(SignInTry.key == hash_of(key)))
 
 
 def _new_link(
@@ -76,7 +76,7 @@ def _new_link(
     token = secrets.token_urlsafe(32)
     s.add(
         EmailLink(
-            token_hash=_hash(token),
+            token_hash=hash_of(token),
             user_id=user_id,
             purpose=purpose,
             password_hash=password_hash,
@@ -90,7 +90,7 @@ def _find_link(s: Session, token: str, purpose: str, now: datetime) -> EmailLink
     return s.scalars(
         select(EmailLink)
         .where(
-            EmailLink.token_hash == _hash(token),
+            EmailLink.token_hash == hash_of(token),
             EmailLink.purpose == purpose,
             EmailLink.created_at > now - LINK_LASTS,
         )
@@ -121,17 +121,23 @@ def _account(s: Session, email: str) -> tuple[int, str | None] | None:
     row = s.execute(
         select(User.id, UserPassword.password_hash)
         .outerjoin(UserPassword, UserPassword.user_id == User.id)
-        .where(User.email == _clean(email))
+        .where(User.email == _clean(email), User.closed_at.is_(None))
     ).one_or_none()
     return None if row is None else (row[0], row[1])
+
+
+def has_account(engine: Engine, email: str) -> bool:
+    with Session(engine) as s:
+        return _account(s, email) is not None
 
 
 FOOTER = "\nIf you did not ask for this, ignore this email. Nothing changes.\n"
 
 
-def sign_up(engine: Engine, email: str, password: str, address: str, now: datetime) -> Mail | None:
+def sign_up(
+    engine: Engine, email: str, password_hash: str, address: str, now: datetime
+) -> Mail | None:
     """The email to send, if any. ``address`` is where the link leads, without the token."""
-    password_hash = hash_password(password)  # first, so that it takes as long for everyone
     with Session(engine) as s:
         account = _account(s, email)
         if account is None:

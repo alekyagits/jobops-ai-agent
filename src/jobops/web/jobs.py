@@ -61,6 +61,7 @@ from jobops.web.sign_in import sign_in_router
 from jobops.web.start import start_router
 from jobops.web.tailor import tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
+from jobops.web.users import users_router
 from jobops.web.visit import Visit, visits
 
 HERE = Path(__file__).parent
@@ -296,6 +297,8 @@ def _signed_in(request: Request) -> dict[str, Any]:
     settings = get_settings()
     return {
         "signed_in": getattr(request.state, "signed_in", None),
+        "requests_waiting": getattr(request.state, "waiting", None),  # a number for admins
+        "open_sign_up": settings.jobops_open_sign_up,
         "with_google": settings.google_sign_in_on,
         "with_password": settings.password_sign_in_on,
     }
@@ -625,6 +628,7 @@ def jobs_router(
     router.include_router(sign_in_router(system, templates, clock, google))
     router.include_router(password_router(system, templates, clock, post))
     router.include_router(second_step_router(system, templates, clock))
+    router.include_router(users_router(system, templates, clock, post))
     router.include_router(start_router(system, templates, clock))
     router.include_router(tailor_router(system, templates, clock))
 
