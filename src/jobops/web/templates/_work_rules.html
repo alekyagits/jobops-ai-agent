@@ -1,0 +1,8 @@
+{# Who may take the job, in the posting's own words. #}
+{% set rules = work_rules.get(job.posting_id, ()) %}
+{% if rules %}
+<div class="notice knockouts">
+  <strong>Check this before you apply</strong>
+  <ul>{% for rule in rules %}<li>{{ rule.label }}<span class="meta">The posting says: "{{ rule.quote }}"</span></li>{% endfor %}</ul>
+</div>
+{% endif %}

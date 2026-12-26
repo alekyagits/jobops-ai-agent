@@ -7,6 +7,7 @@
 <ul class="facts">{% include "_facts.html" %}</ul>
 {% if job.closed %}<p class="notice">This posting is closed: the company no longer lists it.</p>{% endif %}
 {% with link = web_link(job.apply_url) %}{% if link %}<p><a class="open" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open the original posting</a></p>{% endif %}{% endwith %}
+{% include "_work_rules.html" %}
 {% include "_decision.html" %}
 
 <section class="tailored" aria-labelledby="resume-heading">

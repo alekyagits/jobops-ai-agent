@@ -456,6 +456,12 @@ jobs that name both. `&match=any` lists those that name at least one, most match
 together with the filters. `/skills/suggest?q=ter` returns the skills that fit what is typed, with the
 number of jobs in the list that have each.
 
+US jobs that say who may take them have a label: US citizens only, US citizens or green card only,
+security clearance, no visa sponsorship, or US work authorization needed. The job's page quotes the
+sentence. The label is a hint: JobOps can miss an unusual wording, so read the posting. If you need a
+visa sponsor, tick it on the My details page, or set `visa_sponsorship_needed: true` in the profile
+file: jobs that are closed to you then score lower, but stay in the list.
+
 A job's title opens its card: the score of each part with its reason, the skills you have and
 the ones your profile does not show, where it is listed, and the description. With an agent
 score it also says why, and what the pre-score was.

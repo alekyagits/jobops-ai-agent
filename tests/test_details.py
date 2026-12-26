@@ -474,3 +474,31 @@ def test_a_form_of_another_website_is_refused(people: People) -> None:
 def test_the_date_of_a_draft_counts(draft: Draft) -> None:
     with pytest.raises(NotReady):
         check(draft, date(2024, 1, 1))
+
+
+def test_the_visa_setting_is_only_for_the_us(
+    people: People, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = people.uploaded("asha")
+    assert 'name="sponsorship"' not in client.get("/start/check").text
+
+    monkeypatch.setenv("JOBOPS_REGIONS", '["india", "us"]')
+    get_settings.cache_clear()
+    places = onboarding.locations("us", ["United States"], ["remote"])
+    engine = engine_for(people.engine, people.ids["asha"])
+    onboarding.save_places(engine, people.ids["asha"], "us", places, NOW)
+    form = fields(client.get("/start/check").text)
+    assert "sponsorship" not in form  # nobody is assumed to need a visa
+    client.post("/start/check", data=form | {"do": "confirm"})
+    made = people.profile("asha")
+    assert made is not None and not made.visa_sponsorship_needed
+
+    client.post("/start/check", data=form | {"sponsorship": "on", "do": "confirm"})
+    changed = people.profile("asha")
+    assert changed is not None and changed.visa_sponsorship_needed
+    assert changed.content_sha256 != made.content_sha256
+    again = fields(client.get("/start/check").text)
+    assert "sponsorship" in again  # still ticked
+    client.post("/start/check", data=form | {"do": "confirm"})
+    last = people.profile("asha")
+    assert last is not None and not last.visa_sponsorship_needed

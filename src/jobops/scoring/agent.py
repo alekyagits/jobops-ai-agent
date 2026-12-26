@@ -30,9 +30,10 @@ from jobops.llm import Author, LLMJob, UnknownTask
 from jobops.posting_trace import posting_span
 from jobops.postings.area import own_regions, switched_on
 from jobops.postings.location import region_of_place
+from jobops.postings.work_rules import closed_to_visas, job_rules
 from jobops.regions import REGIONS
 from jobops.scoring.listed import for_regions, is_listed
-from jobops.scoring.rules import DIMENSIONS, freshness_fit
+from jobops.scoring.rules import DIMENSIONS, NO_VISA, NO_VISA_ROLE, freshness_fit
 
 log = logging.getLogger(__name__)
 
@@ -267,6 +268,14 @@ class ScoreJob(LLMJob[ScoreResult]):
         now: datetime,
     ) -> float:
         ratings: dict[str, Rating] = {d: getattr(result, d) for d in RATED}
+        if profile.visa_sponsorship_needed and closed_to_visas(
+            job_rules(posting.locations, posting.description_text, own_regions(profile.locations))
+        ):  # the same rule as in the pre-score, whatever the model made of it
+            role = ratings["role_fit"]
+            ratings["role_fit"] = Rating(
+                rating=round(role.rating * NO_VISA_ROLE), note=f"{NO_VISA}; {role.note}"[:300]
+            )
+            ratings["location"] = Rating(rating=0, note=NO_VISA)
         fraction, note = freshness_fit(posting.posted_at or posting.first_seen_at, now)
         ratings["freshness"] = Rating(rating=round(fraction * 100), note=note)
         points = {

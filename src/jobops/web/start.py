@@ -190,6 +190,7 @@ def start_router(
         request: Request,
         me: Visit,
         draft: Draft,
+        region: str,
         problems: dict[str, str] | None = None,
         saved_now: bool = False,
     ) -> HTMLResponse:
@@ -199,6 +200,7 @@ def start_router(
             "start_check.html",
             400 if problems else 200,
             draft=draft,
+            in_the_us=region == "us",
             problems=problems or {},
             families=families(),
             saved_now=saved_now,
@@ -210,7 +212,9 @@ def start_router(
         if saved is None or not saved.resume_text:
             return go(START if saved is None else RESUME)
         draft = details.draft_of(saved, clock().date())
-        return check_page(request, me, draft, saved_now="saved" in request.query_params)
+        return check_page(
+            request, me, draft, saved.region, saved_now="saved" in request.query_params
+        )
 
     @router.post(CHECK, dependencies=posted)
     async def check(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -240,7 +244,7 @@ def start_router(
         try:
             slug = details.confirm(me.engine, me.user_id, draft, now)
         except NotReady as exc:
-            return check_page(request, me, draft, exc.problems)
+            return check_page(request, me, draft, saved.region, exc.problems)
         log.info("a profile was made on the web", extra={"user_id": me.user_id})
         try:
             score_stale(system, [slug], now=now)

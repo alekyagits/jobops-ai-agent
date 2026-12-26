@@ -92,6 +92,7 @@ def from_form(form: Mapping[str, list[str]]) -> Draft:
     draft: Draft = {name: one(name, name) for name in TEXTS}
     draft |= {name: many(name, name) for name in LINES if name != "points"}
     draft["roles"] = [name for name in families() if name in form.get("roles", [])]
+    draft["sponsorship"] = "sponsorship" in form
     for block, fields in BLOCKS.items():
         numbers = {
             int(m.group(1)) for key in form if (m := re.fullmatch(rf"{block}-(\d{{1,3}})-\w+", key))
@@ -319,6 +320,7 @@ def confirm(engine: Engine, user_id: int, draft: Draft, now: datetime) -> str:
                 "experience_band": {"min_years": checked.years[0], "max_years": checked.years[1]},
                 "locations": saved.locations,
                 "weights": WEIGHTS,
+                "visa_sponsorship_needed": draft.get("sponsorship", False),
             }
         )
         values = {
@@ -327,6 +329,7 @@ def confirm(engine: Engine, user_id: int, draft: Draft, now: datetime) -> str:
             "experience_min": spec.experience_band.min_years,
             "experience_max": spec.experience_band.max_years,
             "locations": [place.model_dump() for place in spec.locations],
+            "visa_sponsorship_needed": spec.visa_sponsorship_needed,
             "resume": checked.resume.model_dump(exclude_none=True),
             "synced_at": now,
         }
@@ -375,7 +378,6 @@ def _insert(s: Session, user_id: int, spec: ProfileSpec, values: dict[str, Any])
                 user_id=user_id,
                 source_file=WEB,
                 hard_filters=[],
-                visa_sponsorship_needed=False,
                 weights=spec.weights.model_dump(),
                 **values,
             )

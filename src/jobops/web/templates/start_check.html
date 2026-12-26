@@ -48,6 +48,13 @@
       {{ field("years_to", "To (years)", draft.years_to) }}
     </div>
     {{ lines("skills", "Skills, one per line", draft.skills, 6) }}
+    {% if in_the_us %}
+    <fieldset>
+      <legend>Work authorization</legend>
+      <label class="tick"><input type="checkbox" name="sponsorship"{% if draft.sponsorship %} checked{% endif %}> I need an employer to sponsor my visa, now or later</label>
+      <p class="hint">Jobs that say they do not sponsor, or take only US citizens or green card holders, then score lower. They are not hidden.</p>
+    </fieldset>
+    {% endif %}
   </section>
 
   <section class="add">

@@ -17,8 +17,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import ExperienceEntry, Posting, PostingSource, Prescore, Profile
 from jobops.postings.area import own_regions, switched_on
+from jobops.postings.work_rules import closed_to_visas, find_rules, only_in_the_us
 from jobops.scoring.listed import for_regions, is_listed
 from jobops.scoring.rules import (
     DIMENSIONS,
@@ -92,6 +93,7 @@ def load_profile_facts(s: Session, slugs: Sequence[str] | None) -> list[ProfileR
             places,
             p.weights,
             bank_skills([(k, t, sk) for k, t, sk in entries]),
+            p.visa_sponsorship_needed,
         )
         digest = p.content_sha256
         if len(places) < len(p.locations):  # scored again when its region is switched on
@@ -115,6 +117,13 @@ def _facts(p: Posting) -> PostingFacts:
     )
 
 
+def _for_visas(posting: Posting, facts: PostingFacts, regions: Collection[str]) -> PostingFacts:
+    """The facts for someone who needs a visa sponsor, and wants to work in these regions."""
+    if only_in_the_us(posting.locations, regions):
+        return replace(facts, closed_to_visas=closed_to_visas(find_rules(posting.description_text)))
+    return facts
+
+
 def inputs_digest(posting: PostingFacts, profile_digest: str) -> str:
     """Everything a score depends on except the clock."""
     data = [
@@ -128,6 +137,8 @@ def inputs_digest(posting: PostingFacts, profile_digest: str) -> str:
         posting.work_mode,
         posting.posted_at.isoformat() if posting.posted_at else None,
     ]
+    if posting.closed_to_visas:
+        data.append("closed to visas")
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -188,10 +199,13 @@ def score_stale(
         only_for = _only_for(s)
         rows: list[dict[str, Any]] = []
         for posting in postings:
-            facts = _facts(posting)
+            shared = _facts(posting)
             for prof in targets:
                 if posting.id in only_for and prof.user_id not in only_for[posting.id]:
                     continue
+                facts = shared
+                if prof.facts.needs_sponsorship:
+                    facts = _for_visas(posting, shared, {p.region for p in prof.facts.places})
                 digest = inputs_digest(facts, prof.digest)
                 old = current.get((posting.id, prof.id))
                 if not force and old and old[0] == digest and now - old[1] < MAX_AGE:
