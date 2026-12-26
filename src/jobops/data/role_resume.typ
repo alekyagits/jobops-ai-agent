@@ -12,7 +12,7 @@
 #let margin-y = sized(1.4cm, 1.9cm)
 
 #set document(title: r.name + " - Resume", author: r.name)
-#set page(paper: "a4", margin: (x: sized(1.7cm, 2.1cm), y: margin-y))
+#set page(paper: r.paper, margin: (x: sized(1.7cm, 2.1cm), y: margin-y))
 // No hyphens or joined letters such as "ffi": they can break a search for a word.
 #set text(font: "Libertinus Serif", size: sized(10pt, 11.5pt), lang: "en", hyphenate: false, ligatures: false)
 #set par(leading: spaced(0.52em, 0.85em), spacing: spaced(0.65em, 1em))

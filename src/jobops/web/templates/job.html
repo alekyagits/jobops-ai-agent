@@ -14,7 +14,7 @@
   <h2 id="resume-heading">Tailored resume</h2>
   {% if tailored %}
   {% if tailored.resume %}
-  <p><a class="open" href="{{ pdf_url }}" target="_blank" rel="noopener">Open the PDF</a></p>
+  <p><a class="open" href="{{ pdf_url }}" target="_blank" rel="noopener">Open the PDF</a>{% if tailored.style.american %} <span class="meta">US format on Letter paper</span>{% endif %}</p>
   {% else %}
   <p class="notice">Your experience bank changed and this resume no longer matches it, so there is no PDF. Run /tailor {{ job.posting_id }} again.</p>
   {% endif %}
@@ -42,7 +42,7 @@
   {% set x = role_resume.extras %}
   <h2 id="role-resume-heading">{{ role_resume.role }} resume</h2>
   {% if role_resume.ok %}
-  <p><a class="open" href="{{ role_pdf_url }}" target="_blank" rel="noopener">Open the PDF</a> <span class="meta">{{ role_resume.pages }} page{{ "s" if role_resume.pages != 1 }}, keyword coverage {{ x.match_report.keyword_coverage_percent }}%</span></p>
+  <p><a class="open" href="{{ role_pdf_url }}" target="_blank" rel="noopener">Open the PDF</a> <span class="meta">{{ role_resume.pages }} page{{ "s" if role_resume.pages != 1 }}, keyword coverage {{ x.match_report.keyword_coverage_percent }}%{% if role_resume.style.american %}, US format on Letter paper{% endif %}</span></p>
   {% else %}
   <p class="notice">The model made no resume for this job. See its warnings below.</p>
   {% endif %}

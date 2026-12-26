@@ -32,6 +32,7 @@ from jobops.profiles import (
     entries,
     load_profile,
 )
+from jobops.resume_style import A4, Style, style_for
 
 OUT_DIR = Path("resumes")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -69,6 +70,7 @@ class Resume:
     sections: tuple[Section, ...]
     skills: tuple[str, ...]
     education: tuple[Item, ...]
+    paper: str = A4.paper
 
 
 def build(
@@ -78,11 +80,13 @@ def build(
     chosen: Mapping[str, Sequence[str]],
     skills: Sequence[str],
     summary: Sequence[str] = (),
+    style: Style = A4,
 ) -> Resume:
     """``chosen`` maps the id of each role or project to show to its lines. Roles come out
-    newest first, as readers expect; projects keep the order they were chosen in."""
+    newest first, as readers expect; projects keep the order they were chosen in. ``style`` is
+    the look the job's country expects."""
     by_id = {e.entry_id: e for e in bank}
-    picked = [(by_id[key], tuple(lines)) for key, lines in chosen.items()]
+    picked = [(by_id[key], style.lines(lines)) for key, lines in chosen.items()]
     roles = sorted(
         (p for p in picked if p[0].kind == "role"),
         key=lambda p: (p[0].details.get("end") == "present", p[0].details["start"]),
@@ -105,21 +109,23 @@ def build(
     sections = (Section("Experience", jobs), Section("Projects", projects))
     return Resume(
         name=name,
-        contact=contacts(details),
-        summary=tuple(summary),
+        contact=contacts(details, style),
+        summary=style.lines(summary),
         sections=tuple(s for s in sections if s.entries),
         skills=tuple(skills),
         education=tuple(
             Item(d.degree, d.school, period(d.start, d.end), (d.note,) if d.note else ())
             for d in details.education
         ),
+        paper=style.paper,
     )
 
 
-def contacts(details: ResumeDetails) -> tuple[Contact, ...]:
-    found = [Contact(details.location)] if details.location else []
+def contacts(details: ResumeDetails, style: Style = A4) -> tuple[Contact, ...]:
+    place = details.location or ""
+    found = [Contact(style.location(place))] if place else []
     if details.phone:
-        found.append(Contact(details.phone))
+        found.append(Contact(style.phone(details.phone, place)))
     if details.email:
         found.append(Contact(details.email, f"mailto:{details.email}"))
     return (*found, *(Contact(bare_url(url), url) for url in details.links))
@@ -169,7 +175,8 @@ def full_resume(profile: ProfileFile) -> Resume:
         if e.kind in ("role", "project")
     }
     skills = [e.text for e in bank if e.kind == "skill"]
-    return build(profile.profile.name, profile.resume, bank, chosen, skills)
+    style = style_for((), [place.model_dump() for place in profile.profile.locations])
+    return build(profile.profile.name, profile.resume, bank, chosen, skills, style=style)
 
 
 def main(argv: list[str] | None = None) -> None:

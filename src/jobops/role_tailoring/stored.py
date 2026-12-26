@@ -10,6 +10,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Posting, Profile, RoleResume
+from jobops.resume_style import Style, style_for
 from jobops.role_tailoring.prompts import LABELS, role_of
 from jobops.tailored import ascii_name
 
@@ -24,19 +25,26 @@ class SavedRoleResume:
     model: str
     created_at: datetime
     filename: str
+    style: Style  # of the job's country
 
 
 def find_role_resume(engine: Engine, profile_id: int, posting_id: int) -> SavedRoleResume | None:
     with Session(engine) as s:
         row = s.execute(
-            select(RoleResume, Profile.name, Posting.company_name)
+            select(
+                RoleResume,
+                Profile.name,
+                Profile.locations,
+                Posting.company_name,
+                Posting.locations,
+            )
             .join(Profile, Profile.id == RoleResume.profile_id)
             .join(Posting, Posting.id == RoleResume.posting_id)
             .where(RoleResume.profile_id == profile_id, RoleResume.posting_id == posting_id)
         ).one_or_none()
         if row is None:
             return None
-        saved, name, company = row
+        saved, name, own, company, places = row
         return SavedRoleResume(
             role=LABELS[role_of(saved.role)],
             ok=saved.status == "ok",
@@ -46,4 +54,5 @@ def find_role_resume(engine: Engine, profile_id: int, posting_id: int) -> SavedR
             model=saved.model,
             created_at=saved.created_at,
             filename=f"{ascii_name(name)}-{ascii_name(company)}-{saved.role}.pdf",
+            style=style_for(places, own),
         )

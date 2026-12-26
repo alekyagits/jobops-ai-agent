@@ -161,8 +161,7 @@ make replay RUN=9 SOURCE=lever     # one run, one source
 
 Only postings with a location in the target area are stored: by default
 **Bengaluru, Hyderabad and remote within India**. `JOBOPS_REGIONS` switches whole countries
-on, as a JSON list: `["india"]` is the default, and `["india", "us"]` adds the United States
-(still being built: US jobs are stored and scored, but resumes are not in the US style yet). For other places, set
+on, as a JSON list: `["india"]` is the default, and `["india", "us"]` adds the United States. For other places, set
 `JOBOPS_TARGET_LOCATIONS`, a JSON list of location labels such as
 `["Bengaluru, India", "Remote, India"]`; it replaces the places of the regions. A posting listed in
 several places is kept if any one of them is in the area. Everything else is dropped
@@ -412,6 +411,12 @@ contact lines, the posting and your experience bank, and answers with one JSON o
 - fits the spacing so the resume fills the pages set by `resume.pages` in your profile (1 or
   2, default 2). One that is too long or too short is sent back once; if your facts cannot
   fill the pages, it is saved with a warning.
+
+The PDF follows the job's country. For a job in the United States it is on Letter paper, with
+your city and state only, a US phone number as (512) 555-0100, American spelling, and no
+notice period, date of birth or other personal details. For India it is on A4, as your details
+are written. A job in both countries takes the country of your profile. The page of the job
+says when a resume is in the US format.
 
 The PDF has one column and standard headings. The match report, possible knockouts,
 questions for you and the change log are on the job's card, never in the PDF.
