@@ -315,20 +315,21 @@ def test_the_answers_can_be_deleted(new: Newcomers, monkeypatch: pytest.MonkeyPa
     assert new.saved("asha") is None
 
 
-def test_a_user_with_a_profile_goes_to_their_jobs(
+def test_a_user_with_several_profile_files_goes_to_their_jobs(
     new: Newcomers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with Session(new.engine) as s:
-        s.add(
+        s.add_all(
             Profile(
                 user_id=new.ids["asha"],
-                slug="asha-start",
+                slug=slug,
                 name="Asha",
                 experience_min=0,
                 experience_max=3,
-                source_file="x",
+                source_file=f"{slug}.yaml",
                 content_sha256="0" * 64,
             )
+            for slug in ("asha-start", "asha-second")
         )
         s.commit()
     client = new.browser(monkeypatch, "asha")

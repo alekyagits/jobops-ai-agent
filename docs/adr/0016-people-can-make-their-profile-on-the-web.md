@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-25
-- **Jira:** JOB-126
+- **Jira:** JOB-126, changed by JOB-129
 
 ## Context
 
@@ -23,8 +23,10 @@ not a bank: every line of a tailored resume must cite an entry of it.
   upload itself as the base, something the person removed could come back in an application.
 - **An entry's id is made from its content.** The same text keeps its id, and an id never comes to
   mean another text.
-- **A profile has one home.** `make profiles` refuses to replace one made on the web, and the web
-  pages do not open one that comes from a file.
+- **A profile has one home.** One from a file opens on the web too, filled in from what it holds
+  (JOB-129). Confirming moves its home to the web. From then on `make profiles` reads only the base
+  resumes that the file names, never the details. What the page does not show stays with its entry:
+  ids, the skills and numbers of a point, skill levels, issuers, weights.
 - **The database role of a person may now write their own profile, bank and base resumes.** The
   policies of [ADR 0011](0011-keep-people-apart-in-the-database.md) hold for writing too.
 

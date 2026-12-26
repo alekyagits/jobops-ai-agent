@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
+from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select
@@ -21,6 +24,7 @@ from jobops import details, onboarding
 from jobops.db.models import (
     BaseResume,
     ExperienceEntry,
+    Onboarding,
     Posting,
     Prescore,
     Profile,
@@ -238,7 +242,9 @@ class People:
         engine, user_id = engine_for(self.engine, self.ids[name]), self.ids[name]
         places = onboarding.locations("india", ["Hyderabad"], ["remote", "hybrid"])
         onboarding.save_places(engine, user_id, "india", places, NOW)
-        onboarding.save_resume(engine, user_id, text, NOW)
+        saved = onboarding.find(engine)
+        assert saved is not None
+        onboarding.save_resume(engine, saved, text, NOW)
         return self.browser(name)
 
     def profile(self, name: str) -> Profile | None:
@@ -441,13 +447,172 @@ def test_files_and_the_web_leave_each_other_alone(people: People, tmp_path: Path
     form = fields(client.get("/start/check").text) | {"do": ["confirm"]}
     slug = f"asha-{people.ids['asha']}"
     assert client.post("/start/check", data=form).headers["location"] == f"/?profile={slug}"
-    # A profile of a file is not changed on the web
-    assert people.browser("Bela B").get("/start/check").headers["location"] == "/"
-    # and the other way round
+    # A file does not replace the details of a profile on the web
     file = file.rename(tmp_path / f"{slug}.yaml")
     file.write_text(source.replace("id: example", f"id: {slug}", 1), encoding="utf-8")
-    with pytest.raises(ProfileError, match="made on the web"):
+    with pytest.raises(ProfileError, match="kept on the web"):
         sync_profiles(people.engine, [file], "asha")
+
+
+# --- a profile from a file (JOB-129) ----------------------------------------------------
+
+
+def own_file(directory: Path, name: str = "asha") -> Path:
+    """A profile file with what the page does not show, and one resume for a role."""
+    data: dict[str, Any] = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    data["profile"] |= {
+        "id": name,
+        "target_roles": ["AI Engineer", "Data Engineer", "Software Engineer"],
+        "weights": {
+            "role_fit": 40, "skills": 20, "experience": 20, "location": 15, "freshness": 5,
+        },
+    }  # fmt: skip
+    data["resume"]["certifications"] = [
+        {"name": "Example Cloud Associate", "issuer": "Example Org", "date": "2026-03"}
+    ]
+    data["base_resumes"] = {"devops": "own.docx"}
+    document = Document()
+    document.add_paragraph("My own DevOps resume")
+    document.save(str(directory / "own.docx"))
+    path = directory / f"{name}.yaml"
+    path.write_text(json.dumps(data, default=str), encoding="utf-8")
+    return path
+
+
+def everything(people: People, name: str) -> dict[str, Any]:
+    """All that a profile holds, without its home and times."""
+    made = people.profile(name)
+    assert made is not None
+    with Session(people.engine) as s:
+        entries = s.scalars(select(ExperienceEntry).where(ExperienceEntry.profile_id == made.id))
+        bank = {
+            e.entry_id: (e.kind, e.parent_entry_id, e.text, e.skills, e.metric, e.details)
+            for e in entries
+        }
+        bases = {
+            b.role: b.text
+            for b in s.scalars(select(BaseResume).where(BaseResume.profile_id == made.id))
+        }
+    columns = [
+        "id",
+        "slug",
+        "name",
+        "target_roles",
+        "experience_min",
+        "experience_max",
+        "locations",
+        "hard_filters",
+        "weights",
+        "visa_sponsorship_needed",
+        "resume",
+    ]
+    return {c: getattr(made, c) for c in columns} | {"bank": bank, "bases": bases}
+
+
+def test_confirming_a_profile_from_a_file_loses_nothing(people: People, tmp_path: Path) -> None:
+    sync_profiles(people.engine, [own_file(tmp_path)], "asha")
+    before = everything(people, "asha")
+    client = people.browser("asha")
+    assert "My details" in client.get("/").text
+    page = client.get("/start/check").text
+    assert "come from your profile file" in page and "from your resume" not in page
+    form = fields(page)
+    assert form["other_roles"] == ["Data Engineer"]
+    assert form["jobs-0-company"] == ["Acme Widgets (fictional)"]
+    with Session(people.engine) as s:  # looking stores nothing
+        assert s.scalar(select(func.count()).select_from(Onboarding)) == 0
+    client.post("/start/check", data=form | {"do": "save"})
+    made = people.profile("asha")
+    assert made is not None and made.source_file == "asha.yaml"
+
+    for _ in range(2):  # the second time it is a profile of the web
+        form = fields(client.get("/start/check").text)
+        done = client.post("/start/check", data=form | {"do": "confirm"})
+        assert (done.status_code, done.headers["location"]) == (303, "/?profile=asha")
+        assert everything(people, "asha") == before
+        made = people.profile("asha")
+        assert made is not None and made.source_file == WEB
+    assert before["bases"] == {"devops": "My own DevOps resume"}
+    assert "come from your profile file" not in client.get("/start/check").text
+
+
+def test_a_change_touches_only_what_it_is_about(people: People, tmp_path: Path) -> None:
+    sync_profiles(people.engine, [own_file(tmp_path)], "asha")
+    before = everything(people, "asha")
+    client = people.browser("asha")
+    form = fields(client.get("/start/check").text)
+    form["jobs-0-title"] = ["Platform Intern"]
+    form["skills"] = [form["skills"][0].replace("Kubernetes", "Nomad")]
+    form["years_to"] = ["5"]
+    client.post("/start/check", data=form | {"do": "confirm"})
+    after = everything(people, "asha")
+    assert "role-acme-intern" not in after["bank"] and "b-acme-ci" not in after["bank"]
+    moved = [e for e in after["bank"].values() if e[2] == before["bank"]["b-acme-ci"][2]]
+    [(_, _, _, skills, metric, _)] = moved  # a new entry, with the numbers of the old one
+    assert (skills, metric) == before["bank"]["b-acme-ci"][3:5]
+    assert after["bank"]["b-homelab-k8s"] == before["bank"]["b-homelab-k8s"]
+    assert "s-kubernetes" not in after["bank"] and "s-python" in after["bank"]
+    assert (after["experience_max"], after["id"]) == (5, before["id"])
+
+
+def test_the_file_then_brings_only_the_resumes(people: People, tmp_path: Path) -> None:
+    path = own_file(tmp_path)
+    sync_profiles(people.engine, [path], "asha")
+    client = people.browser("asha")
+    form = fields(client.get("/start/check").text) | {"name": ["New Name"], "do": ["confirm"]}
+    client.post("/start/check", data=form)
+    before = everything(people, "asha")
+    document = Document()
+    document.add_paragraph("A newer resume")
+    document.save(str(tmp_path / "own.docx"))
+    report = sync_profiles(people.engine, [path], "asha")
+    assert report.on_web == ["asha"]
+    assert everything(people, "asha") == before | {"bases": {"devops": "A newer resume"}}
+
+
+def test_places_and_a_resume_can_be_changed_too(people: People, tmp_path: Path) -> None:
+    sync_profiles(people.engine, [own_file(tmp_path)], "asha")
+    before = everything(people, "asha")
+    client = people.browser("asha")
+    page = client.get("/start").text
+    assert re.search(r'value="Hyderabad"[^>]* checked', page)
+    assert client.get("/start/resume").status_code == 200
+    places = {"region": "india", "place-india": ["Bengaluru"], "mode": ["onsite"]}
+    assert client.post("/start", data=places).headers["location"] == "/start/check"
+    assert everything(people, "asha") == before
+    form = fields(client.get("/start/check").text)
+    client.post("/start/check", data=form | {"do": "confirm"})
+    after = everything(people, "asha")
+    places_now = [{"city": "Bengaluru", "work_modes": ["onsite"]}]
+    assert after == before | {"locations": places_now}
+
+
+def test_a_resume_can_replace_the_draft_of_a_file(people: People, tmp_path: Path) -> None:
+    sync_profiles(people.engine, [own_file(tmp_path)], "asha")
+    client = people.browser("asha")
+    document = Document()
+    for line in RESUME.splitlines():
+        document.add_paragraph(line)
+    document.save(str(tmp_path / "new.docx"))
+    file = {"resume": ("new.docx", (tmp_path / "new.docx").read_bytes())}
+    assert client.post("/start/resume", files=file).headers["location"] == "/start/resume"
+    page = client.get("/start/check").text
+    assert "Example Corp" in page and "Acme Widgets (fictional)" not in page
+
+
+def test_only_a_clear_choice_opens(people: People, tmp_path: Path) -> None:
+    """Two profiles from files stay in their files, and the fake example is nobody's."""
+    sync_profiles(people.engine, [EXAMPLE], "asha")
+    client = people.browser("asha")
+    assert "My details" not in client.get("/").text
+    assert client.get("/start/check").headers["location"] == "/"
+    sync_profiles(people.engine, [own_file(tmp_path)], "asha")
+    assert "My details" in client.get("/?profile=asha").text
+    assert "My details" not in client.get("/?profile=example").text
+    sync_profiles(people.engine, [own_file(tmp_path, "asha-two")], "asha")
+    assert "My details" not in client.get("/?profile=asha").text
+    assert client.post("/start/check", data={"do": "confirm"}).headers["location"] == "/"
+    assert people.browser("Bela B").get("/start/check").headers["location"] == "/start"
 
 
 def test_a_profile_is_kept_when_scoring_fails(

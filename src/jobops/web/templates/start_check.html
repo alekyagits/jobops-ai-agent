@@ -26,7 +26,8 @@
 {% endmacro %}
 {% block main %}
 <h1>{% if profile %}Your details{% else %}Check your details{% endif %}</h1>
-<p class="intro">{% if not profile %}Step 3 of 3. {% endif %}JobOps filled this in from your resume and may have misread parts. Your scores and resumes are built only from what you confirm here.</p>
+<p class="intro">{% if not profile %}Step 3 of 3. {% endif %}{% if from_resume %}JobOps filled this in from your resume and may have misread parts. Your scores and resumes are built only from what you confirm here.{% else %}Your scores and resumes use these details. Nothing changes until you confirm.{% endif %}</p>
+{% if profile and not profile.on_web %}<p class="notice">These details come from your profile file. Once you confirm, JobOps keeps them here and no longer reads them from the file. Your own resumes for each role stay as they are.</p>{% endif %}
 {% if saved_now %}<p class="notice" role="status">Saved. {% if profile %}Your jobs use it once you confirm.{% else %}You can go on later.{% endif %}</p>{% endif %}
 {% if problems %}<p class="notice" role="alert">{{ problems.form or "Not ready yet: see the notes marked below." }}</p>{% endif %}
 <form class="start check" method="post" action="/start/check" autocomplete="off" novalidate>

@@ -17,8 +17,10 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from jobops import details, onboarding
+from jobops.db.models import Onboarding
 from jobops.details import NotReady
 from jobops.onboarding import WORK_MODES, ChoiceError
+from jobops.postings.area import own_regions
 from jobops.resume_reading import Draft, families
 from jobops.resume_text import LARGEST_FILE, ResumeError, read_resume
 from jobops.scoring.prescore import score_stale
@@ -84,14 +86,17 @@ def start_router(
     posted = [Depends(own_page_only)]
 
     def mine(me: Visit) -> ProfileChoice | None:
-        return next((p for p in me.profiles if p.on_web), None)
+        return next((p for p in me.profiles if p.editable), None)
 
     def newcomer(me: Visit = Depends(visit)) -> Visit:
-        """These pages are for someone without a profile, or with one made here. The profile
-        of a file is changed in the file."""
+        """These pages are for someone without a profile, or with one to change here. Of
+        several profiles from files, each is changed in its file."""
         if me.profiles and mine(me) is None:
             raise HTTPException(303, "you have a profile", headers=HEADERS | {"Location": "/"})
         return me
+
+    def to_check(saved: Onboarding) -> bool:
+        return bool(saved.resume_text) or saved.draft is not None
 
     def go(address: str) -> RedirectResponse:
         return RedirectResponse(address, status_code=303, headers=HEADERS)
@@ -127,7 +132,7 @@ def start_router(
 
     @router.get(START)
     def places_form(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
-        saved = onboarding.find(me.engine)
+        saved = details.begun(me.engine, me.user_id)
         if saved is None:
             only = onboarding.choices()
             first = only[0].region.name if len(only) == 1 else ""
@@ -150,11 +155,11 @@ def start_router(
         await run_in_threadpool(
             onboarding.save_places, me.engine, me.user_id, region, found, clock()
         )
-        saved = await run_in_threadpool(onboarding.find, me.engine)
-        return go(CHECK if saved and saved.resume_text else RESUME)
+        saved = await run_in_threadpool(details.begun, me.engine, me.user_id)
+        return go(CHECK if saved and to_check(saved) else RESUME)
 
     def resume_page(request: Request, me: Visit, problem: str = "", status: int = 200) -> Response:
-        saved = onboarding.find(me.engine)
+        saved = details.begun(me.engine, me.user_id)
         if saved is None:
             return go(START)
         return page(request, me, "start_resume.html", status, saved=saved, problem=problem)
@@ -165,7 +170,8 @@ def start_router(
 
     @router.post(RESUME, dependencies=posted)
     async def upload(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
-        if await run_in_threadpool(onboarding.find, me.engine) is None:
+        saved = await run_in_threadpool(details.begun, me.engine, me.user_id)
+        if saved is None:
             return go(START)
         try:
             text = await run_in_threadpool(read_resume, await _uploaded(request))
@@ -174,7 +180,7 @@ def start_router(
             return await run_in_threadpool(resume_page, request, me, str(exc), 400)
         except HTTPException as exc:
             return await run_in_threadpool(resume_page, request, me, str(exc.detail), 413)
-        await run_in_threadpool(onboarding.save_resume, me.engine, me.user_id, text, clock())
+        await run_in_threadpool(onboarding.save_resume, me.engine, saved, text, clock())
         log.info("a resume was uploaded", extra={"user_id": me.user_id, "characters": len(text)})
         return go(RESUME)
 
@@ -190,7 +196,7 @@ def start_router(
         request: Request,
         me: Visit,
         draft: Draft,
-        region: str,
+        saved: Onboarding,
         problems: dict[str, str] | None = None,
         saved_now: bool = False,
     ) -> HTMLResponse:
@@ -200,7 +206,8 @@ def start_router(
             "start_check.html",
             400 if problems else 200,
             draft=draft,
-            in_the_us=region == "us",
+            in_the_us="us" in own_regions(saved.locations),
+            from_resume=bool(saved.resume_text),
             problems=problems or {},
             families=families(),
             saved_now=saved_now,
@@ -208,13 +215,11 @@ def start_router(
 
     @router.get(CHECK)
     def check_form(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
-        saved = onboarding.find(me.engine)
-        if saved is None or not saved.resume_text:
+        saved = details.begun(me.engine, me.user_id)
+        if saved is None or not to_check(saved):
             return go(START if saved is None else RESUME)
         draft = details.draft_of(saved, clock().date())
-        return check_page(
-            request, me, draft, saved.region, saved_now="saved" in request.query_params
-        )
+        return check_page(request, me, draft, saved, saved_now="saved" in request.query_params)
 
     @router.post(CHECK, dependencies=posted)
     async def check(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -225,8 +230,8 @@ def start_router(
         return await run_in_threadpool(checked, request, me, form)
 
     def checked(request: Request, me: Visit, form: dict[str, list[str]]) -> Response:
-        saved = onboarding.find(me.engine)
-        if saved is None or not saved.resume_text:
+        saved = details.begun(me.engine, me.user_id)
+        if saved is None or not to_check(saved):
             return go(START if saved is None else RESUME)
         draft, now = details.from_form(form), clock()
         what = form.get("do", ["save"])[0]
@@ -238,14 +243,14 @@ def start_router(
         elif verb == "remove" and block in details.BLOCKS and number.isdecimal():
             draft[block] = [row for n, row in enumerate(draft[block]) if n != int(number)]
             place = CHECK
-        details.save_draft(me.engine, me.user_id, draft, now)
+        details.save_draft(me.engine, saved, draft, now)
         if what != "confirm":
             return go(place)
         try:
             slug = details.confirm(me.engine, me.user_id, draft, now)
         except NotReady as exc:
-            return check_page(request, me, draft, saved.region, exc.problems)
-        log.info("a profile was made on the web", extra={"user_id": me.user_id})
+            return check_page(request, me, draft, saved, exc.problems)
+        log.info("the details of a profile were confirmed", extra={"user_id": me.user_id})
         try:
             score_stale(system, [slug], now=now)
         except Exception:  # the profile is there; the next run scores for it
