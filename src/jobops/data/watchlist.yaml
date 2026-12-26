@@ -86,6 +86,11 @@ greenhouse:
   - {name: Vercel, board_slug: vercel, regions: [us]}
   - {name: Verkada, board_slug: verkada, regions: [us]}
   - {name: Waymo, board_slug: waymo, regions: [us]}
+  # added 2026-12-26 (JOB-131): US only, asked for by name
+  - {name: Airbnb, board_slug: airbnb, regions: [us]}
+  - {name: Archer Aviation, board_slug: archer56, regions: [us]}
+  - {name: Arize AI, board_slug: arizeai, regions: [us]}
+  - {name: Tailscale, board_slug: tailscale, regions: [us]}
 
 lever:
   - {name: CRED, board_slug: cred}
@@ -143,6 +148,8 @@ ashby:
   - {name: Ramp, board_slug: ramp, regions: [us]}
   - {name: Render, board_slug: render, regions: [us]}
   - {name: Suno, board_slug: suno, regions: [us]}
+  # added 2026-12-26 (JOB-131): US only, asked for by name
+  - {name: Cohere, board_slug: cohere, regions: [us]}
 
 smartrecruiters:
   # api.smartrecruiters.com/robots.txt disallows generic crawlers, so these stay off
