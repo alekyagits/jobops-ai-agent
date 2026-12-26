@@ -17,7 +17,9 @@ make regions
 
 It says for each country whether it is on, and how many open postings are stored.
 
-## Switch a country on
+## Fix
+
+### Switch a country on
 
 1. Add it in `.env`, then restart outside the hours of a run (08:00, 13:00, 19:00):
 
@@ -40,7 +42,7 @@ The replay reads the answers of the latest run again and contacts no job board. 
 to one country only (`regions` in the watchlist) and Adzuna were not asked while the country was
 off, so their jobs come with the next run.
 
-## Switch a country off
+### Switch a country off
 
 Take it out of `JOBOPS_REGIONS` and run `make up`. From then on:
 
@@ -51,7 +53,7 @@ Take it out of `JOBOPS_REGIONS` and run `make up`. From then on:
   are out of date. The first two runs after switching on close what is gone;
 - `make profiles` refuses a profile file that names a place there.
 
-## Delete its jobs
+### Delete its jobs
 
 Only when the country is off, and only if you want the space back or a clean start:
 
@@ -67,8 +69,8 @@ run once the country is on.
 
 ## Verify
 
-`make regions` shows the new numbers. In the job list, someone who looks for work in both countries
-has a **Region** filter only while both are on.
+`make regions` shows the new numbers. In the job list, the header has the buttons
+**India** and **USA** only while both are on.
 
 ## Related
 

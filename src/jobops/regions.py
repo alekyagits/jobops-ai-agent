@@ -3,7 +3,8 @@
 ``JOBOPS_REGIONS`` says which of them this installation uses; the default is India alone. A
 region brings its own place names, so that no other module has to know a country by name.
 A profile is scored by the regions of its places (JOB-109) and company boards can belong to one
-(JOB-111). A person sees only the jobs of the regions in their profile (JOB-110), and nothing of
+(JOB-111). A list shows the jobs of one region: the person's own first, and with the buttons in the
+header any other that is on (JOB-130). Nothing is shown of
 one that is switched off; its postings stay stored until someone purges them (JOB-114).
 Resumes follow the
 job's region (``jobops.resume_style``, JOB-112).
@@ -21,6 +22,7 @@ class Region:
     country: str  # as the location parser writes it: "Austin, TX, United States"
     #: Location labels whose postings are stored when JOBOPS_TARGET_LOCATIONS is not set.
     places: tuple[str, ...]
+    label: str  # on its button
 
     @property
     def remote(self) -> str:
@@ -31,9 +33,16 @@ class Region:
 REGIONS: dict[str, Region] = {
     region.name: region
     for region in (
-        Region("india", "India", places=("Bengaluru, India", "Hyderabad, India", "Remote, India")),
+        Region(
+            "india",
+            "India",
+            places=("Bengaluru, India", "Hyderabad, India", "Remote, India"),
+            label="India",
+        ),
         # Cities come from the person: there are too many good ones to guess.
-        Region("us", "United States", places=("United States", "Remote, United States")),
+        Region(
+            "us", "United States", places=("United States", "Remote, United States"), label="USA"
+        ),
     )
 }
 

@@ -34,9 +34,10 @@ from jobops.decisions import ACTIONS, Action, decide
 from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
+from jobops.postings.location import region_of_place
 from jobops.postings.skills import default_index
 from jobops.postings.work_rules import rules_of_jobs
-from jobops.regions import REGIONS, regions_of
+from jobops.regions import REGIONS, Region, regions_of
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
@@ -171,13 +172,20 @@ def _city_label(city: str) -> str:
     return f"Remote in {city}" if city in countries else city
 
 
-def _region_select(profile: ProfileChoice) -> list[Select]:
-    """The Region filter, for a person who looks for work in more than one country. Others see
-    only their own country, so there is nothing to choose."""
-    own = [r for r in get_settings().regions if r.name in profile.regions]
-    if len(own) < 2:
-        return []
-    return [Select("region", "Region", "All my countries", [(r.name, r.country) for r in own])]
+def region_buttons() -> Sequence[Region]:
+    """The buttons in the header, one per country. With one country there is nothing to choose."""
+    regions = get_settings().regions
+    return regions if len(regions) > 1 else []
+
+
+def list_region(profile: ProfileChoice, params: Mapping[str, str]) -> str | None:
+    """The country of the list: the button that was clicked, else the person's own. ``None``
+    without buttons."""
+    names = [region.name for region in region_buttons()]
+    if params.get("region") in names:
+        return params["region"]
+    own = [name for name in names if name in profile.regions]
+    return next(iter(own or names), None)
 
 
 def countries_off(profile: ProfileChoice) -> list[str]:
@@ -195,11 +203,20 @@ def job_countries(job: RankedJob) -> list[str]:
     return [region.country for region in regions_of(job.locations)]
 
 
+def _cities(profile: ProfileChoice, region: str | None) -> list[str]:
+    """The person's cities in the country of the list."""
+    return [c for c in profile.cities if region is None or region_of_place(c) == region]
+
+
 def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
+    cities = _cities(profile, list_region(profile, params))
     specs = [
-        *_region_select(profile),
         Select("role", "Role", "Any role", [(r, r) for r in profile.roles]),
-        Select("city", "City", "Any city", [(c, _city_label(c)) for c in profile.cities]),
+        *(
+            [Select("city", "City", "Any city", [(c, _city_label(c)) for c in cities])]
+            if cities
+            else []
+        ),
         Select("mode", "Work mode", "Any work mode", list(MODE_LABELS.items())),
         Select("experience", "Experience", "Any experience", list(EXPERIENCE_LABELS.items())),
         Select("score", "Score", "Any score", [(str(n), f"{n} or more") for n in MIN_SCORES]),
@@ -233,9 +250,13 @@ def _with_skills(values: Mapping[str, str], skills: Sequence[str]) -> dict[str, 
     return rest
 
 
-def _chosen(selects: Sequence[Select], params: QueryParams) -> dict[str, str]:
-    """What the address asks for and JobOps knows, by parameter name."""
-    values = {s.name: s.selected for s in selects if s.selected}
+def _chosen(
+    profile: ProfileChoice, selects: Sequence[Select], params: QueryParams
+) -> dict[str, str]:
+    """What the address asks for and JobOps knows, by parameter name, and always the country."""
+    region = list_region(profile, params)
+    values = {"region": region} if region else {}
+    values |= {s.name: s.selected for s in selects if s.selected}
     # Without JavaScript the form sends the chosen skills and the typed ones separately.
     skills = _skills(",".join(params.getlist("skills")))
     return _with_skills(values | {"match": params.get("match", "")}, skills)
@@ -305,6 +326,7 @@ def _signed_in(request: Request) -> dict[str, Any]:
     settings = get_settings()
     return {
         "signed_in": getattr(request.state, "signed_in", None),
+        "region_buttons": region_buttons(),
         "requests_waiting": getattr(request.state, "waiting", None),  # a number for admins
         "open_sign_up": settings.jobops_open_sign_up,
         "with_google": settings.google_sign_in_on,
@@ -383,15 +405,16 @@ def jobs_router(
     def tiles(
         me: Visit, profile: ProfileChoice, values: Mapping[str, str], now: datetime
     ) -> list[Tile]:
-        """A tile replaces the filters, so its list is as long as its number; the sort stays."""
-        counts = job_counts(me.engine, profile.id, now)
-        sort = {k: v for k, v in values.items() if k == "sort"}
-        filters = {k: v for k, v in values.items() if k != "sort"}
+        """A tile replaces the filters, so its list is as long as its number; the country and
+        the sort stay."""
+        counts = job_counts(me.engine, profile.id, now, values.get("region"))
+        stays = {k: v for k, v in values.items() if k in ("region", "sort")}
+        filters = {k: v for k, v in values.items() if k not in stays}
         return [
             Tile(
                 label,
                 getattr(counts, name),
-                address("/", profile, wanted | sort, 1),
+                address("/", profile, wanted | stays, 1),
                 filters == wanted,
             )
             for name, label, wanted in TILES
@@ -420,7 +443,7 @@ def jobs_router(
             return no_profile(request, me)
 
         *filters, sort = selects = _selects(profile, params)
-        values = _chosen(selects, params)
+        values = _chosen(profile, selects, params)
         chips = [
             Chip(
                 _chip_text(s.name, s.selected, dict(s.options)[s.selected]),
@@ -459,11 +482,12 @@ def jobs_router(
                 "job_skills": named_skills(me.engine, [j.posting_id for j in result.jobs]),
                 "work_rules": rules_of_jobs(
                     me.engine,
-                    profile.regions,
+                    {*profile.regions, values.get("region", "")},
                     [j.posting_id for j in result.jobs]
                     + ([opened.job.posting_id] if opened else []),
                 ),
                 "result": result,
+                "list_region": values.get("region"),
                 "countries_off": countries_off(profile),
                 "drawer": drawer(me, profile, opened) if opened else None,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
@@ -482,7 +506,7 @@ def jobs_router(
         )
 
     @router.get("/skills/suggest")
-    def suggest(q: str = "", me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def suggest(request: Request, q: str = "", me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Skills for what is typed, with how many jobs of the list have each: what the text
         names exactly ("r", "k8s"), then what starts with it, then what contains it. The most
         jobs come first in each."""
@@ -491,7 +515,8 @@ def jobs_router(
             raise HTTPException(404)
         index = default_index()
         found = index.containing(q[:50])
-        counts = skill_counts(me.engine, profile.id, [s.name for s in found], clock())
+        region = list_region(profile, request.query_params)
+        counts = skill_counts(me.engine, profile.id, [s.name for s in found], clock(), region)
         meant = index.find(q)
         ranked = sorted(
             found,
@@ -518,11 +543,12 @@ def jobs_router(
         if profile is None:
             return no_profile(request, me)
 
-        values = _chosen(_selects(profile, params), params)
+        values = _chosen(profile, _selects(profile, params), params)
         number = _page_number(params.get("page", ""))
         page = {
             "profiles": profiles,
             "profile": profile,
+            "list_region": values.get("region"),
             "back": address("/", profile, values, number),
             **links(profile, values, number),
         }
@@ -541,7 +567,9 @@ def jobs_router(
                 **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
                 "card": card,
                 "job": card.job,
-                "work_rules": rules_of_jobs(me.engine, profile.regions, [card.job.posting_id]),
+                "work_rules": rules_of_jobs(
+                    me.engine, {*profile.regions, values.get("region", "")}, [card.job.posting_id]
+                ),
                 "tailored": find_tailored(me.engine, profile.id, card.job.posting_id),
                 "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
                 "role_resume": find_role_resume(me.engine, profile.id, card.job.posting_id),
@@ -561,7 +589,7 @@ def jobs_router(
         card = find_card(me, posting_id)
         if profile is None or card is None:
             raise HTTPException(404)
-        values = _chosen(_selects(profile, params), params)
+        values = _chosen(profile, _selects(profile, params), params)
         return templates.TemplateResponse(
             request,
             "_drawer.html",
@@ -569,7 +597,9 @@ def jobs_router(
                 **helpers,
                 **links(profile, values, _page_number(params.get("page", ""))),
                 **drawer(me, profile, card),
-                "work_rules": rules_of_jobs(me.engine, profile.regions, [card.job.posting_id]),
+                "work_rules": rules_of_jobs(
+                    me.engine, {*profile.regions, values.get("region", "")}, [card.job.posting_id]
+                ),
                 **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
                 "now": clock(),
             },
@@ -655,7 +685,7 @@ def jobs_router(
         now = clock()
         decide(me.engine, profile.id, key, cast("Action", action), now)
 
-        values = _chosen(_selects(profile, params), params)
+        values = _chosen(profile, _selects(profile, params), params)
         number = _page_number(params.get("page", ""))
         view = params.get("view")
         in_list = view in ("row", "drawer")
@@ -676,7 +706,9 @@ def jobs_router(
                 "job": card.job,
                 "parts": {key: card.parts},
                 "job_skills": named_skills(me.engine, [key]),
-                "work_rules": rules_of_jobs(me.engine, profile.regions, [key]),
+                "work_rules": rules_of_jobs(
+                    me.engine, {*profile.regions, values.get("region", "")}, [key]
+                ),
                 "now": now,
                 # the list's numbers change with the click too
                 "tiles": tiles(me, profile, values, now) if in_list else None,

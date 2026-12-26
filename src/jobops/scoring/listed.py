@@ -5,8 +5,9 @@ than ``JOBOPS_MAX_POSTING_AGE_DAYS`` is kept and still followed, but it is not l
 not offered to the agent and not counted in the scoring backlog. Nothing is deleted, so a
 higher setting brings it back.
 
-A person sees only jobs in the countries of their profile (JOB-110), and only while
-``JOBOPS_REGIONS`` has them on (JOB-114). A job they added by hand counts wherever it is.
+A list has the jobs of one country, or of the countries of the profile when none is asked for
+(JOB-110, JOB-130), and only while ``JOBOPS_REGIONS`` has them on (JOB-114). A job added by hand
+counts wherever it is. An agent scores only jobs in the countries of the profile.
 """
 
 from __future__ import annotations
@@ -60,6 +61,15 @@ def for_regions(names: Collection[str]) -> ColumnElement[bool]:
         return true()
     on = {region.name for region in get_settings().regions}
     return or_(is_manual(), *(in_region(name) for name in names if name in on))
+
+
+def not_elsewhere(name: str) -> ColumnElement[bool]:
+    """For what a person saved, applied to or skipped: all but the jobs that belong in the list
+    of another region. One in no region that is on is in every list, so it cannot get lost."""
+    others = [region.name for region in get_settings().regions if region.name != name]
+    if not others:
+        return true()
+    return or_(is_manual(), in_region(name), ~or_(*(in_region(other) for other in others)))
 
 
 def only_switched_off() -> ColumnElement[bool]:

@@ -11,10 +11,11 @@
           hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
       <div class="filters-top">
         <h2>{{ icon("filter") }}Filters</h2>
-        <a href="/?{{ {'profile': profile.slug} | urlencode }}">Clear all</a>
+        <a href="/?{{ ({'profile': profile.slug, 'region': list_region} if list_region else {'profile': profile.slug}) | urlencode }}">Clear all</a>
       </div>
       <input type="hidden" name="profile" value="{{ profile.slug }}">
-      <input type="hidden" name="skills" value="{{ search.skills | join(',') }}">
+      {% if list_region %}<input type="hidden" name="region" value="{{ list_region }}">
+      {% endif %}<input type="hidden" name="skills" value="{{ search.skills | join(',') }}">
       <input type="hidden" name="match" value="{{ search.match }}">
       {% for s in selects %}
       <label><span>{{ s.label }}</span>

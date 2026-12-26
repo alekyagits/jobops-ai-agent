@@ -123,8 +123,9 @@ def test_the_list_has_only_the_countries_of_the_profile(db: Engine, client: Test
     assert shown(client) == AMERICAN
     move(db, "Austin, TX")
     assert shown(client) == AMERICAN
-    move(db, "Hyderabad", "Austin, TX")
-    assert shown(client) == INDIAN | AMERICAN
+    move(db, "Hyderabad", "Austin, TX")  # one country at a time, never both
+    assert shown(client) == shown(client, region="india") == INDIAN
+    assert shown(client, region="us") == AMERICAN
 
 
 @pytest.mark.parametrize("mode", ["remote", "hybrid", "onsite"])
@@ -138,12 +139,13 @@ def test_every_way_to_work_must_be_in_the_country(
     assert shown(client, mode=mode) == AMERICAN
 
 
-@pytest.mark.parametrize("region", ["india", "all", "mars"])
-def test_the_address_cannot_ask_for_another_country(
+@pytest.mark.parametrize("region", ["", "all", "india,us", "mars"])
+def test_an_unknown_country_gives_the_persons_own(
     db: Engine, client: TestClient, region: str
 ) -> None:
     move(db, "United States")
     assert shown(client, region=region) == AMERICAN
+    assert shown(client, region="india") == INDIAN  # everyone has both buttons
 
 
 def test_the_numbers_agree_with_the_list(db: Engine) -> None:
@@ -151,6 +153,20 @@ def test_the_numbers_agree_with_the_list(db: Engine) -> None:
     assert job_counts(db, mine, NOW).new == len(INDIAN)
     assert skill_counts(db, mine, ["Terraform"], NOW) == {"Terraform": len(INDIAN)}
     assert len(top(db, "example", now=NOW)) == len(INDIAN)
+    assert job_counts(db, mine, NOW, "us").new == len(AMERICAN)
+    assert skill_counts(db, mine, ["Terraform"], NOW, "us") == {"Terraform": len(AMERICAN)}
+
+
+def test_the_numbers_on_the_page_follow_the_button(db: Engine, client: TestClient) -> None:
+    for region, jobs in (("india", INDIAN), ("us", AMERICAN)):
+        answer = client.get("/skills/suggest", params={"q": "terraform", "region": region}).json()
+        assert answer[0] == {
+            "skill": "Terraform",
+            "category": answer[0]["category"],
+            "jobs": len(jobs),
+        }
+        html = client.get("/", params={"region": region}).text
+        assert f"<b>{len(jobs)}</b> open jobs" in html
 
 
 def test_the_agent_scores_only_the_persons_countries(db: Engine) -> None:
@@ -158,15 +174,26 @@ def test_the_agent_scores_only_the_persons_countries(db: Engine) -> None:
     assert {int(k) for k in keys} == {key(db, title) for title in INDIAN}
 
 
-def test_what_a_person_decided_is_shown_wherever_it_is(db: Engine, client: TestClient) -> None:
+def test_what_a_person_decided_is_in_the_list_of_its_country(
+    db: Engine, client: TestClient, switch: Callable[[str], None]
+) -> None:
     mine = profile_id(db)
     decide(db, mine, key(db, "American"), "save", NOW)
     decide(db, mine, key(db, "Wide"), "applied", NOW)
     decide(db, mine, key(db, "Indian"), "save", NOW)
-    assert shown(client, show="saved") == {"American", "Indian"}
-    assert shown(client, show="applied") == {"Wide"}
-    counts = job_counts(db, mine, NOW)
-    assert (counts.saved, counts.applied) == (2, 1)
+    assert shown(client, show="saved") == {"Indian"}
+    assert shown(client, show="applied") == set()
+    assert shown(client, show="saved", region="us") == {"American"}
+    assert shown(client, show="applied", region="us") == {"Wide"}
+    for region, wanted in (("india", (1, 0)), ("us", (1, 1)), (None, (2, 1))):
+        counts = job_counts(db, mine, NOW, region)
+        assert (counts.saved, counts.applied) == wanted
+
+    decide(db, mine, key(db, "World"), "save", NOW)
+    decide(db, mine, key(db, "Nowhere"), "save", NOW)  # in neither: it must not get lost
+    assert "Nowhere" in shown(client, show="saved") & shown(client, show="saved", region="us")
+    switch('["india"]')  # no other list to be in
+    assert {"American", "Indian", "Nowhere"} <= shown(client, show="saved")
 
 
 def test_a_job_added_by_hand_stays(db: Engine, client: TestClient) -> None:
@@ -179,6 +206,7 @@ def test_a_job_added_by_hand_stays(db: Engine, client: TestClient) -> None:
     )
     add_job(db, form, NOW, 1)
     assert shown(client) == INDIAN | {"Manual"}
+    assert shown(client, region="us") == AMERICAN | {"Manual"}
 
 
 def test_the_filter_works_with_the_others(db: Engine, client: TestClient) -> None:
@@ -193,24 +221,46 @@ def test_the_filter_works_with_the_others(db: Engine, client: TestClient) -> Non
     assert shown(client, region="india", score="80") == set()
     assert shown(client, region="us", skills="Terraform", mode="hybrid") == AMERICAN
     assert shown(client, region="us", skills="Kafka") == set()
-    assert shown(client, region="us", city="Bengaluru") == {"Both"}
+    # A city of the other country is no filter here
+    assert shown(client, region="us", city="Bengaluru") == AMERICAN
     assert shown(client, region="us", sort="company", role="DevOps/SRE") == AMERICAN
     html = client.get("/", params={"region": "us", "score": "80"}).text
     assert "region=us" in html.split('class="job"')[1]  # a job's links remember the filter
 
 
-def test_the_filter_and_the_tags(db: Engine, client: TestClient) -> None:
+def buttons(html: str) -> list[tuple[str, bool]]:
+    """The country buttons by label, and which one is on."""
+    nav = re.search(r'<nav class="switch" aria-label="Country">(.*?)</nav>', html, re.S)
+    found = re.findall(r'<a href="[^"]+"( aria-current="true")?>([^<]+)</a>', nav[1] if nav else "")
+    return [(label, bool(on)) for on, label in found]
+
+
+def test_the_buttons_and_the_tags(db: Engine, client: TestClient) -> None:
     html = client.get("/").text
-    assert 'name="region"' not in html  # one country: nothing to choose
+    assert buttons(html) == [("India", True), ("USA", False)]
+    assert html.index('class="brand"') < html.index('aria-label="Country"')
     both = next(part for part in html.split("<article")[1:] if "Both Site" in part)
     assert re.findall(r'<li class="region">([^<]+)', both) == ["India", "United States"]
 
     move(db, "Hyderabad", "United States")
-    html = client.get("/", params={"region": "us"}).text
-    options = re.search(r'<select name="region">(.*?)</select>', html, re.S)
-    assert options and 'value="us" selected' in options[1]
-    names = re.findall(r">([^<>]+)</option>", options[1])
-    assert names == ["All my countries", "India", "United States"]
+    page = client.get("/", params={"region": "us"}).text
+    assert buttons(page) == [("India", False), ("USA", True)]
+    form = page.split('id="filters"')[1].split("</form>")[0]
+    assert '<input type="hidden" name="region" value="us">' in form  # other filters keep it
+    assert "Hyderabad" not in form and "Remote in United States" in form
+    results = page.split('id="results"')[1]  # the numbers, the jobs and their buttons
+    assert "region=us" in results and "region=india" not in results
+
+    # A job's own page keeps the button on; other pages have the buttons with none on
+    job = client.get(f"/jobs/{key(db, 'American')}", params={"region": "us"}).text
+    assert buttons(job) == [("India", False), ("USA", True)]
+    assert buttons(client.get("/tracker").text) == [("India", False), ("USA", False)]
+
+
+def test_no_city_filter_without_a_city_there(db: Engine, client: TestClient) -> None:
+    move(db, "Hyderabad")
+    assert 'name="city"' in client.get("/").text
+    assert 'name="city"' not in client.get("/", params={"region": "us"}).text
 
 
 def test_the_drawer_and_the_page_of_a_job_have_the_tag(db: Engine, client: TestClient) -> None:
@@ -219,12 +269,12 @@ def test_the_drawer_and_the_page_of_a_job_have_the_tag(db: Engine, client: TestC
         assert '<li class="region">United States</li>' in client.get(path).text
 
 
-def test_one_country_has_no_filter_and_no_tags(
+def test_one_country_has_no_buttons_and_no_tags(
     client: TestClient, switch: Callable[[str], None]
 ) -> None:
     switch('["india"]')
     html = client.get("/", params={"region": "us"}).text
-    assert 'name="region"' not in html and 'class="region"' not in html
+    assert buttons(html) == [] and 'class="region"' not in html
     assert shown(client, region="us") == INDIAN  # jobs from when the US was on stay hidden
 
 
