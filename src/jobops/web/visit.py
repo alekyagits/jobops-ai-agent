@@ -47,7 +47,7 @@ def visits(system: Engine) -> Callable[[Request], Visit]:
             if session is None:
                 raise ask_to_sign_in(request)
             user_id, name = session
-            request.state.signed_in = name  # base.html shows it with the sign-out button
+            request.state.signed_in = name  # the account menu shows it
             request.state.waiting = waiting_for(system, user_id)
             return Person(user_id, name, engine_for(system, user_id))
         try:

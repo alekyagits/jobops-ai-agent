@@ -120,6 +120,7 @@ def test_only_an_admin_finds_the_page(site: Site) -> None:
     page = asha.get("/users")
     assert page.status_code == 200 and BELA in page.text
     assert 'href="/users"' in asha.get("/").text and 'href="/users"' not in bela.get("/").text
+    assert "waiting</span>" not in asha.get("/").text
     before = said(site.engine)
     assert bela.get("/users").status_code == 404
     for action in (*ACTIONS, "requests/1/accept", "requests/1/refuse"):
@@ -155,6 +156,8 @@ def test_a_stranger_waits_until_the_admin_accepts(site: Site) -> None:
     assert "Your request is sent" in done.text and "session" not in client.cookies
     assert refused(site.sign_in(CARA)) and not in_(client)
 
+    button = asha.get("/").text.split('<details class="menu">')[1].split("</summary>")[0]
+    assert '<b>1<span class="hidden-text"> waiting</span></b>' in button  # seen without opening it
     page = asha.get("/users").text
     assert CARA in page and 'value="cara-new"' in page
     accept = f"/users/requests/{request_id(site.engine)}/accept"

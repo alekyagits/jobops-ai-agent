@@ -478,7 +478,8 @@ one of a job's locations must be there; a job in both countries is in both lists
 hand, and decided ones in neither country, are in every list. The Tracker shows all countries.
 Only jobs in your countries wait for an agent score. Role matches the job title against one of your target roles, with
 the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
-between them at the top.
+between them in the account menu, the round button at the top right. My details, Users, dark mode
+and Sign out are there too.
 
 Search by tool or service in the bar above the list: type, then choose with the mouse or the arrow
 keys and Enter. Backspace in the empty bar removes the last skill. The search is in the address too: `/?skills=Terraform,Kubernetes` lists the

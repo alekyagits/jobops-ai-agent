@@ -1,0 +1,24 @@
+{# What is not needed every day. A <details>, so it opens without JavaScript too; menu.js
+   closes it. People who wait for an admin show on the button, where they are not missed. #}
+{% from "_icon.html" import icon, theme_item %}
+<details class="menu">
+  <summary>
+    <span class="initial" aria-hidden="true">{{ (signed_in or (profile.slug if profile else "") or "J")[:1] | upper }}</span>{{ icon("down") }}<span class="hidden-text">Account menu</span>
+    {% if requests_waiting %}<b>{{ requests_waiting }}<span class="hidden-text"> waiting</span></b>{% endif %}
+  </summary>
+  <div class="items">
+    {% if signed_in %}<p>Signed in as <strong>{{ signed_in }}</strong></p>{% endif %}
+    {% if profile and profile.editable %}<a href="/start/check">{{ icon("person") }}My details</a>{% endif %}
+    {% if requests_waiting is not none %}<a href="/users">{{ icon("people") }}Users{% if requests_waiting %} <b>{{ requests_waiting }}<span class="hidden-text"> waiting</span></b>{% endif %}</a>{% endif %}
+    {{ theme_item() }}
+    {% if profiles | length > 1 %}
+    <nav aria-labelledby="menu-profiles">
+      <h2 id="menu-profiles">Profile</h2>
+      {% for p in profiles %}
+      <a href="/?{{ {'profile': p.slug} | urlencode }}"{% if profile and p.id == profile.id %} aria-current="true"{% endif %}>{{ icon("check") }}{{ p.slug }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    {% if signed_in %}<form method="post" action="/sign-out"><button type="submit">{{ icon("leave") }}Sign out</button></form>{% endif %}
+  </div>
+</details>

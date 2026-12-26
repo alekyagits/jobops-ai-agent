@@ -22,6 +22,7 @@ def test_static_files_are_served_by_the_app() -> None:
         "inter-latin.woff2",
         "htmx-2.0.11.min.js",
         "theme.js",
+        "menu.js",
         "popover.js",
         "drawer.js",
         "search.js",
