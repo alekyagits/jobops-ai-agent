@@ -18,6 +18,7 @@ from typing import Any
 import typst
 
 from jobops.resume import Contact, bare_url, page_count
+from jobops.resume_style import A4, Style
 
 #: Spacing steps from tight to roomy; the template turns them into sizes and margins.
 STEPS = 32
@@ -55,6 +56,7 @@ class Layout:
     sections: tuple[Section, ...]
     achievements: tuple[str, ...]
     certifications: tuple[Item, ...]  # always last
+    paper: str = A4.paper
 
 
 @dataclass(frozen=True)
@@ -69,23 +71,25 @@ class Fitted:
     last_page: float
 
 
-def layout(resume: dict[str, Any]) -> Layout:
-    """The template's input, from a checked ``resume`` object."""
+def layout(resume: dict[str, Any], style: Style = A4) -> Layout:
+    """The template's input, from a checked ``resume`` object, in the style of the job's
+    country."""
     h = resume["header"]
+    place, notice = style.location(h["location"]), style.notice(h["notice_period"])
     contact = [
         Contact(h["email"], f"mailto:{h['email']}") if h["email"] else None,
-        Contact(h["phone"]) if h["phone"] else None,
-        Contact(h["location"]) if h["location"] else None,
+        Contact(style.phone(h["phone"], h["location"])) if h["phone"] else None,
+        Contact(place) if place else None,
         *(Contact(bare_url(h[k]), h[k]) if h[k] else None for k in ("linkedin", "github")),
         Contact(bare_url(h["portfolio"]), h["portfolio"]) if h["portfolio"] else None,
-        Contact(f"Notice period: {h['notice_period']}") if h["notice_period"] else None,
+        Contact(f"Notice period: {notice}") if notice else None,
     ]
     jobs = tuple(
         Item(
             j["title"],
             with_place(j["company"], j["location"]),
             _dates(j["start_date"], j["end_date"]),
-            lines=tuple(j["bullets"]),
+            lines=style.lines(j["bullets"]),
         )
         for j in resume["experience"]
     )
@@ -94,7 +98,7 @@ def layout(resume: dict[str, Any]) -> Layout:
             p["name"],
             bare_url(p["link"]) if p["link"] else "",
             note=", ".join(p["tech"]),
-            lines=tuple(p["bullets"]),
+            lines=style.lines(p["bullets"]),
         )
         for p in resume["projects"]
     )
@@ -124,13 +128,16 @@ def layout(resume: dict[str, Any]) -> Layout:
     return Layout(
         name=h["name"],
         contact=tuple(c for c in contact if c is not None),
-        summary=resume["summary"],
+        summary=style.text(resume["summary"]),
         skills=tuple(
-            Group(g["category"], tuple(g["items"])) for g in resume["skills"] if g["items"]
+            Group(g["category"], tuple(g["items"]))
+            for g in resume["skills"]
+            if g["items"] and style.keeps(g["category"])
         ),
         sections=tuple(s for s in sections if s.entries),
-        achievements=tuple(resume["achievements"]),
+        achievements=style.lines(resume["achievements"]),
         certifications=certifications,
+        paper=style.paper,
     )
 
 
@@ -138,13 +145,13 @@ def _dates(start: str, end: str) -> str:
     return " - ".join(d for d in (start, end) if d)
 
 
-def fit(resume: dict[str, Any], pages: int) -> Fitted:
+def fit(resume: dict[str, Any], pages: int, style: Style = A4) -> Fitted:
     """The resume at the roomiest layout that keeps to ``pages``, or at the tightest one when
     nothing fits. The same resume always gives the same bytes.
 
     Text size and margins come first. Changing them moves words to new lines, so the end can
     jump; line spacing then moves it smoothly down to the foot of the page."""
-    data = json.dumps(asdict(layout(resume)))
+    data = json.dumps(asdict(layout(resume, style)))
     size = _roomiest(lambda step: _end(data, step, 0)[0] <= pages)
     air = _roomiest(lambda step: _end(data, size, step)[0] <= pages)
     last, used = _end(data, size, air)
@@ -155,8 +162,8 @@ def fit(resume: dict[str, Any], pages: int) -> Fitted:
     return Fitted(pdf, last, fill, used if last == pages else float(last > pages))
 
 
-def render_role(resume: dict[str, Any], pages: int) -> bytes:
-    return fit(resume, pages).pdf
+def render_role(resume: dict[str, Any], pages: int, style: Style = A4) -> bytes:
+    return fit(resume, pages, style).pdf
 
 
 def _roomiest(fits: Callable[[int], bool]) -> int:

@@ -4,7 +4,8 @@
 region brings its own place names, so that no other module has to know a country by name.
 A profile is scored by the regions of its places (JOB-109) and company boards can belong to one
 (JOB-111). A person sees only the jobs of the regions in their profile (JOB-110).
-Resumes follow in JOB-112.
+Resumes follow the
+job's region (``jobops.resume_style``, JOB-112).
 """
 
 from __future__ import annotations

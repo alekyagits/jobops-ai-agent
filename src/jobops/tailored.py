@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from jobops.db.models import ExperienceEntry, Posting, Profile, TailoredOutput
 from jobops.profiles import ResumeDetails
 from jobops.resume import Resume, build
+from jobops.resume_style import Style, style_for
 from jobops.tailoring import TailoredResult, trace_problems
 
 
@@ -40,19 +41,21 @@ class Tailored:
     model: str
     created_at: datetime
     filename: str
+    style: Style  # of the job's country
 
 
 def find_tailored(engine: Engine, profile_id: int, posting_id: int) -> Tailored | None:
     with Session(engine) as s:
         row = s.execute(
-            select(TailoredOutput, Profile, Posting.company_name)
+            select(TailoredOutput, Profile, Posting.company_name, Posting.locations)
             .join(Profile, Profile.id == TailoredOutput.profile_id)
             .join(Posting, Posting.id == TailoredOutput.posting_id)
             .where(TailoredOutput.profile_id == profile_id, Posting.id == posting_id)
         ).one_or_none()
         if row is None:
             return None
-        output, profile, company = row
+        output, profile, company, places = row
+        style = style_for(places, profile.locations)
         bank = s.scalars(
             select(ExperienceEntry).where(ExperienceEntry.profile_id == profile_id)
         ).all()
@@ -61,7 +64,7 @@ def find_tailored(engine: Engine, profile_id: int, posting_id: int) -> Tailored 
         problems = trace_problems(result, bank)
         texts = {e.entry_id: e.text for e in bank}
         return Tailored(
-            resume=None if problems else _resume(result, profile.name, details, bank),
+            resume=None if problems else _resume(result, profile.name, details, bank, style),
             problems=tuple(problems),
             notes=tuple(line.text for line in result.notes),
             lines=tuple(
@@ -73,11 +76,16 @@ def find_tailored(engine: Engine, profile_id: int, posting_id: int) -> Tailored 
             model=output.model,
             created_at=output.created_at,
             filename=f"{ascii_name(profile.name)}-{ascii_name(company)}.pdf",
+            style=style,
         )
 
 
 def _resume(
-    result: TailoredResult, name: str, details: ResumeDetails, bank: Sequence[ExperienceEntry]
+    result: TailoredResult,
+    name: str,
+    details: ResumeDetails,
+    bank: Sequence[ExperienceEntry],
+    style: Style,
 ) -> Resume:
     return build(
         name,
@@ -86,6 +94,7 @@ def _resume(
         {section.entry_id: [b.text for b in section.bullets] for section in result.sections},
         [line.text for line in result.skills],
         [line.text for line in result.summary],
+        style,
     )
 
 

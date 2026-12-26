@@ -5,7 +5,7 @@
 #let r = json(bytes(sys.inputs.resume))
 
 #set document(title: r.name + " - Resume", author: r.name)
-#set page(paper: "a4", margin: (x: 1.8cm, y: 1.6cm))
+#set page(paper: r.paper, margin: (x: 1.8cm, y: 1.6cm))
 // No hyphens or joined letters such as "ffi": they can break a search for a word.
 #set text(font: "Libertinus Serif", size: 10.5pt, lang: "en", hyphenate: false, ligatures: false)
 #set par(leading: 0.55em, spacing: 0.7em)

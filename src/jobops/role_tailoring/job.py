@@ -33,6 +33,7 @@ from jobops.llm import Author, LLMJob, ResultRejected, UnknownTask
 from jobops.postings.area import own_regions
 from jobops.postings.work_rules import job_rules
 from jobops.profiles import ResumeDetails
+from jobops.resume_style import style_for
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import data_bank, job_description, strip_contacts, user_message
 from jobops.role_tailoring.prompts import (
@@ -186,7 +187,9 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 if checked.problems:
                     self._send_back(key, result.raw, checked.problems)
                 restored = checked.restored
-                fitted = fit(data["resume"], details.pages)
+                fitted = fit(
+                    data["resume"], details.pages, style_for(posting.locations, profile.locations)
+                )
                 pages = fitted.pages
                 if pages > details.pages:
                     self._too_long_once(key, pages, details.pages)
