@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, and_, case, distinct, exists, func, select
+from sqlalchemy import ColumnElement, Engine, and_, case, distinct, func, select
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
@@ -23,13 +23,13 @@ from jobops.db.models import (
     Application,
     JobSkill,
     Posting,
-    PostingSource,
     Prescore,
     Profile,
 )
 from jobops.decisions import is_skipped
+from jobops.postings.area import own_regions
 from jobops.postings.location import place_labels
-from jobops.scoring.listed import is_listed, max_age_days, posted
+from jobops.scoring.listed import for_regions, in_region, is_listed, is_manual, max_age_days, posted
 from jobops.scoring.rules import is_role
 
 type Show = Literal["saved", "applied", "interviewing", "skipped"]
@@ -43,14 +43,19 @@ class ProfileChoice:
     slug: str
     roles: tuple[str, ...]
     cities: tuple[str, ...]
+    regions: tuple[str, ...] = ()  # of those cities
     on_web: bool = False  # the person made it here and can change it here
 
 
 @dataclass(frozen=True)
 class JobFilter:
-    """``None`` means any. ``role`` is a target role, ``city`` a city of the profile."""
+    """``None`` means any. ``role`` is a target role, ``city`` a city of the profile.
+
+    Without a ``region`` the open postings are those of the profile's own countries; "all" adds
+    the others. What the person saved, applied to or skipped is shown wherever it is."""
 
     role: str | None = None
+    region: str | None = None  # a name in jobops.regions, or "all"
     city: str | None = None
     work_mode: str | None = None
     experience: int | Literal["unknown"] | None = None  # years a person has, or not stated
@@ -115,25 +120,24 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
                 slug=p.slug,
                 roles=tuple(p.target_roles),
                 cities=tuple(dict.fromkeys(str(loc["city"]) for loc in p.locations)),
+                regions=own_regions(p.locations),
                 on_web=p.source_file == "web",
             )
             for p in rows
         ]
 
 
-def is_manual() -> ColumnElement[bool]:
-    """For a query on ``Posting``: added by hand, whether or not a board lists it too."""
-    return (
-        exists()
-        .where(PostingSource.posting_id == Posting.id, PostingSource.source == "manual")
-        .correlate(Posting)
-    )
+def _in_own_regions(s: Session, profile_id: int) -> ColumnElement[bool]:
+    """Postings in the countries of this profile, and those open to the whole world."""
+    locations = s.scalar(select(Profile.locations).where(Profile.id == profile_id))
+    return for_regions(own_regions(locations or ()))
 
 
 def job_counts(engine: Engine, profile_id: int, now: datetime) -> JobCounts:
     """The numbers above the list. Each equals what ``ranked_jobs`` finds for that view."""
     new = is_listed(now) & ~is_skipped(profile_id) & (posted() >= now - timedelta(days=1))
     with Session(engine) as s:
+        new &= _in_own_regions(s, profile_id)
         row = s.execute(
             select(
                 func.count().filter(new),
@@ -163,6 +167,7 @@ def skill_counts(
                 Prescore.profile_id == profile_id,
                 is_listed(now),
                 ~is_skipped(profile_id),
+                _in_own_regions(s, profile_id),
             )
             .group_by(JobSkill.skill)
         )
@@ -202,6 +207,8 @@ def ranked_jobs(
             order = (posted().desc(), score.desc(), Posting.id)
         case "company":
             order = (func.lower(Posting.company_name), *best)
+    if wanted.region is not None and wanted.region != "all":
+        where.append(in_region(wanted.region))
     if wanted.city is not None:
         where.append(Posting.locations.overlap(list(place_labels(wanted.city))))
     if wanted.work_mode is not None:
@@ -234,6 +241,10 @@ def ranked_jobs(
             order = (matches.c.n.desc(), *best)
 
     with Session(engine) as s:
+        if wanted.show is None and wanted.region is None:
+            own = _in_own_regions(s, profile_id)
+            view.append(own)
+            where.append(own)
         total = s.scalar(
             select(func.count())
             .select_from(Prescore)

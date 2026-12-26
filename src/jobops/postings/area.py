@@ -36,6 +36,7 @@ from jobops.db.models import Posting, PostingSource
 from jobops.postings.location import canonical_city, parse_location, region_of_place
 from jobops.postings.schema import NormalizedPosting
 from jobops.postings.us_places import COUNTRY as UNITED_STATES
+from jobops.regions import REGIONS
 from jobops.retention import _tracked  # pyright: ignore[reportPrivateUsage]
 from jobops.settings import get_settings
 
@@ -68,6 +69,12 @@ def switched_on(locations: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any
     """A profile's locations without those in a region that is switched off."""
     on = {region.name for region in get_settings().regions}
     return [place for place in locations if region_of_place(str(place["city"])) in on]
+
+
+def own_regions(locations: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
+    """The regions a profile's locations are in."""
+    found = {region_of_place(str(place["city"])) for place in locations}
+    return tuple(name for name in REGIONS if name in found)
 
 
 def in_area(posting: NormalizedPosting, area: frozenset[str]) -> bool:

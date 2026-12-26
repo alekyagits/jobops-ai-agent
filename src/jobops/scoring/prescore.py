@@ -28,8 +28,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import ExperienceEntry, Posting, PostingSource, Prescore, Profile
-from jobops.postings.area import switched_on
-from jobops.scoring.listed import is_listed
+from jobops.postings.area import own_regions, switched_on
+from jobops.scoring.listed import for_regions, is_listed
 from jobops.scoring.rules import (
     DIMENSIONS,
     RULES_VERSION,
@@ -242,13 +242,19 @@ class Ranked:
 def top(engine: Engine, profile: str, n: int = 20, now: datetime | None = None) -> list[Ranked]:
     """A profile's best recent open postings by pre-score, highest first."""
     with Session(engine) as s:
-        prof_id = s.scalar(select(Profile.id).where(Profile.slug == profile))
-        if prof_id is None:
+        found = s.execute(
+            select(Profile.id, Profile.locations).where(Profile.slug == profile)
+        ).one_or_none()
+        if found is None:
             raise LookupError(f"no such profile: {profile} (run `make profiles`)")
         rows = s.execute(
             select(Prescore, Posting)
             .join(Posting, Posting.id == Prescore.posting_id)
-            .where(Prescore.profile_id == prof_id, is_listed(now or datetime.now(UTC)))
+            .where(
+                Prescore.profile_id == found.id,
+                is_listed(now or datetime.now(UTC)),
+                for_regions(own_regions(found.locations)),
+            )
             .order_by(Prescore.total.desc(), Posting.posted_at.desc().nulls_last(), Posting.id)
             .limit(n)
         ).all()

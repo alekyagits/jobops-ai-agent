@@ -28,10 +28,10 @@ from jobops.db.models import AgentScore, ExperienceEntry, Posting, Prescore, Pro
 from jobops.decisions import is_skipped
 from jobops.llm import Author, LLMJob, UnknownTask
 from jobops.posting_trace import posting_span
-from jobops.postings.area import switched_on
+from jobops.postings.area import own_regions, switched_on
 from jobops.postings.location import region_of_place
 from jobops.regions import REGIONS
-from jobops.scoring.listed import is_listed
+from jobops.scoring.listed import for_regions, is_listed
 from jobops.scoring.rules import DIMENSIONS, freshness_fit
 
 log = logging.getLogger(__name__)
@@ -205,7 +205,8 @@ class ScoreJob(LLMJob[ScoreResult]):
 
     def pending(self, limit: int) -> list[str]:
         """Recent open postings without a current agent score, best pre-score first.
-        Skipped postings are left out: the person has already said no."""
+        Skipped postings are left out: the person has already said no. So are those in countries
+        the profile does not name."""
         with Session(self._engine) as s:
             profile = find_profile(s, self._slug)
             person = self._person(s, profile)
@@ -220,6 +221,7 @@ class ScoreJob(LLMJob[ScoreResult]):
                 .where(
                     Prescore.profile_id == profile.id,
                     is_listed(self._clock()),
+                    for_regions(own_regions(profile.locations)),
                     ~is_skipped(profile.id),
                 )
                 .order_by(Prescore.total.desc(), Posting.posted_at.desc().nulls_last(), Posting.id)
