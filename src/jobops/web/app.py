@@ -7,8 +7,10 @@ from typing import Any
 
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from opentelemetry import trace
 from starlette.responses import Response
+from starlette.routing import Route
 
 from jobops import __version__
 from jobops.accounts import find_key
@@ -19,7 +21,8 @@ from jobops.scoring.backlog import report_backlog
 from jobops.settings import get_settings
 from jobops.source_health import report_source_health
 from jobops.telemetry import configure_logging, setup_telemetry
-from jobops.web.jobs import STATIC_DIR, jobs_router
+from jobops.web.answers import SafeHeaders, add_error_pages
+from jobops.web.jobs import HERE, STATIC_DIR, jobs_router
 from jobops.web.sign_in import signed_in_only
 
 log = logging.getLogger(__name__)
@@ -89,8 +92,10 @@ def create_app() -> FastAPI:
     app.include_router(jobs_router(engine))
     app.mount("/static", FreshFiles(directory=STATIC_DIR), name="static")
 
-    # Last, because it takes every path not matched above; it only serves /mcp.
-    app.mount("/", mcp_app)
+    # A route and not a mount, so that an unknown address is a 404 of this app
+    app.router.routes.append(Route("/mcp", mcp_app))
+    add_error_pages(app, Jinja2Templates(directory=HERE / "templates"))
+    app.add_middleware(SafeHeaders)
     return app
 
 

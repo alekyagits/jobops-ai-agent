@@ -27,7 +27,10 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
 def make_engine(url: str | None = None) -> Engine:
-    return create_engine(url or get_settings().sqlalchemy_url(), pool_pre_ping=True)
+    # Without the values of a failed query: they can be personal, and errors go to the log
+    return create_engine(
+        url or get_settings().sqlalchemy_url(), pool_pre_ping=True, hide_parameters=True
+    )
 
 
 def alembic_config(url: str | None = None) -> Config:

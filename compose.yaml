@@ -2,8 +2,14 @@
 # All ports bind to 127.0.0.1 only. Secrets come from .env, never from this file.
 name: jobops
 
+# Our own containers need no rights of root, and cannot get any (JOB-105)
+x-no-rights: &no-rights
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   app:
+    <<: *no-rights
     build: .
     image: jobops:dev
     ports:
@@ -23,6 +29,8 @@ services:
       JOBOPS_APP_URL: ${JOBOPS_APP_URL:-http://127.0.0.1:8000}
       JOBOPS_ALLOWED_HOSTS: ${JOBOPS_ALLOWED_HOSTS:-["127.0.0.1", "localhost"]}
       JOBOPS_MCP_TOKEN: ${JOBOPS_MCP_TOKEN:-}
+      # Read by uvicorn: whose word about a visitor's address counts
+      FORWARDED_ALLOW_IPS: ${JOBOPS_PROXY_IPS:-127.0.0.1}
       JOBOPS_GOOGLE_CLIENT_ID: ${JOBOPS_GOOGLE_CLIENT_ID:-}
       JOBOPS_GOOGLE_CLIENT_SECRET: ${JOBOPS_GOOGLE_CLIENT_SECRET:-}
       JOBOPS_SECRET_KEY: ${JOBOPS_SECRET_KEY:-}
@@ -43,6 +51,7 @@ services:
 
   # Scheduler + worker: ingestion at 08:00, 13:00 and 19:00 (JOBOPS_TIMEZONE), catch-up on start.
   worker:
+    <<: *no-rights
     image: jobops:dev
     command: ["python", "-m", "jobops.worker"]
     # The image's healthcheck probes the web app's /healthz; the worker serves no HTTP.
@@ -78,6 +87,7 @@ services:
   # One-shot: applies database migrations and syncs the watchlist, then exits.
   # The app waits for it.
   migrate:
+    <<: *no-rights
     image: jobops:dev
     command: ["sh", "-c", "python -m jobops.db upgrade head && python -m jobops.watchlist sync"]
     environment:

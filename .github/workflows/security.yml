@@ -1,0 +1,34 @@
+# Looks every week for known vulnerabilities in what a server runs (JOB-105). A pull request
+# is checked when it is made, but a vulnerability can be found later in code that has not
+# changed. When this fails, run "Publish image" by hand: its build takes the newest fixes.
+name: Weekly security scan
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}:develop
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  published-image:
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: read
+    steps:
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE"
+          docker logout ghcr.io
+      - run: docker save --output jobops-image.tar "$IMAGE"
+      - run: >-
+          docker run --rm --volume "$PWD:/work" --workdir /work "$TRIVY_IMAGE" image
+          --input jobops-image.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress

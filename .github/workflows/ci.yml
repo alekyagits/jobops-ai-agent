@@ -187,6 +187,17 @@ jobs:
           'git config --global --add safe.directory /repo &&
           gitleaks git --redact --verbose --no-banner /repo'
 
+  # Known vulnerabilities in the Python packages, on every pull request: the image job runs
+  # only when the image changes.
+  dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          docker run --rm --volume "$PWD/uv.lock:/work/uv.lock:ro" "$TRIVY_IMAGE" fs
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --no-progress /work
+
   # Build the production image, run it the way `make up` does, and fail on HIGH or
   # CRITICAL vulnerabilities that already have a fix. The runner has Docker itself. Both
   # kinds of machine, because the image published after a merge must run on either.
