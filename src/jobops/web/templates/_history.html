@@ -1,0 +1,16 @@
+{# The dated history of a tracked job, and its emails. #}
+<details class="history">
+  <summary>History{% if job.posting_id in mail.by_job %} and emails{% endif %}</summary>
+  <ol>
+    {% for change in job.changes %}
+    <li><time datetime="{{ change.at.isoformat() }}">{{ day(change.at) }}</time> {{ change.after | capitalize }}{% if change.from_email %}, from an email{% endif %}</li>
+    {% endfor %}
+  </ol>
+  {% if job.posting_id in mail.by_job %}
+  <ul class="mails" aria-label="Emails">
+    {% for m in mail.by_job[job.posting_id] %}
+    <li><time datetime="{{ m.received_at.isoformat() }}">{{ day(m.received_at) }}</time> {{ mail_kinds[m.kind] }}: {{ m.subject or "(no subject)" }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</details>

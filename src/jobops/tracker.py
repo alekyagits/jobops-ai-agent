@@ -61,6 +61,7 @@ class TrackedJob:
     stage: Stage
     since: datetime
     changes: tuple[Change, ...]
+    followed_up: datetime | None = None  # the last time they asked the company
 
     @property
     def furthest(self) -> Stage:
@@ -170,6 +171,7 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
                 stage=cast("Stage", app.state),
                 since=app.changed_at,
                 changes=tuple(changes[app.id]),
+                followed_up=app.followed_up_at,
             )
             for app, title, company, status in rows
         ]
@@ -178,6 +180,44 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
 def furthest(jobs: Iterable[TrackedJob], step: Stage) -> int:
     """How many jobs got to this step or past it, whatever became of them."""
     return sum(STEPS.index(job.furthest) >= STEPS.index(step) for job in jobs)
+
+
+#: Stages at which the company has to answer, and after how many days it is time to ask.
+WAITING: tuple[Stage, ...] = ("applied", "interviewing")
+FOLLOW_UP_DAYS = 14
+
+
+def days_since(when: datetime, now: datetime, zone: ZoneInfo) -> int:
+    """Whole days by the calendar of this time zone: yesterday evening is 1."""
+    return (now.astimezone(zone).date() - when.astimezone(zone).date()).days
+
+
+def needs_follow_up(
+    job: TrackedJob, now: datetime, zone: ZoneInfo, heard: datetime | None = None
+) -> bool:
+    """Whether nothing has happened for ``FOLLOW_UP_DAYS``. ``heard`` is the last email of the
+    company that says more than that the application arrived."""
+    if job.stage not in WAITING:
+        return False
+    last = max(at for at in (job.since, job.followed_up, heard) if at)
+    return days_since(last, now, zone) >= FOLLOW_UP_DAYS
+
+
+def follow_up(engine: Engine, profile_id: int, posting_id: int, now: datetime) -> bool:
+    """Remember that the person asked. False when the job is not waiting for an answer."""
+    with Session(engine) as s:
+        found = s.scalar(
+            update(Application)
+            .where(
+                Application.profile_id == profile_id,
+                Application.posting_id == posting_id,
+                Application.state.in_(WAITING),
+            )
+            .values(followed_up_at=now)
+            .returning(Application.id)
+        )
+        s.commit()
+    return found is not None
 
 
 #: The highest weekly goal, as the database allows it.

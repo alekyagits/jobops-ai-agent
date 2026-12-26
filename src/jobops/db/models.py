@@ -588,6 +588,8 @@ class Application(Base):
     state: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    #: When the person last asked the company about it (JOB-139).
+    followed_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ApplicationEvent(Base):

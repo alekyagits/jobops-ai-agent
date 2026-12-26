@@ -1,8 +1,5 @@
 {# The whole tracker: a stage button swaps all of it, so that the counts stay right. #}
 {% from "_icon.html" import icon %}
-{% macro heading(stage) %}
-  <h2 id="{{ stage }}-title"><strong>{{ counts[stage] }}</strong> {{ stage | capitalize }}</h2>
-{% endmacro %}
 <div id="tracker">
 <p class="moved" role="status">{{ notice or "" }}</p>
 {% include "_goal.html" %}
@@ -13,20 +10,11 @@
 <p class="empty">No jobs here yet. Choose Save or Applied on a job in <a href="/?{{ query }}">the list</a> to track it.</p>
 {% endif %}
 {% include "_mail.html" %}
-{% for part, name in ((columns, "board"), (ended, "board ended")) %}
-<div class="{{ name }}">
-  {% for stage, says, jobs in part %}
-  <section class="column tile-{{ stage }}" id="{{ stage }}" data-stage="{{ stage }}" aria-labelledby="{{ stage }}-title">
-    {{ heading(stage) }}
-    {% if jobs %}
-    <ul>
-      {% for job in jobs %}{% include "_board_card.html" %}{% endfor %}
-    </ul>
-    {% else %}
-    <p class="nothing">{{ says }}</p>
-    {% endif %}
-  </section>
-  {% endfor %}
-</div>
-{% endfor %}
+{% if counts.values() | sum %}
+<nav class="layouts" aria-label="Layout">
+  <a href="/tracker?{{ look_at(view="list") }}"{% if look.view == "list" %} aria-current="page"{% endif %}>List</a>
+  <a href="/tracker?{{ look_at(view="board") }}"{% if look.view == "board" %} aria-current="page"{% endif %}>Board</a>
+</nav>
+{% endif %}
+{% if look.view == "board" %}{% include "_board.html" %}{% else %}{% include "_track_list.html" %}{% endif %}
 </div>

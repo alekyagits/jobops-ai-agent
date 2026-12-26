@@ -1,0 +1,21 @@
+{# The buttons that move a tracked job; in the list, a job to follow up has two more. #}
+{% set asks = remind and job.posting_id in due %}
+{% set step = None if asks else next_step(stage) %}
+{% macro button(to) %}
+{% set back = is_back(stage, to) %}
+{% set text = ("Back to " ~ to) if back else (to | capitalize) %}
+<button data-to="{{ to }}" formaction="/tracker/{{ job.posting_id }}/{{ to }}?{{ here }}" hx-post="/tracker/{{ job.posting_id }}/{{ to }}?{{ here }}"{% if back %} class="quiet"{% endif %} aria-label="{{ text }}: {{ job.title }}, {{ job.company }}">{{ text }}</button>
+{% endmacro %}
+<form class="actions" method="post" hx-target="#tracker" hx-swap="outerHTML">
+  {% if asks %}
+  <button formaction="/tracker/{{ job.posting_id }}/followed-up?{{ here }}" hx-post="/tracker/{{ job.posting_id }}/followed-up?{{ here }}" aria-label="Followed up: {{ job.title }}, {{ job.company }}">Followed up</button>
+  <button formaction="/tracker/{{ job.posting_id }}/rejected?{{ here }}" hx-post="/tracker/{{ job.posting_id }}/rejected?{{ here }}" aria-label="No reply, move to rejected: {{ job.title }}, {{ job.company }}">No reply, close</button>
+  {% endif %}
+  {% if step %}{{ button(step) }}{% endif %}
+  {% if moves[stage] | length > (1 if step else 0) %}
+  <details class="move">
+    <summary aria-label="Move {{ job.title }} to another stage">Move to&hellip;</summary>
+    <div>{% for to in moves[stage] if to != step %}{{ button(to) }}{% endfor %}</div>
+  </details>
+  {% endif %}
+</form>

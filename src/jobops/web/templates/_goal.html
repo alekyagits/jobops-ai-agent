@@ -2,7 +2,7 @@
 {% macro form(text) %}
   <details class="set-goal">
     <summary>{{ text }}</summary>
-    <form class="actions" method="post" action="/tracker/goal?{{ query }}" hx-post="/tracker/goal?{{ query }}" hx-target="#tracker" hx-swap="outerHTML">
+    <form class="actions" method="post" action="/tracker/goal?{{ here }}" hx-post="/tracker/goal?{{ here }}" hx-target="#tracker" hx-swap="outerHTML">
       <label for="goal">Applications a week</label>
       <input id="goal" name="goal" type="number" inputmode="numeric" min="1" max="{{ max_goal }}" value="{{ goal or 10 }}" required>
       <button class="primary">Set goal</button>

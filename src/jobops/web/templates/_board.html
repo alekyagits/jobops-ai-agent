@@ -1,0 +1,20 @@
+{# The tracker as a board: a column per stage. #}
+{% macro heading(stage) %}
+  <h2 id="{{ stage }}-title"><strong>{{ counts[stage] }}</strong> {{ stage | capitalize }}</h2>
+{% endmacro %}
+{% for part, name in ((columns, "board"), (ended, "board ended")) %}
+<div class="{{ name }}">
+  {% for stage, says, jobs in part %}
+  <section class="column tile-{{ stage }}" id="{{ stage }}" data-stage="{{ stage }}" aria-labelledby="{{ stage }}-title">
+    {{ heading(stage) }}
+    {% if jobs %}
+    <ul>
+      {% for job in jobs %}{% include "_board_card.html" %}{% endfor %}
+    </ul>
+    {% else %}
+    <p class="nothing">{{ says }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endfor %}

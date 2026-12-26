@@ -1,0 +1,42 @@
+{# The tracker as a list: tabs with counts, then one line per job, those to follow up first. #}
+<nav class="tabs" aria-label="Stages">
+  {% for tab, count in tabs.items() %}
+  <a href="/tracker?{{ look_at(tab=tab) }}"{% if tab == look.tab %} aria-current="page"{% endif %}>{{ tab | capitalize }} <b>{{ count }}</b></a>
+  {% endfor %}
+</nav>
+{% if tabs[look.tab] > 1 %}
+<p class="orders">Order:
+  {% for order, text in orders.items() %}
+  <a href="/tracker?{{ look_at(order=order) }}"{% if order == look.order %} aria-current="true"{% endif %}>{{ text }}</a>
+  {% endfor %}
+</p>
+{% endif %}
+{% for group, jobs in groups if jobs %}
+<section class="group {{ group }}" aria-labelledby="{{ group }}-title">
+  {% if group == "due" %}
+  <h2 id="due-title">{{ icon("clock") }}Time to follow up <b>{{ jobs | length }}</b></h2>
+  <p class="meta">No answer for {{ follow_up_days }} days or more.</p>
+  {% else %}
+  <h2 id="rest-title"{% if not groups[0][1] %} class="hidden-text"{% endif %}>{{ "Other jobs" if groups[0][1] else "Jobs" }}</h2>
+  {% endif %}
+  <ul>
+    {% for job in jobs %}
+    {% set stage = job.stage %}
+    <li class="track-row tile-{{ stage }}" id="card-{{ job.posting_id }}">
+      <span class="initial tone-{{ company_tone(job.company) }}" aria-hidden="true">{{ job.company | trim | first | upper }}</span>
+      <div class="what">
+        <h3><a href="/jobs/{{ job.posting_id }}?{{ query }}">{{ job.title }}</a></h3>
+        <p class="company">{{ job.company }}{% if job.closed %} <span class="meta">The company no longer lists this job</span>{% endif %}</p>
+      </div>
+      <p class="at"><span class="stage">{{ stage | capitalize }}</span> <time datetime="{{ job.since.isoformat() }}" title="{{ stage | capitalize }} on {{ day(job.since) }}">{{ ago(job.since) }}</time>
+        {%- if job.followed_up and job.followed_up > job.since %}<small>Followed up on {{ day(job.followed_up) }}</small>{% endif %}</p>
+      {% set remind = true %}{% include "_moves.html" %}
+      {% include "_history.html" %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% if counts.values() | sum and not tabs[look.tab] %}
+<p class="empty">No jobs at this stage.</p>
+{% endif %}
