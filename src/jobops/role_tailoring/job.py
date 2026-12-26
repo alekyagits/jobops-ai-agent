@@ -30,6 +30,8 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import BaseResume, ExperienceEntry, Posting, Profile, RoleResume
 from jobops.llm import Author, LLMJob, ResultRejected, UnknownTask
+from jobops.postings.area import own_regions
+from jobops.postings.work_rules import job_rules
 from jobops.profiles import ResumeDetails
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import data_bank, job_description, strip_contacts, user_message
@@ -141,8 +143,13 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             bank = s.scalars(
                 select(ExperienceEntry).where(ExperienceEntry.profile_id == profile.id)
             ).all()
+            rules = job_rules(
+                posting.locations, posting.description_text, own_regions(profile.locations)
+            )
             message = user_message(
-                strip_contacts(base.text, profile.name), job_description(posting), data_bank(bank)
+                strip_contacts(base.text, profile.name),
+                job_description(posting, rules),
+                data_bank(bank),
             )
             pages = ResumeDetails.model_validate(profile.resume).pages
         self._forget(key)  # a new task starts with its retries unused

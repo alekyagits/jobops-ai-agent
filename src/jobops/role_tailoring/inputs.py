@@ -20,6 +20,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from jobops.db.models import ExperienceEntry, Posting
+from jobops.postings.work_rules import Rule
 
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 PHONE = re.compile(r"(?<!\d)\+?\d[\d ()-]{8,}\d(?!\d)")
@@ -84,13 +85,15 @@ def data_bank(entries: Sequence[ExperienceEntry]) -> list[dict[str, Any]]:
     ]
 
 
-def job_description(posting: Posting) -> str:
-    """The posting as one text, as a person would read it."""
+def job_description(posting: Posting, rules: Sequence[Rule] = ()) -> str:
+    """The posting as one text, as a person would read it. The rules on who may take the job
+    come first, so that they end up in the knockout warnings."""
     head = [
         posting.title,
         posting.company_name,
         ", ".join(posting.locations),
         f"Work mode: {posting.work_mode}" if posting.work_mode != "unknown" else "",
+        *(f"Possible knockout: {rule.label}" for rule in rules),
     ]
     return "\n".join([*(h for h in head if h), "", posting.description_text or ""]).strip()
 

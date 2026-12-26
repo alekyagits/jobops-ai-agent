@@ -35,6 +35,7 @@ from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
 from jobops.postings.skills import default_index
+from jobops.postings.work_rules import rules_of_jobs
 from jobops.regions import REGIONS, regions_of
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
@@ -445,6 +446,12 @@ def jobs_router(
                 "tiles": tiles(me, profile, values, now),
                 "parts": score_parts(me.engine, profile.id, [j.posting_id for j in result.jobs]),
                 "job_skills": named_skills(me.engine, [j.posting_id for j in result.jobs]),
+                "work_rules": rules_of_jobs(
+                    me.engine,
+                    profile.regions,
+                    [j.posting_id for j in result.jobs]
+                    + ([opened.job.posting_id] if opened else []),
+                ),
                 "result": result,
                 "drawer": drawer(me, profile, opened) if opened else None,
                 "first_rank": (result.page - 1) * PAGE_SIZE + 1,
@@ -522,6 +529,7 @@ def jobs_router(
                 **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
                 "card": card,
                 "job": card.job,
+                "work_rules": rules_of_jobs(me.engine, profile.regions, [card.job.posting_id]),
                 "tailored": find_tailored(me.engine, profile.id, card.job.posting_id),
                 "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
                 "role_resume": find_role_resume(me.engine, profile.id, card.job.posting_id),
@@ -549,6 +557,7 @@ def jobs_router(
                 **helpers,
                 **links(profile, values, _page_number(params.get("page", ""))),
                 **drawer(me, profile, card),
+                "work_rules": rules_of_jobs(me.engine, profile.regions, [card.job.posting_id]),
                 **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
                 "now": clock(),
             },
@@ -654,6 +663,7 @@ def jobs_router(
                 "job": card.job,
                 "parts": {key: card.parts},
                 "job_skills": named_skills(me.engine, [key]),
+                "work_rules": rules_of_jobs(me.engine, profile.regions, [key]),
                 "now": now,
                 # the list's numbers change with the click too
                 "tiles": tiles(me, profile, values, now) if in_list else None,

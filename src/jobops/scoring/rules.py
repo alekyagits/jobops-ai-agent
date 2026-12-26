@@ -43,7 +43,12 @@ from jobops.postings.us_places import STATES
 from jobops.regions import REGIONS, Region
 
 #: Bump when a rule changes, so stored scores are recomputed.
-RULES_VERSION = 2
+RULES_VERSION = 3
+
+#: A job that takes nobody who needs a visa, for a person who does: no points for the location,
+#: and this share of those for the role. It is lower in the list, not hidden (JOB-113).
+NO_VISA_ROLE = 0.5
+NO_VISA = "not open to someone who needs a visa"
 
 DIMENSIONS = ("role_fit", "skills", "experience", "location", "freshness")
 NEUTRAL = 0.5
@@ -78,6 +83,7 @@ class PostingFacts:
     experience_max: float | None = None
     locations: Sequence[str] = ()
     work_mode: str = "unknown"
+    closed_to_visas: bool = False  # a US job for people who need no visa (JOB-113)
     posted_at: datetime | None = None
 
 
@@ -86,7 +92,8 @@ _STATE_CODES = {name: code for code, name in STATES.items()}
 
 @dataclass(frozen=True)
 class Place:
-    #: As in postings ("Bengaluru", "Austin, TX"); a country or US state: anywhere in it
+    #: As in postings ("Bengaluru", "Austin, TX"); a US state, or a country for more than
+    #: remote work: anywhere in it
     city: str
     work_modes: frozenset[str]
     region: str = "india"
@@ -100,6 +107,8 @@ class Place:
 
     def covers(self, place: str) -> bool:
         """Whether a posting's place, without its country, is this one or in this state."""
+        if self.city == REGIONS[self.region].country and self.work_modes - {"remote"}:
+            return True
         whole_state = self.region == "us" and self.city in _STATE_CODES
         return place == self.city or (whole_state and place.endswith(f", {self.state}"))
 
@@ -112,6 +121,7 @@ class ProfileFacts:
     places: Sequence[Place]
     weights: Mapping[str, int]
     bank_skills: Sequence[str] = ()
+    needs_sponsorship: bool = False
 
     @property
     def countries(self) -> str:
@@ -388,6 +398,10 @@ def prescore(
     fractions["location"], notes["location"] = location_fit(
         posting.locations, posting.work_mode, profile
     )
+    if profile.needs_sponsorship and posting.closed_to_visas:
+        fractions["role_fit"] *= NO_VISA_ROLE
+        notes["role_fit"] += f"; {NO_VISA} (x{NO_VISA_ROLE:g})"
+        fractions["location"], notes["location"] = 0.0, NO_VISA
     fractions["freshness"], notes["freshness"] = freshness_fit(posting.posted_at, now)
     points = {d: round(fractions[d] * profile.weights.get(d, 0), 1) for d in DIMENSIONS}
     return Breakdown(
@@ -411,6 +425,7 @@ def profile_facts(
     locations: Sequence[Mapping[str, Any]],
     weights: Mapping[str, int],
     bank_skills: Sequence[str],
+    needs_sponsorship: bool = False,
 ) -> ProfileFacts:
     """Build ``ProfileFacts`` from a ``profile`` row's columns."""
     return ProfileFacts(
@@ -427,4 +442,5 @@ def profile_facts(
         ),
         weights=dict(weights),
         bank_skills=tuple(bank_skills),
+        needs_sponsorship=needs_sponsorship,
     )

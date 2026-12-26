@@ -32,7 +32,9 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import ExperienceEntry, TailoredOutput
 from jobops.llm import Author, LLMJob, ResultRejected
+from jobops.postings.area import own_regions
 from jobops.postings.skills import canonical_skill
+from jobops.postings.work_rules import job_rules
 from jobops.scoring.agent import (
     bank_context,
     find_open_posting,
@@ -55,7 +57,8 @@ Every line has a text and bank_ids, the ids of the bank entries it comes from:
 - skills: the skills to list, most relevant first. The text is the skill's name, and the
   entries must name that skill.
 - notes: for the person, not on the resume. What you stressed and why, and what the job asks
-  for that the bank does not show, with the closest entries.
+  for that the bank does not show, with the closest entries. Start with possible_knockouts if
+  there are any: they can rule the person out, whatever the resume says.
 
 Reword to match the job's language, but do not add facts, tools, results or scale that the
 entries do not state. Copy numbers exactly as they are and do not work out new ones, such as
@@ -223,10 +226,14 @@ class TailorJob(LLMJob[TailoredResult]):
     def context(self, key: str) -> Mapping[str, Any]:
         with Session(self._engine) as s:
             profile = find_profile(s, self._slug)
+            posting = find_open_posting(s, key)
+            regions = own_regions(profile.locations)
+            rules = job_rules(posting.locations, posting.description_text, regions)
             return {
                 "profile": profile_context(profile),
                 "experience_bank": bank_context(s, profile.id),
-                "posting": posting_context(find_open_posting(s, key)),
+                "posting": posting_context(posting),
+                "possible_knockouts": [f"{r.label}: {r.quote}" for r in rules],
             }
 
     def save(self, key: str, result: TailoredResult, author: Author) -> None:

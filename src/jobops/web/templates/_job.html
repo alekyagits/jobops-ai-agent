@@ -34,6 +34,7 @@
       <ul class="chips">
         {% for skill in search.skills if skill in named %}<li class="have">{{ icon("check") }}{{ skill }}</li>{% endfor %}
         {% for country in job_countries(job) %}<li class="region">{{ country }}</li>{% endfor %}
+        {% for rule in work_rules.get(job.posting_id, ()) %}<li class="missing" title="{{ rule.quote }}">{{ rule.label }}</li>{% endfor %}
         {% for place in job.locations[:3] %}<li>{{ place }}</li>{% endfor %}
         {% if job.locations | length > 3 %}<li title="{{ job.locations[3:] | join('; ') }}">+{{ job.locations | length - 3 }} more</li>{% endif %}
         {% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}

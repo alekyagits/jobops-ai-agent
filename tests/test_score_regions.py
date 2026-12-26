@@ -245,3 +245,15 @@ def test_the_city_filter_finds_us_jobs(
 def test_a_city_without_its_country_can_be_picked(regions: Callable[..., None]) -> None:
     regions("us", places='["Remote, United States", "Austin, TX"]')
     assert choices()[0].places == ("Austin, TX",)
+
+
+def test_anywhere_in_the_country_is_every_place_in_it() -> None:
+    anywhere = person(("United States", ALL_MODES))
+    for mode in ("remote", "hybrid", "onsite"):
+        assert location_fit(("Austin, TX, United States",), mode, anywhere)[0] == 1.0
+    assert location_fit(("Austin, TX, United States",), "unknown", anywhere)[0] == 0.7
+    assert location_fit(("Bengaluru, India",), "onsite", anywhere)[0] == 0.0
+    # Only remote work anywhere does not make every city a wanted one
+    remote_only = person(("Austin, TX", ["onsite"]), ("United States", ["remote"]))
+    assert location_fit(("Boston, MA, United States",), "onsite", remote_only)[0] == 0.2
+    assert location_fit(("Boston, MA, United States",), "unknown", remote_only)[0] == 0.2

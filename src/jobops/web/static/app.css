@@ -211,6 +211,9 @@ h1 { margin: 0 0 var(--space-5); font-size: var(--step-3); font-weight: 700; }
 }
 
 .notice[role="alert"] { border-left-color: var(--error); }
+.knockouts { border-left-color: var(--mid); }
+.knockouts ul { margin: var(--space-2) 0 0; padding-left: 1.25rem; }
+.knockouts .meta { display: block; overflow-wrap: anywhere; }
 
 .by {
   display: inline-block;

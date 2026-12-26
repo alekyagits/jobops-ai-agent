@@ -97,6 +97,7 @@ def read_details(text: str, today: date) -> Draft:
         "links": _links([*top, *sections.get("", [])]),
         "summary": " ".join(sections.get("summary", [])),
         "roles": known,
+        "sponsorship": False,
         "other_roles": [] if known or not jobs else [str(jobs[0]["title"])],
         "years_from": "" if years is None else str(max(0, math.floor(years) - 1)),
         "years_to": "" if years is None else str(math.ceil(years) + 2),
