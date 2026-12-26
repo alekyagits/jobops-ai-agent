@@ -428,7 +428,10 @@ class Profile(Base):
     """
 
     __tablename__ = "profile"
-    __table_args__ = (Index("ix_profile_user_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_profile_user_id", "user_id"),
+        CheckConstraint("weekly_goal BETWEEN 1 AND 99", name="weekly_goal"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
@@ -446,6 +449,8 @@ class Profile(Base):
     resume_path: Mapped[str | None] = mapped_column(Text)
     #: Contact details and education, only for resume PDFs: never sent to a model.
     resume: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    #: Applications to send in a week, set on the tracker page and never in the file (JOB-137).
+    weekly_goal: Mapped[int | None] = mapped_column(SmallInteger)
     source_file: Mapped[str] = mapped_column(Text)
     content_sha256: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import get_args
+from zoneinfo import ZoneInfo
 
 import pytest
 from alembic import command
@@ -30,7 +31,19 @@ from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
 from jobops.retention import purge
-from jobops.tracker import FIRST, MOVES, Change, Stage, furthest, move, tracked_jobs
+from jobops.tracker import (
+    FIRST,
+    MOVES,
+    Change,
+    Stage,
+    furthest,
+    move,
+    sent_since,
+    set_weekly_goal,
+    tracked_jobs,
+    week_start,
+    weekly_goal,
+)
 from jobops.web.jobs import jobs_router
 
 EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
@@ -211,12 +224,18 @@ def client(db: Engine) -> TestClient:
 
 
 def counts(html: str) -> dict[str, int]:
-    found = re.findall(r"<strong>(\d+)</strong> (\w+)", html)
+    """The number at the top of each column."""
+    found = re.findall(r"<h2 [^>]*><strong>(\d+)</strong> (\w+)", html)
     return {stage: int(number) for number, stage in found}
 
 
 def buttons(html: str) -> list[str]:
-    return re.findall(r"<button [^>]*>([^<]+)</button>", html)
+    """The buttons on the cards, not those of the weekly goal."""
+    return re.findall(r"<button data-to[^>]*>([^<]+)</button>", html)
+
+
+def column(html: str, stage: str) -> str:
+    return html.split(f'<section class="column tile-{stage}"')[1].split("</section>")[0]
 
 
 def test_an_empty_tracker(client: TestClient) -> None:
@@ -231,8 +250,8 @@ def test_jobs_are_listed_by_stage_with_history(db: Engine, client: TestClient) -
     move(db, *ids(db), "applied", datetime(2026, 12, 17, 20, 0, tzinfo=UTC))  # 01:30 in India
     html = client.get("/tracker").text
     assert counts(html)["Applied"] == 1
-    assert 'id="applied"' in html
-    assert 'id="saved"' not in html
+    assert "Site Reliability Engineer" in column(html, "applied")
+    assert "Site Reliability Engineer" not in column(html, "saved")
     assert "Applied on 18 Dec 2026" in html
     assert re.findall(r"</time> (\w+)", html) == ["Saved", "Applied"]
     assert "applied to 1 job:" in html
@@ -286,3 +305,90 @@ def test_titles_are_escaped(db: Engine, client: TestClient) -> None:
     html = client.get("/tracker").text
     assert "<script>x" not in html
     assert "no longer lists this job" in html
+
+
+def test_every_allowed_move_is_on_the_card(db: Engine, client: TestClient) -> None:
+    """board.js drops a card by pressing the button of that stage."""
+    for stage in get_args(Stage.__value__):
+        with Session(db) as s:
+            s.execute(delete(Application))
+            s.commit()
+        put(db, stage)
+        card = column(client.get("/tracker").text, stage)
+        assert re.findall(r'data-to="(\w+)"', card) == list(MOVES[stage])
+        assert 'draggable="true"' in card
+
+
+# --- the weekly goal (JOB-137) ----------------------------------------------------------
+
+INDIA = ZoneInfo("Asia/Kolkata")
+MONDAY = datetime(2026, 12, 14, tzinfo=INDIA)
+
+
+def test_a_week_starts_on_monday_in_the_time_zone_of_the_app() -> None:
+    assert week_start(NOW, INDIA) == MONDAY
+    assert week_start(MONDAY, INDIA) == MONDAY
+    assert week_start(MONDAY - timedelta(seconds=1), INDIA) == MONDAY - 7 * DAY
+    # 20:00 on Sunday in London is Monday in India
+    assert week_start(datetime(2026, 12, 13, 20, 0, tzinfo=UTC), INDIA) == MONDAY
+
+
+@pytest.mark.parametrize(
+    ("path", "sent"),
+    [
+        (["saved"], 0),
+        (["applied"], 1),
+        (["applied", "rejected"], 1),
+        (["applied", "saved"], 0),  # it was a slip
+        (["applied", "saved", "applied"], 1),
+    ],
+)
+def test_applications_sent_this_week(db: Engine, path: list[Stage], sent: int) -> None:
+    for i, stage in enumerate(path):
+        assert move(db, *ids(db), stage, MONDAY + i * DAY)
+    jobs = tracked_jobs(db, ids(db)[0])
+    assert sent_since(jobs, MONDAY) == sent
+    assert sent_since(jobs, MONDAY + 7 * DAY) == 0
+
+
+def test_a_reopened_application_is_not_a_new_one(db: Engine) -> None:
+    move(db, *ids(db), "applied", MONDAY - DAY)
+    move(db, *ids(db), "rejected", MONDAY)
+    move(db, *ids(db), "applied", MONDAY + DAY)
+    assert sent_since(tracked_jobs(db, ids(db)[0]), MONDAY) == 0
+
+
+def test_the_weekly_goal_is_set_reached_and_removed(db: Engine, client: TestClient) -> None:
+    profile = ids(db)[0]
+    page = client.get("/tracker").text
+    assert "Set a weekly goal" in page
+    assert "<progress" not in page
+    page = client.post("/tracker/goal", data={"goal": "2"}, headers=HTMX).text
+    assert "Weekly goal set to 2." in page
+    assert "This week: 0 of 2 applications" in page
+    assert "2 to go" in page
+    move(db, *ids(db), "applied", NOW)
+    assert '<progress value="1" max="2"' in client.get("/tracker").text
+    set_weekly_goal(db, profile, 1)
+    assert "Goal reached" in client.get("/tracker").text
+    answer = client.post("/tracker/goal", data={"goal": "1", "remove": "1"})  # no JavaScript
+    assert (answer.status_code, answer.headers["location"]) == (303, "/tracker?profile=example")
+    assert weekly_goal(db, profile) is None
+
+
+@pytest.mark.parametrize("goal", ["", "0", "-1", "100", "1.5", "ten", "9" * 5000, "\u0663"])
+def test_a_wrong_goal_changes_nothing(db: Engine, client: TestClient, goal: str) -> None:
+    set_weekly_goal(db, ids(db)[0], 4)
+    assert client.post("/tracker/goal", data={"goal": goal}).status_code == 422
+    other = {"Sec-Fetch-Site": "cross-site"}
+    assert client.post("/tracker/goal", data={"goal": "5"}, headers=other).status_code == 403
+    assert weekly_goal(db, ids(db)[0]) == 4
+
+
+def test_a_profile_sync_keeps_the_goal(db: Engine) -> None:
+    set_weekly_goal(db, ids(db)[0], 4)
+    with Session(db) as s:
+        s.execute(update(Profile).values(content_sha256="old"))  # so that the sync writes it
+        s.commit()
+    sync_profiles(db, [EXAMPLE])
+    assert weekly_goal(db, ids(db)[0]) == 4

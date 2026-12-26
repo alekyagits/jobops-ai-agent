@@ -1,11 +1,11 @@
 {# The whole tracker: a stage button swaps all of it, so that the counts stay right. #}
+{% from "_icon.html" import icon %}
+{% macro heading(stage) %}
+  <h2 id="{{ stage }}-title"><strong>{{ counts[stage] }}</strong> {{ stage | capitalize }}</h2>
+{% endmacro %}
 <div id="tracker">
 <p class="moved" role="status">{{ notice or "" }}</p>
-<ul class="stages" aria-label="Jobs at each stage">
-  {% for stage, count in counts.items() %}
-  <li>{% if count %}<a href="#{{ stage }}"><strong>{{ count }}</strong> {{ stage | capitalize }}</a>{% else %}<span><strong>0</strong> {{ stage | capitalize }}</span>{% endif %}</li>
-  {% endfor %}
-</ul>
+{% include "_goal.html" %}
 {% if reached.applied %}
 <p class="count">So far you applied to {{ reached.applied }} {{ "job" if reached.applied == 1 else "jobs" }}: {{ reached.interviewing }} got to an interview or further, {{ reached.offer }} to an offer.</p>
 {% endif %}
@@ -13,40 +13,20 @@
 <p class="empty">No jobs here yet. Choose Save or Applied on a job in <a href="/?{{ query }}">the list</a> to track it.</p>
 {% endif %}
 {% include "_mail.html" %}
-{% for stage, jobs in sections if jobs %}
-<section id="{{ stage }}" aria-labelledby="{{ stage }}-title">
-  <h2 id="{{ stage }}-title">{{ stage | capitalize }}</h2>
-  <ul class="tracked">
-    {% for job in jobs %}
-    <li>
-      <h3><a href="/jobs/{{ job.posting_id }}?{{ query }}">{{ job.title }}</a></h3>
-      <p class="company">{{ job.company }}</p>
-      <p class="meta">{{ stage | capitalize }} on {{ day(job.since) }}{% if job.closed %}. The company no longer lists this job{% endif %}</p>
-      <form class="actions" method="post" hx-target="#tracker" hx-swap="outerHTML">
-        {% for to in moves[stage] %}
-        {% set back = is_back(stage, to) %}
-        {% set text = ("Back to " ~ to) if back else (to | capitalize) %}
-        <button formaction="/tracker/{{ job.posting_id }}/{{ to }}?{{ query }}" hx-post="/tracker/{{ job.posting_id }}/{{ to }}?{{ query }}"{% if back %} class="quiet"{% endif %} aria-label="{{ text }}: {{ job.title }}, {{ job.company }}">{{ text }}</button>
-        {% endfor %}
-      </form>
-      <details class="history">
-        <summary>History{% if job.posting_id in mail.by_job %} and emails{% endif %}</summary>
-        <ol>
-          {% for change in job.changes %}
-          <li><time datetime="{{ change.at.isoformat() }}">{{ day(change.at) }}</time> {{ change.after | capitalize }}{% if change.from_email %}, from an email{% endif %}</li>
-          {% endfor %}
-        </ol>
-        {% if job.posting_id in mail.by_job %}
-        <ul class="mails" aria-label="Emails">
-          {% for m in mail.by_job[job.posting_id] %}
-          <li><time datetime="{{ m.received_at.isoformat() }}">{{ day(m.received_at) }}</time> {{ mail_kinds[m.kind] }}: {{ m.subject or "(no subject)" }}</li>
-          {% endfor %}
-        </ul>
-        {% endif %}
-      </details>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
+{% for part, name in ((columns, "board"), (ended, "board ended")) %}
+<div class="{{ name }}">
+  {% for stage, says, jobs in part %}
+  <section class="column tile-{{ stage }}" id="{{ stage }}" data-stage="{{ stage }}" aria-labelledby="{{ stage }}-title">
+    {{ heading(stage) }}
+    {% if jobs %}
+    <ul>
+      {% for job in jobs %}{% include "_board_card.html" %}{% endfor %}
+    </ul>
+    {% else %}
+    <p class="nothing">{{ says }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
 {% endfor %}
 </div>

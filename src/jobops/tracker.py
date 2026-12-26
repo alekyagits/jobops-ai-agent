@@ -13,14 +13,15 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, cast
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Application, ApplicationEvent, Posting
+from jobops.db.models import Application, ApplicationEvent, Posting, Profile
 
 type Stage = Literal["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"]
 
@@ -66,6 +67,18 @@ class TrackedJob:
         """The furthest step it got to. A move back corrects it; an ending does not."""
         steps: list[Stage] = [c.after for c in self.changes if c.after in STEPS]
         return steps[-1] if steps else "saved"
+
+    @property
+    def applied_at(self) -> datetime | None:
+        """When the application was sent. Going back to saved takes it back; a company that
+        returns after a rejection does not make it a new one."""
+        sent: datetime | None = None
+        for change in self.changes:
+            if change.after == "saved":
+                sent = None
+            elif sent is None:
+                sent = change.at
+        return sent
 
 
 def move(engine: Engine, profile_id: int, posting_id: int, to: Stage, now: datetime) -> bool:
@@ -165,3 +178,33 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
 def furthest(jobs: Iterable[TrackedJob], step: Stage) -> int:
     """How many jobs got to this step or past it, whatever became of them."""
     return sum(STEPS.index(job.furthest) >= STEPS.index(step) for job in jobs)
+
+
+#: The highest weekly goal, as the database allows it.
+MAX_GOAL = 99
+
+
+def week_start(now: datetime, zone: ZoneInfo) -> datetime:
+    """Monday at midnight, by the calendar of this time zone."""
+    local = now.astimezone(zone)
+    monday = local.date() - timedelta(days=local.weekday())
+    return datetime(monday.year, monday.month, monday.day, tzinfo=zone)
+
+
+def sent_since(jobs: Iterable[TrackedJob], start: datetime) -> int:
+    """How many applications were sent since then, whatever became of them."""
+    return sum(job.applied_at is not None and job.applied_at >= start for job in jobs)
+
+
+def weekly_goal(engine: Engine, profile_id: int) -> int | None:
+    with Session(engine) as s:
+        return s.scalar(select(Profile.weekly_goal).where(Profile.id == profile_id))
+
+
+def set_weekly_goal(engine: Engine, profile_id: int, goal: int | None) -> None:
+    """``None`` removes it."""
+    if goal is not None and not 1 <= goal <= MAX_GOAL:
+        raise ValueError(f"a weekly goal is a number from 1 to {MAX_GOAL}")
+    with Session(engine) as s:
+        s.execute(update(Profile).where(Profile.id == profile_id).values(weekly_goal=goal))
+        s.commit()
