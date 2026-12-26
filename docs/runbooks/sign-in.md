@@ -100,7 +100,7 @@ From then on every sign-in asks for a code. Agents are not affected: they use th
 
 ## The Users page
 
-An admin has a **Users** link at the top of every page. The first user, `owner`, is one. The page
+An admin has a **Users** link in the account menu (the round button at the top right) of every page. The first user, `owner`, is one. The page
 shows each account, who is signed in, who waits for an answer, and the latest changes. It does not
 show anybody's resume, applications, notes or emails.
 
@@ -198,7 +198,7 @@ The database holds only hashes of session tokens and keys, so a backup does not 
 ## Verify
 
 Open JobOps in a private window: it shows the sign-in page. After the code, your name and
-**Sign out** are at the top, and `make users` counts one more browser.
+**Sign out** are in the account menu at the top right, and `make users` counts one more browser.
 
 ## Related
 

@@ -209,7 +209,9 @@ def test_each_google_account_opens_its_own_data(
     assert bela.get("/?profile=bela").status_code == 200
     assert bela.get("/?profile=asha").status_code == 404
     page = bela.get("/").text
-    assert "Sign out" in page and ">bela<" in page and "asha" not in page
+    menu = page.split('<details class="menu">')[1].split("</details>")[0]
+    assert "Sign out" in menu and ">bela<" in menu and "asha" not in page
+    assert '<span class="initial" aria-hidden="true">B</span>' in menu
     form = google.forms[0]
     assert form["redirect_uri"] == HOME + CALLBACK and form["client_secret"] == SECRET
 

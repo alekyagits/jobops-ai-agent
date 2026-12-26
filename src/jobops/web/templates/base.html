@@ -1,4 +1,4 @@
-{% from "_icon.html" import icon, theme_button %}
+{% from "_icon.html" import icon %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -14,6 +14,7 @@
   <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx-2.0.11.min.js" defer></script>
+  <script src="/static/menu.js" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -28,29 +29,14 @@
         {% endfor %}
       </nav>
       {% endif %}
-      {% if profiles | length > 1 %}
-      <nav class="switch" aria-label="Profile">
-        {% for p in profiles %}
-        <a href="/?{{ {'profile': p.slug} | urlencode }}"{% if profile and p.id == profile.id %} aria-current="page"{% endif %}>{{ p.slug }}</a>
-        {% endfor %}
-      </nav>
-      {% endif %}
-      {{ theme_button() }}
       {% if profile %}
       <nav class="pages-nav" aria-label="Pages">
         <a href="/tracker?{{ {'profile': profile.slug} | urlencode }}">Tracker</a>
         <a class="with-icon" href="/resumes?{{ {'profile': profile.slug} | urlencode }}">{{ icon("page") }}Resumes</a>
-        {% if profile.editable %}<a href="/start/check">My details</a>{% endif %}
         <a class="add-job" href="/add?{{ {'profile': profile.slug} | urlencode }}">{{ icon("plus") }}Add a job</a>
       </nav>
       {% endif %}
-      {% if signed_in %}
-      <form class="account" method="post" action="/sign-out">
-        {% if requests_waiting is not none %}<a class="users" href="/users">Users{% if requests_waiting %} <b>{{ requests_waiting }}<span class="hidden-text"> waiting</span></b>{% endif %}</a>{% endif %}
-        <span class="meta">{{ signed_in }}</span>
-        <button type="submit">Sign out</button>
-      </form>
-      {% endif %}
+      {% include "_menu.html" %}
     </div>
   </header>
   <main>
