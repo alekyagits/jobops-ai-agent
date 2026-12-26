@@ -5,7 +5,7 @@
       <p class="meta">From {{ mail.sender or "an unknown sender" }}, <time datetime="{{ mail.received_at.isoformat() }}">{{ day(mail.received_at) }}</time></p>
 {% endmacro %}
 {% macro button(path, text, label, class="") %}
-        <button formaction="/tracker/email/{{ path }}?{{ query }}" hx-post="/tracker/email/{{ path }}?{{ query }}"{% if class %} class="{{ class }}"{% endif %} aria-label="{{ text }}: {{ label }}">{{ text }}</button>
+        <button formaction="/tracker/email/{{ path }}?{{ here }}" hx-post="/tracker/email/{{ path }}?{{ here }}"{% if class %} class="{{ class }}"{% endif %} aria-label="{{ text }}: {{ label }}">{{ text }}</button>
 {% endmacro %}
 {% if mail.suggestions %}
 <section id="emails" aria-labelledby="emails-title">

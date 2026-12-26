@@ -1,4 +1,4 @@
-/* Moving a card on the tracker board with the mouse. A drop presses the card's own button for
+/* The tracker. On the board, a card moves with the mouse. A drop presses the card's own button for
    that stage, so the server's rules decide, and touch, keyboard and pages without JavaScript
    use the same buttons. */
 (() => {
@@ -42,9 +42,10 @@
     for (const column of columns()) column.classList.remove("can-drop", "over");
   });
 
-  // The focus stays with the card in its new column.
+  // The focus stays with the job, wherever its button moved it.
   document.addEventListener("click", (event) => {
-    if (event.target.closest("button[data-to]")) moved = event.target.closest(".board-card").id;
+    const job = event.target.closest('[id^="card-"]');
+    if (job && event.target.closest("button")) moved = job.id;
   });
   document.addEventListener("htmx:afterSettle", () => {
     if (!moved) return;

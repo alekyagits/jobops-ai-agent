@@ -1,5 +1,5 @@
-"""The tracker at ``/tracker`` (R8.2, JOB-50): a board with a column per stage, the history of
-each job, and a weekly goal (JOB-137).
+"""The tracker at ``/tracker`` (R8.2, JOB-50): a list with a tab per stage and the jobs to follow up
+first (JOB-139), or a board with a column per stage, and a weekly goal (JOB-137).
 
 Every stage button redraws the whole tracker, since a move changes two stages' counts. So do
 the answers to a company's email (JOB-120).
@@ -8,7 +8,9 @@ the answers to a company's email (JOB-120).
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, fields, replace
 from datetime import datetime
+from functools import partial as partial_of
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -21,12 +23,17 @@ from jobops.mail_meaning import Kind
 from jobops.mail_suggestions import accept, choose, ignore, overview
 from jobops.settings import get_settings
 from jobops.tracker import (
+    FOLLOW_UP_DAYS,
     MAX_GOAL,
     MOVES,
     STEPS,
     Stage,
+    TrackedJob,
+    days_since,
+    follow_up,
     furthest,
     move,
+    needs_follow_up,
     sent_since,
     set_weekly_goal,
     tracked_jobs,
@@ -46,6 +53,18 @@ COLUMNS: dict[Stage, str] = {
 }
 #: Below the board: where the way ended.
 ENDED: dict[Stage, str] = {"rejected": "None, and that is fine.", "withdrawn": "None."}
+
+#: The tabs of the list, and the stages in each.
+TABS: dict[str, tuple[Stage, ...]] = {
+    "all": tuple(MOVES),
+    "applied": ("applied",),
+    "interviewing": ("interviewing",),
+    "offer": ("offer",),
+    "saved": ("saved",),
+    "closed": ("rejected", "withdrawn"),
+}
+#: The orders of the list.
+ORDERS = {"latest": "Latest change", "oldest": "Longest waiting", "company": "Company"}
 
 #: The answer to a click from an old tab.
 STALE = "Nothing changed: this email was answered or its job moved in the meantime."
@@ -70,6 +89,36 @@ def is_back(before: Stage, after: Stage) -> bool:
     """Whether a move corrects or reopens, rather than being a next step."""
     order = list(MOVES)
     return order.index(after) < order.index(before)
+
+
+def days(count: int) -> str:
+    return {0: "today", 1: "1 day"}.get(count, f"{count} days")
+
+
+@dataclass(frozen=True)
+class Look:
+    """How the person looks at the tracker. It is in the address, and every button keeps it."""
+
+    view: str = "list"
+    tab: str = "all"
+    order: str = "latest"
+
+    def query(self, slug: str, **changed: str) -> str:
+        look = replace(self, **changed)
+        given = {f.name: getattr(look, f.name) for f in fields(Look)}
+        plain = {f.name: f.default for f in fields(Look)}
+        kept = {name: value for name, value in given.items() if value != plain[name]}
+        return urlencode({"profile": slug, **kept})
+
+
+def look_of(request: Request) -> Look:
+    """From the address. What it does not know is as if it were not there."""
+    asked = request.query_params
+    return Look(
+        view="board" if asked.get("view") == "board" else "list",
+        tab=asked["tab"] if asked.get("tab") in TABS else "all",
+        order=asked["order"] if asked.get("order") in ORDERS else "latest",
+    )
 
 
 def next_step(stage: Stage) -> Stage | None:
@@ -101,14 +150,43 @@ def tracker_router(
     ) -> HTMLResponse:
         profile = me.chosen
         jobs = tracked_jobs(me.engine, profile.id)
-        now = clock()
+        now, zone, look = clock(), get_settings().jobops_timezone, look_of(request)
+        mail = overview(me.engine, profile.id, now)
+        due: set[int] = set()
+        for job in jobs:
+            heard = [
+                m.received_at for m in mail.by_job.get(job.posting_id, ()) if m.kind != "received"
+            ]
+            if needs_follow_up(job, now, zone, max(heard, default=None)):
+                due.add(job.posting_id)
+        listed = [j for j in jobs if j.stage in TABS[look.tab]]  # the latest change first
+        if look.order == "oldest":
+            listed.reverse()
+        elif look.order == "company":
+            listed.sort(key=lambda j: j.company.casefold())
+
+        def ago(when: datetime) -> str:
+            return days(days_since(when, now, zone))
+
         return templates.TemplateResponse(
             request,
             "_tracker.html" if partial else "tracker.html",
             {
                 "profiles": me.profiles,
                 "profile": profile,
-                "query": urlencode({"profile": profile.slug}),
+                "query": urlencode({"profile": profile.slug}),  # for links to other pages
+                "here": look.query(profile.slug),  # for buttons: the answer looks the same
+                "look": look,
+                "look_at": partial_of(look.query, profile.slug),
+                "tabs": {tab: sum(j.stage in of for j in jobs) for tab, of in TABS.items()},
+                "orders": ORDERS,
+                "due": due,
+                "groups": [
+                    ("due", [j for j in listed if j.posting_id in due]),
+                    ("rest", [j for j in listed if j.posting_id not in due]),
+                ],
+                "follow_up_days": FOLLOW_UP_DAYS,
+                "ago": ago,
                 "counts": {stage: sum(j.stage == stage for j in jobs) for stage in MOVES},
                 "reached": {s: furthest(jobs, s) for s in ("applied", "interviewing", "offer")},
                 "columns": [
@@ -119,14 +197,14 @@ def tracker_router(
                 ],
                 "goal": weekly_goal(me.engine, profile.id),
                 "max_goal": MAX_GOAL,
-                "this_week": sent_since(jobs, week_start(now, get_settings().jobops_timezone)),
+                "this_week": sent_since(jobs, week_start(now, zone)),
                 "moves": MOVES,
                 "is_back": is_back,
                 "company_tone": company_tone,
                 "next_step": next_step,
                 "day": day,
                 "notice": notice,
-                "mail": overview(me.engine, profile.id, now),
+                "mail": mail,
                 "mail_kinds": MAIL_KINDS,
                 "open_unmatched": open_unmatched,
             },
@@ -141,7 +219,7 @@ def tracker_router(
     ) -> Response:
         if request.headers.get("HX-Request") != "true":  # no JavaScript: load the page again
             return RedirectResponse(
-                f"/tracker?{urlencode({'profile': me.chosen.slug})}", 303, HEADERS
+                f"/tracker?{look_of(request).query(me.chosen.slug)}", 303, HEADERS
             )
         return page(request, me, notice, True, open_unmatched)
 
@@ -175,6 +253,22 @@ def tracker_router(
         set_weekly_goal(me.engine, profile.id, int(text[:9]))
         return answer(request, me, f"Weekly goal set to {int(text[:9])}.")
 
+    def tracked(me: Visit, posting_id: str) -> TrackedJob:
+        key = number(posting_id)
+        for job in tracked_jobs(me.engine, me.chosen.id):
+            if job.posting_id == key:
+                return job
+        raise HTTPException(404)
+
+    @router.post("/tracker/{posting_id}/followed-up", dependencies=[Depends(own_page_only)])
+    def followed_up(request: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """The person asked the company: the reminder comes back later."""
+        job = tracked(me, posting_id)
+        if follow_up(me.engine, me.chosen.id, job.posting_id, clock()):
+            again = f"The reminder is back in {FOLLOW_UP_DAYS} days."
+            return answer(request, me, f"Followed up: {job.title}, {job.company}. {again}")
+        return answer(request, me, "Nothing changed: this job is not waiting for an answer.")
+
     @router.post("/tracker/{posting_id}/{stage}", dependencies=[Depends(own_page_only)])
     def change(
         request: Request, posting_id: str, stage: str, me: Visit = Depends(visit)
@@ -184,11 +278,8 @@ def tracker_router(
         profile = me.chosen
         if stage not in MOVES:
             raise HTTPException(404)
-        key = number(posting_id)
-        job = next((j for j in tracked_jobs(me.engine, profile.id) if j.posting_id == key), None)
-        if job is None:
-            raise HTTPException(404)
-        moved = move(me.engine, profile.id, key, stage, clock())
+        job = tracked(me, posting_id)
+        moved = move(me.engine, profile.id, job.posting_id, stage, clock())
         notice = (
             f"Moved to {stage}: {job.title}, {job.company}."
             if moved

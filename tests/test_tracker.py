@@ -38,6 +38,7 @@ from jobops.tracker import (
     Stage,
     furthest,
     move,
+    needs_follow_up,
     sent_since,
     set_weekly_goal,
     tracked_jobs,
@@ -216,6 +217,9 @@ def test_how_far_a_job_got(db: Engine, path: list[Stage], reached: tuple[int, in
 # --- the page ---------------------------------------------------------------------------
 
 
+BOARD = "/tracker?view=board"
+
+
 @pytest.fixture
 def client(db: Engine) -> TestClient:
     app = FastAPI()
@@ -239,7 +243,7 @@ def column(html: str, stage: str) -> str:
 
 
 def test_an_empty_tracker(client: TestClient) -> None:
-    html = client.get("/tracker").text
+    html = client.get(BOARD).text
     assert "No jobs here yet" in html
     assert set(counts(html).values()) == {0}
     assert len(counts(html)) == 6
@@ -248,7 +252,7 @@ def test_an_empty_tracker(client: TestClient) -> None:
 def test_jobs_are_listed_by_stage_with_history(db: Engine, client: TestClient) -> None:
     move(db, *ids(db), "saved", NOW)
     move(db, *ids(db), "applied", datetime(2026, 12, 17, 20, 0, tzinfo=UTC))  # 01:30 in India
-    html = client.get("/tracker").text
+    html = client.get(BOARD).text
     assert counts(html)["Applied"] == 1
     assert "Site Reliability Engineer" in column(html, "applied")
     assert "Site Reliability Engineer" not in column(html, "saved")
@@ -261,7 +265,7 @@ def test_jobs_are_listed_by_stage_with_history(db: Engine, client: TestClient) -
 def test_a_button_moves_the_job_and_the_counts(db: Engine, client: TestClient) -> None:
     posting = ids(db)[1]
     move(db, *ids(db), "applied", NOW)
-    resp = client.post(f"/tracker/{posting}/interviewing", headers=HTMX)
+    resp = client.post(f"/tracker/{posting}/interviewing?view=board", headers=HTMX)
     assert resp.status_code == 200
     assert "<html" not in resp.text
     assert "Moved to interviewing: Site Reliability Engineer, Example Corp." in resp.text
@@ -302,7 +306,7 @@ def test_titles_are_escaped(db: Engine, client: TestClient) -> None:
     with Session(db) as s:
         s.execute(update(Posting).values(title="<script>x</script>", status="closed"))
         s.commit()
-    html = client.get("/tracker").text
+    html = client.get(BOARD).text
     assert "<script>x" not in html
     assert "no longer lists this job" in html
 
@@ -314,7 +318,7 @@ def test_every_allowed_move_is_on_the_card(db: Engine, client: TestClient) -> No
             s.execute(delete(Application))
             s.commit()
         put(db, stage)
-        card = column(client.get("/tracker").text, stage)
+        card = column(client.get(BOARD).text, stage)
         assert re.findall(r'data-to="(\w+)"', card) == list(MOVES[stage])
         assert 'draggable="true"' in card
 
@@ -360,7 +364,7 @@ def test_a_reopened_application_is_not_a_new_one(db: Engine) -> None:
 
 def test_the_weekly_goal_is_set_reached_and_removed(db: Engine, client: TestClient) -> None:
     profile = ids(db)[0]
-    page = client.get("/tracker").text
+    page = client.get(BOARD).text
     assert "Set a weekly goal" in page
     assert "<progress" not in page
     page = client.post("/tracker/goal", data={"goal": "2"}, headers=HTMX).text
@@ -368,9 +372,9 @@ def test_the_weekly_goal_is_set_reached_and_removed(db: Engine, client: TestClie
     assert "This week: 0 of 2 applications" in page
     assert "2 to go" in page
     move(db, *ids(db), "applied", NOW)
-    assert '<progress value="1" max="2"' in client.get("/tracker").text
+    assert '<progress value="1" max="2"' in client.get(BOARD).text
     set_weekly_goal(db, profile, 1)
-    assert "Goal reached" in client.get("/tracker").text
+    assert "Goal reached" in client.get(BOARD).text
     answer = client.post("/tracker/goal", data={"goal": "1", "remove": "1"})  # no JavaScript
     assert (answer.status_code, answer.headers["location"]) == (303, "/tracker?profile=example")
     assert weekly_goal(db, profile) is None
@@ -392,3 +396,121 @@ def test_a_profile_sync_keeps_the_goal(db: Engine) -> None:
         s.commit()
     sync_profiles(db, [EXAMPLE])
     assert weekly_goal(db, ids(db)[0]) == 4
+
+
+# --- the list and the follow-ups (JOB-139) ----------------------------------------------
+
+
+def tabs(html: str) -> dict[str, int]:
+    return {tab: int(n) for tab, n in re.findall(r">(\w+) <b>(\d+)</b></a>", html)}
+
+
+def group(html: str, name: str) -> str:
+    found = html.split(f'<section class="group {name}"')
+    return found[1].split("</section>")[0] if len(found) > 1 else ""
+
+
+def test_the_list_comes_first_and_has_a_tab_per_stage(db: Engine, client: TestClient) -> None:
+    move(db, *ids(db), "applied", NOW - DAY)
+    html = client.get("/tracker").text
+    assert tabs(html) == {
+        "All": 1, "Applied": 1, "Interviewing": 0, "Offer": 0, "Saved": 0, "Closed": 0,
+    }  # fmt: skip
+    assert "Site Reliability Engineer" in group(html, "rest")
+    assert ">1 day</time>" in html
+    assert buttons(html) == ["Interviewing", "Offer", "Rejected", "Withdrawn", "Back to saved"]
+    assert "No jobs at this stage" in client.get("/tracker?tab=offer").text
+    move(db, *ids(db), "rejected", NOW)
+    assert "Site Reliability Engineer" in client.get("/tracker?tab=closed").text
+
+
+@pytest.mark.parametrize("query", ["view=x&tab=x&order=x", "tab=%3Cb%3E", "view=&tab=&order="])
+def test_an_unknown_look_is_the_usual_one(db: Engine, client: TestClient, query: str) -> None:
+    move(db, *ids(db), "applied", NOW)
+    assert client.get(f"/tracker?{query}").text == client.get("/tracker").text
+
+
+def test_buttons_keep_the_tab_and_the_order(db: Engine, client: TestClient) -> None:
+    move(db, *ids(db), "applied", NOW)
+    look = "profile=example&tab=applied&order=oldest"
+    assert f"/interviewing?{look.replace('&', '&amp;')}" in client.get(f"/tracker?{look}").text
+    answer = client.post(f"/tracker/{ids(db)[1]}/interviewing?{look}")  # no JavaScript
+    assert answer.headers["location"] == f"/tracker?{look}"
+
+
+def test_the_orders(db: Engine, client: TestClient) -> None:
+    more = [("2", "Zeta Labs", "QA Engineer"), ("3", "Alpha Works", "Cloud Engineer")]
+    store_postings(
+        db,
+        [
+            NormalizedPosting(
+                source="greenhouse",
+                external_id=key,
+                company=company,
+                title=title,
+                locations=("Hyderabad, India",),
+                apply_url=f"https://boards.example.com/{key}",
+            )
+            for key, company, title in more
+        ],
+    )
+    with Session(db) as s:
+        profile = s.scalars(select(Profile.id)).one()
+        jobs = {p.company_name: p.id for p in s.scalars(select(Posting))}
+    for i, company in enumerate(("Zeta Labs", "Alpha Works", "Example Corp")):
+        move(db, profile, jobs[company], "applied", NOW - (5 - i) * DAY)
+
+    def order(query: str) -> list[str]:
+        html = client.get(f"/tracker?order={query}").text
+        return re.findall(r'<p class="company">([^<]+)</p>', html)
+
+    assert order("latest") == ["Example Corp", "Alpha Works", "Zeta Labs"]
+    assert order("oldest") == ["Zeta Labs", "Alpha Works", "Example Corp"]
+    assert order("company") == ["Alpha Works", "Example Corp", "Zeta Labs"]
+
+
+@pytest.mark.parametrize(
+    ("stage", "ago", "due"),
+    [
+        ("applied", 13, False),
+        ("applied", 14, True),
+        ("interviewing", 14, True),
+        ("saved", 30, False),
+        ("offer", 30, False),
+        ("rejected", 30, False),
+    ],
+)
+def test_when_to_follow_up(
+    db: Engine, client: TestClient, stage: Stage, ago: int, due: bool
+) -> None:
+    put(db, stage)
+    with Session(db) as s:
+        s.execute(update(Application).values(changed_at=NOW - ago * DAY))
+        s.commit()
+    assert bool(group(client.get("/tracker").text, "due")) == due
+    assert ("Follow up</span>" in client.get(BOARD).text) == due
+
+
+def test_an_email_of_the_company_is_an_answer(db: Engine) -> None:
+    move(db, *ids(db), "applied", NOW - 20 * DAY)
+    [job] = tracked_jobs(db, ids(db)[0])
+    assert needs_follow_up(job, NOW, INDIA)
+    assert not needs_follow_up(job, NOW, INDIA, heard=NOW - 5 * DAY)
+    assert needs_follow_up(job, NOW, INDIA, heard=NOW - 15 * DAY)
+
+
+def test_followed_up_starts_the_wait_again(db: Engine, client: TestClient) -> None:
+    url = f"/tracker/{ids(db)[1]}/followed-up"
+    assert client.post(url, headers=HTMX).status_code == 404  # not tracked
+    move(db, *ids(db), "applied", NOW - 20 * DAY)
+    page = client.post(url, headers=HTMX).text
+    assert "The reminder is back in 14 days." in page
+    assert not group(page, "due")
+    assert "Followed up on 15 Dec 2026" in page
+    assert current(db) == ("applied", NOW - 20 * DAY)  # no change of the stage
+    [job] = tracked_jobs(db, ids(db)[0])
+    assert needs_follow_up(job, NOW + 14 * DAY, INDIA)
+    move(db, *ids(db), "rejected", NOW + DAY)
+    assert "Nothing changed" in client.post(url, headers=HTMX).text
+    other = {"Sec-Fetch-Site": "cross-site"}
+    assert client.post(url, headers=other).status_code == 403

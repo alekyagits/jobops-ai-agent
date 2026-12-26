@@ -522,12 +522,17 @@ a few seconds; for 10 minutes it can also take back an applied that was the firs
 
 A tracked job is at one of six stages: saved, applied, interviewing, offer, rejected or
 withdrawn. `jobops/tracker.py` says which moves are allowed and writes a dated event for each
-one. **Tracker** at the top is a board with a column per stage. Drag a card to another column, or use
+one. **Tracker** at the top lists them, with a tab per stage, and **Board** shows them in a column per
+stage. On the board, drag a card to another column, or use
 its buttons: they do the same, also on a phone and with the keyboard. While you drag, the columns
 the job can go to are outlined. Each card keeps the job's dated history. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
 posting is never deleted.
 
-Above the board you can set a **weekly goal**, from 1 to 99 applications. The bar counts what you
+Jobs you applied to or interviewed for without an answer for 14 days come first, as **time to
+follow up**. **Followed up** starts the 14 days again and **No reply, close** moves the job to
+rejected. An email of the company counts as an answer, unless it only says the application arrived.
+
+Above the jobs you can set a **weekly goal**, from 1 to 99 applications. The bar counts what you
 sent since Monday (in `JOBOPS_TIMEZONE`), also when the answer was a rejection. A job moved back to
 saved does not count, and one that a company reopens is not counted again.
 
