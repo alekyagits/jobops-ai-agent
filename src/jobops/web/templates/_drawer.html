@@ -12,6 +12,7 @@
       <div>
         <h2 id="drawer-title">{{ job.title }}</h2>
         <p>{{ [job.company, job.locations | join("; "), mode, years(job.experience_min, job.experience_max), "Closed" if job.closed else ""] | select | join(" · ") }}</p>
+        {% with countries = job_countries(job) %}{% if countries %}<ul class="chips">{% for country in countries %}<li class="region">{{ country }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
       </div>
       <form method="dialog"><button class="close" aria-label="Close">{{ icon("close") }}</button></form>
     </div>

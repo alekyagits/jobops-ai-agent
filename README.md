@@ -442,7 +442,10 @@ It makes one resume at a time. A job whose role has no base resume uses the one 
 http://127.0.0.1:8000 lists a profile's open postings, best first. The score is the agent
 score when there is one, else the pre-score, and each job says which. Filter by role, city,
 work mode, lowest score and how long ago it was posted; the filters are in the address, so
-a view can be bookmarked. Role matches the job title against one of your target roles, with
+a view can be bookmarked. The list has the jobs in the countries of your profile and those open to
+the whole world. With several countries in `JOBOPS_REGIONS`, a Region filter shows one of the others
+or all of them, and each job has a country tag. What you saved, applied to or skipped is shown
+wherever it is, and only jobs in your own countries wait for an agent score. Role matches the job title against one of your target roles, with
 the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
 between them at the top.
 

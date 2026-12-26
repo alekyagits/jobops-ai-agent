@@ -35,7 +35,7 @@ from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
 from jobops.postings.skills import default_index
-from jobops.regions import REGIONS
+from jobops.regions import REGIONS, regions_of
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
@@ -43,6 +43,7 @@ from jobops.scoring.card import JobCard, job_card, score_parts
 from jobops.scoring.ranking import (
     JobFilter,
     ProfileChoice,
+    RankedJob,
     Show,
     Sort,
     job_counts,
@@ -168,8 +169,35 @@ def _city_label(city: str) -> str:
     return f"Remote in {city}" if city in countries else city
 
 
+def _region_select(profile: ProfileChoice) -> list[Select]:
+    """The Region filter, once there is more than one to choose from."""
+    on = get_settings().regions
+    if len(on) < 2:
+        return []
+    options = [(region.name, region.country) for region in on]
+    own = [country for name, country in options if name in profile.regions]
+    if len(own) == len(options) or not own:
+        return [Select("region", "Region", "All countries", options)]
+    return [
+        Select(
+            "region",
+            "Region",
+            f"My countries ({', '.join(own)})",
+            [*options, ("all", "All countries")],
+        )
+    ]
+
+
+def job_countries(job: RankedJob) -> list[str]:
+    """The tag of a job: where it is. Nothing while only one country is searched."""
+    if len(get_settings().regions) < 2:
+        return []
+    return [region.country for region in regions_of(job.locations)]
+
+
 def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
     specs = [
+        *_region_select(profile),
         Select("role", "Role", "Any role", [(r, r) for r in profile.roles]),
         Select("city", "City", "Any city", [(c, _city_label(c)) for c in profile.cities]),
         Select("mode", "Work mode", "Any work mode", list(MODE_LABELS.items())),
@@ -217,6 +245,7 @@ def _job_filter(values: Mapping[str, str]) -> JobFilter:
     experience = values.get("experience")
     return JobFilter(
         role=values.get("role"),
+        region=values.get("region"),
         city=values.get("city"),
         work_mode=values.get("mode"),
         experience=int(experience)
@@ -293,6 +322,7 @@ def jobs_router(
     visit = visits(system)
     helpers = {
         "days_ago": days_ago,
+        "job_countries": job_countries,
         "score_tier": score_tier,
         "years": years,
         "web_link": web_link,

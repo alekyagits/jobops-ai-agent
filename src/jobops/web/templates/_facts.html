@@ -1,3 +1,4 @@
+{% for country in job_countries(job) %}<li class="region">{{ country }}</li>{% endfor %}
 {% if job.locations %}<li>{{ job.locations | join("; ") }}</li>{% endif %}
 {% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
 {% with asked = years(job.experience_min, job.experience_max) %}{% if asked %}<li>{{ asked }}</li>{% endif %}{% endwith %}
