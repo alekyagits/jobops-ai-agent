@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import Run
 from jobops.ingest import last_success_callback
+from jobops.regions import REGIONS
 
 ROOT = Path(__file__).parents[1]
 DASHBOARD: dict[str, Any] = json.loads(
@@ -58,6 +59,18 @@ def test_the_panels_the_pipeline_needs_are_there() -> None:
         assert panel["description"]
         if panel["type"] != "alertlist":  # these uids are fixed in the image
             assert panel["datasource"]["uid"] in ("prometheus", "tempo", "loki")
+
+
+def test_the_source_panels_can_be_split_by_region() -> None:
+    choice = next(v for v in DASHBOARD["templating"]["list"] if v["name"] == "region")
+    offered = {part.rpartition(" : ")[2] for part in choice["query"].split(", ")}
+    assert offered == {*REGIONS, "several", "other"}
+    split = {p["title"] for p in DASHBOARD["panels"] if "$region" in json.dumps(p)}
+    assert split == {"Fetched per source", "New per source"}
+    places = [tuple(p["gridPos"][k] for k in "xywh") for p in DASHBOARD["panels"]]
+    for n, (x, y, w, h) in enumerate(places):  # no panel covers another
+        for x2, y2, w2, h2 in places[n + 1 :]:
+            assert x + w <= x2 or x2 + w2 <= x or y + h <= y2 or y2 + h2 <= y
 
 
 def test_compose_loads_the_dashboard() -> None:

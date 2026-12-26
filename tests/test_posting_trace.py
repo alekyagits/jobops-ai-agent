@@ -232,15 +232,16 @@ async def test_a_run_counts_what_each_source_gave(db: Engine, metric: Any) -> No
     board = Board(ids=[1, 2])
     ingest.start_counters()
     zeros = metric("new_postings")
-    assert zeros[("greenhouse",)] == zeros[("lever",)] == 0
+    assert zeros[("greenhouse", "india")] == zeros[("lever", "us")] == 0
 
     await board.run(db)
     await board.run(db)
-    assert metric("fetched_postings")[("greenhouse",)] == 4
-    assert metric("new_postings")[("greenhouse",)] == 2
+    assert metric("fetched_postings")[("greenhouse", "india")] == 4
+    assert metric("new_postings")[("greenhouse", "india")] == 2
+    assert sum(metric("fetched_postings").values()) == 4
     assert metric("source_errors")[("greenhouse",)] == 0
     assert metric("source_errors")[("lever",)] == 2
-    assert metric("run_duration") == {("scheduled", "partial"): 2}
+    assert metric("run_duration") == {("scheduled", "partial", "india"): 2}
 
 
 async def test_a_run_that_crashes_still_has_a_duration(
@@ -252,7 +253,7 @@ async def test_a_run_that_crashes_still_has_a_duration(
     monkeypatch.setattr(ingest, "store_run_postings", broken)
     with pytest.raises(RuntimeError):
         await Board().run(db)
-    assert metric("run_duration") == {("scheduled", "failed"): 1}
+    assert metric("run_duration") == {("scheduled", "failed", "india"): 1}
 
 
 async def test_agent_scores_are_counted_per_profile(db: Engine) -> None:

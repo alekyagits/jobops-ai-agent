@@ -3,7 +3,8 @@
 ``JOBOPS_REGIONS`` says which of them this installation uses; the default is India alone. A
 region brings its own place names, so that no other module has to know a country by name.
 A profile is scored by the regions of its places (JOB-109) and company boards can belong to one
-(JOB-111). A person sees only the jobs of the regions in their profile (JOB-110).
+(JOB-111). A person sees only the jobs of the regions in their profile (JOB-110), and nothing of
+one that is switched off; its postings stay stored until someone purges them (JOB-114).
 Resumes follow the
 job's region (``jobops.resume_style``, JOB-112).
 """
@@ -52,6 +53,13 @@ def regions_of(labels: Iterable[str]) -> tuple[Region, ...]:
     """The regions a posting's locations are in, each once."""
     ends = [label.rpartition(", ")[2] for label in labels]
     return tuple(region for region in REGIONS.values() if region.country in ends)
+
+
+def region_label(labels: Iterable[str]) -> str:
+    """One word for the metrics, so that every posting counts once: a region's name,
+    ``several``, or ``other`` for none that JobOps knows."""
+    found = regions_of(labels)
+    return "other" if not found else found[0].name if len(found) == 1 else "several"
 
 
 def known() -> str:

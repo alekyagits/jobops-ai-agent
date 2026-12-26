@@ -31,6 +31,7 @@ CONTAINERS="$DB $NAME-migrate $APP $WORKER"
 DB_USER=jobops
 DB_PASSWORD=smoke-only-throwaway # gitleaks:allow - disposable smoke-test database
 DATABASE_URL="postgresql://$DB_USER:$DB_PASSWORD@$DB:5432/jobops" # gitleaks:allow
+REGIONS='["india", "us"]' # both, as an installation for two countries runs
 WAIT_S=60
 WORKER_S=20
 
@@ -105,12 +106,14 @@ wait_for "$WAIT_S" "postgres" \
 step="migrate"
 log "migrate (as compose runs it)"
 docker run --name "$NAME-migrate" --network "$NET" -e DATABASE_URL="$DATABASE_URL" \
+  -e JOBOPS_REGIONS="$REGIONS" \
   "$IMAGE" sh -c "python -m jobops.db upgrade head && python -m jobops.watchlist sync" \
   || fail "migrate exited with an error"
 
 step="app"
 log "app (image CMD)"
-docker run -d --name "$APP" --network "$NET" -e DATABASE_URL="$DATABASE_URL" "$IMAGE" >/dev/null
+docker run -d --name "$APP" --network "$NET" -e DATABASE_URL="$DATABASE_URL" \
+  -e JOBOPS_REGIONS="$REGIONS" "$IMAGE" >/dev/null
 healthy() {
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$APP")" = healthy ]
 }
@@ -129,6 +132,7 @@ log "worker (no OTLP endpoint, catch-up off, nothing to fetch)"
 docker exec "$DB" psql -q -U "$DB_USER" -d jobops -c "UPDATE company SET watchlist = false"
 docker run -d --name "$WORKER" --network "$NET" \
   -e DATABASE_URL="$DATABASE_URL" -e JOBOPS_CATCH_UP=false \
+  -e JOBOPS_REGIONS="$REGIONS" \
   "$IMAGE" python -m jobops.worker >/dev/null
 sleep "$WORKER_S"
 [ "$(docker inspect -f '{{.State.Running}}' "$WORKER")" = true ] \

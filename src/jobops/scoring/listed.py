@@ -5,8 +5,8 @@ than ``JOBOPS_MAX_POSTING_AGE_DAYS`` is kept and still followed, but it is not l
 not offered to the agent and not counted in the scoring backlog. Nothing is deleted, so a
 higher setting brings it back.
 
-A person sees only jobs in the countries of their profile (JOB-110). A job they added by hand
-counts wherever it is.
+A person sees only jobs in the countries of their profile (JOB-110), and only while
+``JOBOPS_REGIONS`` has them on (JOB-114). A job they added by hand counts wherever it is.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, true
+from sqlalchemy import ColumnElement, and_, exists, false, func, or_, true
 
 from jobops.db.models import Posting, PostingSource
 from jobops.regions import REGIONS
@@ -53,5 +53,23 @@ def in_region(name: str) -> ColumnElement[bool]:
 
 def for_regions(names: Collection[str]) -> ColumnElement[bool]:
     """Postings a person in these regions can apply to: one of the locations is there. "Remote,
-    Anywhere" alone is not enough, since boards often add it to jobs for one country."""
-    return or_(is_manual(), *(in_region(name) for name in names)) if names else true()
+    Anywhere" alone is not enough, since boards often add it to jobs for one country.
+
+    A region that is switched off gives nothing. With no names at all, there is no limit."""
+    if not names:
+        return true()
+    on = {region.name for region in get_settings().regions}
+    return or_(is_manual(), *(in_region(name) for name in names if name in on))
+
+
+def only_switched_off() -> ColumnElement[bool]:
+    """Postings in a region that is switched off and in none that is on. Nobody sees them, runs
+    do not look for them, and they stay as they are until the region is on again or purged."""
+    on = {region.name for region in get_settings().regions}
+    off = REGIONS.keys() - on
+    if not off:
+        return false()
+    return and_(
+        or_(*(in_region(name) for name in sorted(off))),
+        ~or_(*(in_region(name) for name in sorted(on))),
+    )

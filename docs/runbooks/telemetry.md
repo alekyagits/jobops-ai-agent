@@ -47,10 +47,10 @@ app is off there is no data, and no alert.
 
 | Metric | Labels | What it counts |
 | --- | --- | --- |
-| `jobops_ingest_fetched_total` | `source` | postings fetched |
-| `jobops_ingest_new_total` | `source` | postings seen for the first time |
+| `jobops_ingest_fetched_total` | `source`, `region` | postings fetched |
+| `jobops_ingest_new_total` | `source`, `region` | postings seen for the first time |
 | `jobops_ingest_errors_total` | `source` | companies that failed |
-| `jobops_ingest_run_duration_seconds` | `trigger`, `status` | how long runs took (histogram) |
+| `jobops_ingest_run_duration_seconds` | `trigger`, `status`, `regions` | how long runs took (histogram) |
 | `jobops_ingest_last_success_seconds` | | when a run last succeeded, also in part (Unix time) |
 | `jobops_source_contract_failures_total` | `source` | answers that changed shape |
 | `jobops_source_failed_runs` | `source` | latest runs in a row with an error |
@@ -61,6 +61,9 @@ app is off there is no data, and no alert.
 | `jobops_mcp_tool_errors_total` | `tool` | MCP tool calls that failed |
 
 New postings per source in the last day: `sum by (source) (increase(jobops_ingest_new_total[1d]))`.
+`region` is `india`, `us`, `several` for a posting in both, or `other`, so each posting counts once.
+**Jobs in** at the top of the dashboard filters by it. Errors have no region: a board that fails may
+serve several countries. `regions` of a run are the countries that were on.
 The counters start at zero when the worker starts; `increase` allows for that. The `run` table
 has the exact counts of every run.
 

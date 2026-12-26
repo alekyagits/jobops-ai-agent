@@ -14,6 +14,10 @@ After a run has stored what it found (``jobops.postings.dedupe``), ``close_missi
 A job added by hand has no board to check, so it is left open, also when its company is
 switched off. Once a board lists it too, only the board's listings decide.
 
+A posting only in regions that are switched off gets no miss: the board may list it, but the
+run does not keep it. Without this it would be closed, and later deleted, by a mere switch
+(JOB-114).
+
 Seeing a listing again resets its misses (in the upsert), and a closed posting that
 comes back is labelled ``reposted``.
 """
@@ -28,6 +32,7 @@ from sqlalchemy import Engine, and_, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Company, Posting, PostingSource
+from jobops.scoring.listed import only_switched_off
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +59,7 @@ def close_missing(
                     PostingSource.posting_id == Posting.id,
                     PostingSource.last_run_id.is_distinct_from(run_id),
                     or_(*pairs),
+                    ~only_switched_off(),
                 )
                 .values(missed_runs=PostingSource.missed_runs + 1)
             )
