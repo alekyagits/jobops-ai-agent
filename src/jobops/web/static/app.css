@@ -307,13 +307,18 @@ h1 { margin: 0 0 var(--space-5); font-size: var(--step-3); font-weight: 700; }
   *, ::backdrop { transition: none !important; }
 }
 
-/* The list page: a greeting, the numbers, then the search and the filters in one bar */
+/* The list page: a greeting and the numbers, then the filters beside the jobs. They are above the
+   jobs when there is no room for both. */
 
 .hello { margin-bottom: var(--space-4); }
 .hello h1 { margin: 0; overflow-wrap: anywhere; }
 .hello p { margin: var(--space-1) 0 0; color: var(--muted); }
-.finder { margin-bottom: var(--space-5); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--space-3); }
+.columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5); }
+.columns > aside { position: sticky; top: var(--space-5); flex: 0 0 240px; }
+.columns > .list { flex: 1 1 0; min-width: 0; }
+.filters { display: grid; gap: var(--space-4); padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.filters h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 1rem; font-weight: 600; }
+.filters h2 .icon { color: var(--icon); }
 .filters label { min-width: 0; }
 .filters label span { color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 
@@ -338,13 +343,22 @@ h1 { margin: 0 0 var(--space-5); font-size: var(--step-3); font-weight: 700; }
 .filters select:hover, .sort select:hover, .add input:hover, .add select:hover, .add textarea:hover { border-color: var(--muted); }
 .filters select:focus-visible, .sort select:focus-visible, .add :is(input, select, textarea):focus-visible { outline-offset: 0; border-color: var(--accent); }
 
+@media (max-width: 910px) {
+  .columns > aside { position: static; flex-basis: 100%; min-width: 0; }
+  .columns > .list { flex-basis: 100%; }
+  .filters { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--space-3); padding: var(--space-4); }
+  .filters h2 { display: none; } /* the labels say enough */
+}
+
+@media (max-height: 620px) { .columns > aside { position: static; } }
+
 /* A filter in use stands out. */
 .filters select:has(option:checked:not([value=""])) { border-color: var(--accent); background: var(--tint); color: var(--accent-strong); font-weight: 600; }
 
 /* The skill search: the bar, its suggestions, and what was chosen. See search.js. */
 
 .hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.search { position: relative; margin: 0 0 var(--space-3); }
+.search { position: relative; margin: 0 0 var(--space-4); }
 .search > label { position: absolute; inset: 0 auto 0 0; display: grid; place-items: center; width: 2.75rem; color: var(--icon); pointer-events: none; }
 
 .search input {
@@ -1290,9 +1304,9 @@ summary::marker { color: var(--muted); }
   .pages-nav + .menu { margin-left: auto; }
   h1 { font-size: 1.5rem; }
   .job { align-items: flex-start; padding: var(--space-4); }
-  .finder { padding: var(--space-3); }
+  .columns { gap: var(--space-4); }
   /* one line that scrolls sideways, or the jobs start far down */
-  .filters { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 9rem; margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3) var(--space-3); overflow-x: auto; }
+  .filters { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 9rem; padding: var(--space-3); overflow-x: auto; }
   .picks ul { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(85%, 17rem); margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4) var(--space-3); overflow-x: auto; }
   .stats a { column-gap: var(--space-2); padding: var(--space-3); }
   .stats .icon { width: 2.25rem; height: 2.25rem; padding: 0.5rem; }
