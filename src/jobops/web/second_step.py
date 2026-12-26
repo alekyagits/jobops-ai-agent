@@ -29,6 +29,21 @@ OVER = "This took too long. Sign in again."
 UNREADABLE = "Your authenticator cannot be checked. Ask the person who runs JobOps to reset it."
 
 
+def code_problem(
+    system: Engine, user_id: int, form: dict[str, str], now: datetime
+) -> tuple[str, int]:
+    """What is wrong with the code a signed-in user typed before something that matters, and
+    the status of the answer. Empty when it is right."""
+    try:
+        right = second_step.confirm(system, user_id, form.get("code", ""), now)
+    except TooManyTries:
+        log.warning("a change was refused: too many codes")
+        return WAIT, 429
+    except second_step.Unreadable:
+        return UNREADABLE, 500
+    return ("", 200) if right else (WRONG, 400)
+
+
 def second_step_router(
     system: Engine, templates: Jinja2Templates, clock: Callable[[], datetime]
 ) -> APIRouter:

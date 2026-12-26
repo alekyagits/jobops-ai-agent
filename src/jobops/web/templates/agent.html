@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Agent access - JobOps{% endblock %}
+{% block main %}
+<div class="people">
+<h1>Agent access</h1>
+{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+<p>An agent makes your tailored resumes and scores your jobs. With your key it can read and save your data, and nobody else's.</p>
+
+{% if key %}
+<section aria-labelledby="new">
+  <h2 id="new">Your new key</h2>
+  <div class="card-box">
+    <p><strong>Copy it now. It is not shown again.</strong> Keep it like a password. An earlier key has stopped working.</p>
+    <p><code class="secret">{{ key }}</code></p>
+  </div>
+</section>
+{% endif %}
+
+<section aria-labelledby="key">
+  <h2 id="key">Your key</h2>
+  <div class="card-box">
+    <p>{% if made_at %}You have a key, made on {{ made_at.strftime("%d %b %Y, %H:%M") }} UTC.{% else %}You have no key.{% endif %}</p>
+    <div class="does">
+      <details{% if problem %} open{% endif %}>
+        <summary>{{ "Replace the key" if made_at else "Make a key" }}</summary>
+        {% if made_at %}<p>The key you have now stops working at once.</p>{% endif %}
+        <form method="post" action="/agent/key">
+          <label>Code from your authenticator
+            <input type="text" name="code" maxlength="30" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required>
+          </label>
+          <button class="primary" type="submit">{{ "Replace the key" if made_at else "Make a key" }}</button>
+        </form>
+      </details>
+      {% if made_at %}<form method="post" action="/agent/cancel"><button type="submit">Cancel the key</button></form>{% endif %}
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="use">
+  <h2 id="use">Use it</h2>
+  <div class="card-box">
+    <h3>The Tailor resume button</h3>
+    <p>On the computer with your agent, run <code>{{ helper_command }}</code> in the JobOps folder{% if "KEY" in helper_command %} and paste the key when it asks{% endif %}. Keep its window open while you use the button.</p>
+    <h3>Your own agent</h3>
+    <p>Add <code>{{ address }}</code> as an HTTP MCP server with the headers <code>Authorization: Bearer</code> and your key, and <code>X-JobOps-Agent: {{ agent }}</code>.</p>
+    {% if agent == "off" %}<p class="meta">Agents are switched off now. The person who runs JobOps can switch one on.</p>{% endif %}
+  </div>
+</section>
+</div>
+{% endblock %}

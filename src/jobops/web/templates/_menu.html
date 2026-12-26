@@ -9,6 +9,7 @@
   <div class="items">
     {% if signed_in %}<p>Signed in as <strong>{{ signed_in }}</strong></p>{% endif %}
     {% if profile and profile.editable %}<a href="/start/check">{{ icon("person") }}My details</a>{% endif %}
+    {% if signed_in %}<a href="/agent">{{ icon("key") }}Agent access</a>{% endif %}
     {% if requests_waiting is not none %}<a href="/users">{{ icon("people") }}Users{% if requests_waiting %} <b>{{ requests_waiting }}<span class="hidden-text"> waiting</span></b>{% endif %}</a>{% endif %}
     {{ theme_item() }}
     {% if profiles | length > 1 %}

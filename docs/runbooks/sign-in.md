@@ -145,14 +145,24 @@ If a file is refused, the page says why. For "cannot be read", saving it again f
 
 ## Give a user's agent its key
 
-`JOBOPS_MCP_TOKEN` in `.env` belongs to the user in `JOBOPS_USER`. Everyone else gets a key:
+`JOBOPS_MCP_TOKEN` in `.env` belongs to the user in `JOBOPS_USER`. Everyone else makes a key
+themselves, under **Agent access** in the account menu. It asks for a code from their authenticator
+and shows the key once; **Cancel the key** ends it at once. Both are in the record of changes on the
+Users page. The commands do the same for someone who cannot sign in:
 
 ```sh
 make agent-key NAME=bela          # shown once; an earlier key stops working
 make agent-key NAME=bela OFF=1    # cancel it
 ```
 
-The agent sends it as `Authorization: Bearer <key>` and reaches only that user's data.
+The agent sends it as `Authorization: Bearer <key>` and reaches only that user's data. For the
+**Tailor resume** button of that user, start a helper that asks for the key:
+
+```sh
+make tailor-helper KEY=1
+```
+
+A helper works for one user, so two users need two windows. It stops when its key is cancelled.
 
 ## Check
 

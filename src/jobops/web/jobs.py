@@ -55,6 +55,7 @@ from jobops.scoring.ranking import (
 from jobops.settings import get_settings
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
+from jobops.web.agent import agent_router, helper_command
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.password import password_router
 from jobops.web.second_step import second_step_router
@@ -324,8 +325,10 @@ def _posting_id(text: str) -> int | None:
 def _signed_in(request: Request) -> dict[str, Any]:
     """For every page: who is signed in, if anybody, and the ways to sign in."""
     settings = get_settings()
+    name = getattr(request.state, "signed_in", None)
     return {
-        "signed_in": getattr(request.state, "signed_in", None),
+        "signed_in": name,
+        "helper_command": helper_command(name),
         "region_buttons": region_buttons(),
         "requests_waiting": getattr(request.state, "waiting", None),  # a number for admins
         "open_sign_up": settings.jobops_open_sign_up,
@@ -668,6 +671,7 @@ def jobs_router(
     router.include_router(password_router(system, templates, clock, post))
     router.include_router(second_step_router(system, templates, clock))
     router.include_router(users_router(system, templates, clock, post))
+    router.include_router(agent_router(system, templates, clock))
     router.include_router(start_router(system, templates, clock))
     router.include_router(tailor_router(system, templates, clock))
 

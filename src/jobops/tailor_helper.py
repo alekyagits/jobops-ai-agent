@@ -8,10 +8,15 @@ the resume through the MCP server.
 A job description is untrusted text that the agent reads, so the agent gets little to misuse:
 an empty working folder, a config that names only the JobOps server, and no ``*_API_KEY``
 variables. The command itself must switch off the agent's other tools.
+
+It works for one person: ``JOBOPS_USER``, or with ``--key`` the one whose agent key is typed in
+(JOB-102). The key is asked for, not passed, so it stays out of the command history. It is
+looked up before every request, so a cancelled key stops the helper.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
@@ -23,17 +28,19 @@ import textwrap
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from getpass import getpass
 from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
+from jobops.accounts import find_key
 from jobops.db import make_engine
 from jobops.mcp_server import AGENT_HEADER
 from jobops.settings import LOCAL_URL, get_settings
 from jobops.tailor_requests import STOPPED, TIME_LIMIT, Task, finish, take
 from jobops.telemetry import configure_logging
-from jobops.users import UnknownUser, current_person
+from jobops.users import Person, UnknownUser, current_person, person_of
 
 log = logging.getLogger(__name__)
 LOOK_EVERY = 3.0
@@ -128,7 +135,20 @@ def work_once(
     return True
 
 
-def main() -> None:
+def whose(engine: Engine, key: str) -> Person:
+    """The person to work for: the key's user, or ``JOBOPS_USER`` without a key."""
+    if not key:
+        return current_person(engine)
+    user_id = find_key(engine, key)
+    if user_id is None:
+        raise UnknownUser("this agent key is wrong or was cancelled; Agent access makes a new one")
+    return person_of(engine, user_id)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m jobops.tailor_helper")
+    parser.add_argument("--key", action="store_true", help="ask for an agent key")
+    ask = parser.parse_args(argv).key
     configure_logging()
     settings = get_settings()
     agent, app_url = settings.jobops_agent, settings.jobops_app_url
@@ -138,17 +158,28 @@ def main() -> None:
     except NotReady as exc:
         sys.exit(f"The helper cannot start: {exc}.")
     engine = make_engine()
+    key = ""
+    if ask:
+        key = getpass("Agent key (it stays hidden while you paste it): ").strip()
+        if not key:
+            sys.exit("The helper cannot start: no key was typed.")
+    try:
+        print(f"Working for {whose(engine, key).name}.")
+    except UnknownUser as exc:
+        sys.exit(f"The helper cannot start: {exc}.")
+    except OperationalError:
+        pass  # said below, where it tries again
     print('Waiting for clicks on "Tailor resume". Keep this window open; Ctrl+C stops it.')
     try:
         while True:
             try:
                 busy = work_once(
-                    current_person(engine).engine,  # their agent works for nobody else
-                    lambda task: run_agent(command, agent, task, app_url, token),
+                    whose(engine, key).engine,  # their agent works for nobody else
+                    lambda task: run_agent(command, agent, task, app_url, key or token),
                     lambda: datetime.now(UTC),
                 )
             except UnknownUser as exc:
-                sys.exit(f"The helper cannot start: {exc}.")
+                sys.exit(f"The helper stops: {exc}.")
             except OperationalError:
                 log.warning("the database does not answer; is the stack up? Trying again")
                 busy = False

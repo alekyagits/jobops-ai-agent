@@ -25,7 +25,7 @@ help:
 	@echo discover - find boards of new Adzuna employers [LIMIT=20]; adds nothing itself
 	@echo discover-list - proposals to review, with the watchlist line to paste [ALL=1]
 	@echo agent - let one agent use the MCP server: make agent NAME=my-agent, or NAME=off
-	@echo tailor-helper - make the resumes asked for with the Tailor resume button
+	@echo tailor-helper - make the resumes asked for with the Tailor resume button, KEY=1 asks whose
 	@echo replay - re-parse stored responses: make replay [RUN=9] [SOURCE=lever] [REGION=us] [DRY=1]
 	@echo regions - the countries that are on, and how many jobs each has
 	@echo purge  - count the jobs of a switched-off country, YES=1 deletes them: make purge REGION=us
@@ -66,7 +66,7 @@ agent:
 	uv run python scripts/set_agent.py "$(NAME)" && $(COMPOSE) up -d --no-deps --wait app
 
 tailor-helper:
-	uv run python -m jobops.tailor_helper
+	uv run python -m jobops.tailor_helper $(if $(KEY),--key)
 
 # Needs sh (Git Bash on Windows). Uses its own network and containers, not the stack.
 smoke:

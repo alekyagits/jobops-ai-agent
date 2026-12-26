@@ -9,7 +9,7 @@
 <span class="tailor"{% if made and made.active %} hx-get="{{ url }}" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML"{% endif %} aria-live="polite">
   {% if made and made.state == "waiting" %}
   <span class="busy">Resume: waiting</span>
-  {% if made.no_helper %}<span class="meta">Nothing is picking it up. Start the helper: <code>make tailor-helper</code></span>{% endif %}
+  {% if made.no_helper %}<span class="meta">Nothing is picking it up. Start the helper: <code>{{ helper_command }}</code>{% if "KEY" in helper_command %} with your key from <a href="/agent">Agent access</a>{% endif %}</span>{% endif %}
   {% elif made and made.state == "working" %}
   <span class="busy">Tailoring your resume&hellip;</span>
   {% else %}
