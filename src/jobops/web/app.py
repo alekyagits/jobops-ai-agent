@@ -3,10 +3,12 @@
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from opentelemetry import trace
+from starlette.responses import Response
 
 from jobops import __version__
 from jobops.accounts import find_key
@@ -22,6 +24,17 @@ from jobops.web.sign_in import signed_in_only
 
 log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
+
+
+class FreshFiles(StaticFiles):
+    """Styles and scripts that a browser may keep, but has to ask about each time. Otherwise it
+    can show a page of the new version with the stylesheet of the old one. An unchanged file is
+    answered with 304, without its content."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_app() -> FastAPI:
@@ -74,7 +87,7 @@ def create_app() -> FastAPI:
         return {"message": message}
 
     app.include_router(jobs_router(engine))
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", FreshFiles(directory=STATIC_DIR), name="static")
 
     # Last, because it takes every path not matched above; it only serves /mcp.
     app.mount("/", mcp_app)

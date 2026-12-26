@@ -30,6 +30,14 @@ def test_static_files_are_served_by_the_app() -> None:
         assert client.get(f"/static/{name}").status_code == 200
 
 
+def test_a_browser_asks_for_new_styles_each_time() -> None:
+    first = client.get("/static/app.css")
+    assert first.headers["Cache-Control"] == "no-cache"  # keep it, but ask before using it
+    again = client.get("/static/app.css", headers={"If-None-Match": first.headers["ETag"]})
+    assert (again.status_code, again.content) == (304, b"")
+    assert again.headers["Cache-Control"] == "no-cache"
+
+
 def test_the_job_list_refuses_other_host_names() -> None:
     resp = client.get("/", headers={"Host": "jobs.example.com"})  # DNS rebinding
     assert resp.status_code == 421
