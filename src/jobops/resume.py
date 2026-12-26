@@ -114,7 +114,7 @@ def build(
         sections=tuple(s for s in sections if s.entries),
         skills=tuple(skills),
         education=tuple(
-            Item(d.degree, d.school, period(d.start, d.end), (d.note,) if d.note else ())
+            Item(d.degree, d.school, period(d.start, d.end), (grade(d.note),) if d.note else ())
             for d in details.education
         ),
         paper=style.paper,
@@ -134,6 +134,12 @@ def contacts(details: ResumeDetails, style: Style = A4) -> tuple[Contact, ...]:
 def bare_url(url: str) -> str:
     """``https://www.example.com/me/`` -> ``example.com/me``."""
     return url.split("://", 1)[-1].removeprefix("www.").rstrip("/")
+
+
+def grade(note: str) -> str:
+    """``3.9`` -> ``GPA: 3.9``. What has words or a percent sign already says what it is."""
+    bare = re.fullmatch(r"(\d{1,2}(?:\.\d+)?)(?:\s*/\s*\d{1,2}(?:\.\d+)?)?", note.strip())
+    return f"GPA: {note.strip()}" if bare and float(bare[1]) <= 10 else note
 
 
 def period(start: str | None, end: str | None) -> str:
