@@ -170,22 +170,12 @@ def _city_label(city: str) -> str:
 
 
 def _region_select(profile: ProfileChoice) -> list[Select]:
-    """The Region filter, once there is more than one to choose from."""
-    on = get_settings().regions
-    if len(on) < 2:
+    """The Region filter, for a person who looks for work in more than one country. Others see
+    only their own country, so there is nothing to choose."""
+    own = [r for r in get_settings().regions if r.name in profile.regions]
+    if len(own) < 2:
         return []
-    options = [(region.name, region.country) for region in on]
-    own = [country for name, country in options if name in profile.regions]
-    if len(own) == len(options) or not own:
-        return [Select("region", "Region", "All countries", options)]
-    return [
-        Select(
-            "region",
-            "Region",
-            f"My countries ({', '.join(own)})",
-            [*options, ("all", "All countries")],
-        )
-    ]
+    return [Select("region", "Region", "All my countries", [(r.name, r.country) for r in own])]
 
 
 def job_countries(job: RankedJob) -> list[str]:
