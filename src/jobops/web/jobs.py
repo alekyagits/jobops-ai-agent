@@ -91,13 +91,16 @@ SHOW_LABELS = {
     "skipped": "Skipped",
 }
 SORT_LABELS = {"newest": "Newest", "company": "Company A\u2013Z"}
-#: The tiles above the list: a name of JobCounts, its label, and the filter it stands for.
+#: The tiles above the list: a name of JobCounts, its label, its icon, and the filter it stands for.
 TILES = (
-    ("new", "New today", {"days": "1"}),
-    ("saved", "Saved", {"show": "saved"}),
-    ("applied", "Applied", {"show": "applied"}),
-    ("interviewing", "Interviews", {"show": "interviewing"}),
+    ("new", "New today", "spark", {"days": "1"}),
+    ("saved", "Saved", "heart", {"show": "saved"}),
+    ("applied", "Applied", "check", {"show": "applied"}),
+    ("interviewing", "Interviews", "people", {"show": "interviewing"}),
 )
+#: The jobs to start with, above the list: how many, and the lowest score that is good enough.
+MAX_PICKS = 3
+PICK_SCORE = 70
 #: Years a person has. A job is shown when the range it asks for includes them.
 EXPERIENCE_LABELS = {
     "0": "Fresher",
@@ -124,9 +127,9 @@ EXPERIENCE_FITS = {
 }
 #: Colours for the letter of a company, ``.tone-0`` and on in app.css.
 COMPANY_TONES = 8
-#: Skills shown on a row: those the person has, and those they miss.
 #: Posted this many days ago or less is still marked as recent in the list.
 RECENT_DAYS = 3
+#: Skills shown on a row: those the person has, and those they miss.
 MAX_HAVE = 3
 MAX_LACKING = 2
 #: What a button in the list did, by what the job was before, and the action that takes it back.
@@ -178,7 +181,9 @@ class Select:
 
 @dataclass(frozen=True)
 class Tile:
+    name: str  # its colour, ``.tile-NAME`` in app.css
     label: str
+    icon: str
     count: int
     url: str
     current: bool  # the list shows exactly this
@@ -355,6 +360,11 @@ def freshness(when: datetime, now: datetime) -> str:
     return "today" if days < 1 else "recent" if days <= RECENT_DAYS else "older"
 
 
+def greeting(now: datetime) -> str:
+    hour = now.astimezone(get_settings().jobops_timezone).hour
+    return f"Good {'morning' if 4 <= hour < 12 else 'afternoon' if 12 <= hour < 17 else 'evening'}"
+
+
 def years(low: float | None, high: float | None) -> str:
     """``2-4 yrs``, ``3+ yrs``, or nothing when the posting does not say."""
     if low is None and high is None:
@@ -442,6 +452,7 @@ def jobs_router(
     helpers = {
         "days_ago": days_ago,
         "freshness": freshness,
+        "recent_days": RECENT_DAYS,
         "job_countries": job_countries,
         "score_tier": score_tier,
         "score_text": score_text,
@@ -512,13 +523,32 @@ def jobs_router(
         filters = {k: v for k, v in values.items() if k not in stays}
         return [
             Tile(
+                name,
                 label,
+                icon,
                 getattr(counts, name),
                 address("/", profile, wanted | stays, 1),
                 filters == wanted,
             )
-            for name, label, wanted in TILES
+            for name, label, icon, wanted in TILES
         ]
+
+    def picks(
+        me: Visit, profile: ProfileChoice, values: Mapping[str, str], page: int, now: datetime
+    ) -> dict[str, object]:
+        """The best new jobs that are still to be looked at. Only above the whole list: with a
+        filter the person is after something else."""
+        found: list[RankedJob] = []
+        if page == 1 and not values.keys() - {"region", "sort"}:
+            wanted = JobFilter(
+                region=values.get("region"), min_score=PICK_SCORE, max_age_days=RECENT_DAYS
+            )
+            best = ranked_jobs(me.engine, profile.id, wanted, now, 1, PAGE_SIZE).jobs
+            found = [job for job in best if job.decision is None][:MAX_PICKS]
+        return {
+            "picks": found,
+            "pick_fits": job_fits(me.engine, profile.id, [job.posting_id for job in found]),
+        }
 
     def find_card(me: Visit, posting_id: str) -> JobCard | None:
         key = _posting_id(posting_id)
@@ -578,6 +608,12 @@ def jobs_router(
                 "sort": sort,
                 "chips": chips,
                 "tiles": tiles(me, profile, values, now),
+                **picks(me, profile, values, result.page, now),
+                "greeting": greeting(now),
+                "partial": partial,
+                "clear_url": address(
+                    "/", profile, {k: v for k, v in values.items() if k in ("region", "sort")}, 1
+                ),
                 "parts": score_parts(me.engine, profile.id, [j.posting_id for j in result.jobs]),
                 "fits": job_fits(me.engine, profile.id, [j.posting_id for j in result.jobs]),
                 "job_skills": named_skills(me.engine, [j.posting_id for j in result.jobs]),
@@ -822,6 +858,7 @@ def jobs_router(
                 "now": now,
                 # the list's numbers change with the click too
                 "tiles": tiles(me, profile, values, now) if in_list else None,
+                **(picks(me, profile, values, number, now) if in_list else {}),
             },
             headers=HEADERS,
         )

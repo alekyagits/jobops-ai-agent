@@ -332,7 +332,7 @@ def test_the_tiles_count_what_their_filter_shows(db: Engine, client: TestClient)
     counts = tile_counts(html)
     assert (counts["Saved"], counts["Applied"], counts["Interviews"]) == (1, 1, 1)
     stats = html[html.index('id="stats"') : html.index("</nav>", html.index('id="stats"'))]
-    urls = re.findall(r'<a href="([^"]+)"', stats)
+    urls = re.findall(r'<a class="tile-\w+" href="([^"]+)"', stats)
     for url, count in zip(urls, counts.values(), strict=True):
         assert "sort=newest" in url
         assert "city=" not in url  # a tile replaces the other filters

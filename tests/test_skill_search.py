@@ -100,7 +100,7 @@ def test_the_search_stays_in_every_address(client: TestClient) -> None:
     assert '<input type="hidden" name="skills" value="Kubernetes,Terraform">' in html
     assert '<input type="hidden" name="match" value="any">' in html
     assert "most matches first" in html
-    assert "Active:" in html and "Kubernetes: remove this filter" not in html  # only once
+    assert "Filters:" in html and "Kubernetes: remove this filter" not in html  # only once
     # one skill can be taken off; "any" means nothing for the last one
     assert (
         'href="/?profile=example&amp;days=7&amp;skills=Terraform" '

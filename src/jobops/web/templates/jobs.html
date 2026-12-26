@@ -6,47 +6,43 @@
   <script src="/static/search.js" defer></script>
   <script src="/static/toast.js" defer></script>{% endblock %}
 {% block main %}
-<div class="columns">
-  <aside aria-label="Filters">
-    <form class="filters" id="filters" action="/" method="get" autocomplete="off"
-          hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
-      <div class="filters-top">
-        <h2>{{ icon("filter") }}Filters</h2>
-        <a href="/?{{ ({'profile': profile.slug, 'region': list_region} if list_region else {'profile': profile.slug}) | urlencode }}">Clear all</a>
-      </div>
-      <input type="hidden" name="profile" value="{{ profile.slug }}">
-      {% if list_region %}<input type="hidden" name="region" value="{{ list_region }}">
-      {% endif %}<input type="hidden" name="skills" value="{{ search.skills | join(',') }}">
-      <input type="hidden" name="match" value="{{ search.match }}">
-      {% for s in selects %}
-      <label><span>{{ s.label }}</span>
-        <select name="{{ s.name }}">
-          <option value="">{{ s.any_label }}</option>
-          {% for value, text in s.options %}
-          <option value="{{ value }}"{% if value == s.selected %} selected{% endif %}>{{ text }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      {% endfor %}
-      <noscript><button>Apply</button></noscript>
-    </form>
-  </aside>
-  <div class="list">
-    <h1>Jobs for {{ profile.slug }}</h1>
-    <div class="search">
-      <label for="skill-search">{{ icon("search") }}<span class="hidden-text">Search by tool or service</span></label>
-      <input id="skill-search" name="skills" form="filters" type="text" maxlength="50" placeholder="Search by tool or service — e.g. Terraform, EKS, Kafka"
-             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="skill-options" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <div class="panel" id="skill-panel" hidden>
-        <ul id="skill-options" role="listbox" aria-label="Tools and services"></ul>
-        <p id="skill-message" role="status"></p>
-      </div>
+<header class="hello">
+  <h1>{{ greeting }}{% if profile.name.strip() %}, {{ profile.name.split() | first }}{% endif %}</h1>
+  <p>Jobs for {{ profile.slug }}</p>
+</header>
+{% include "_stats.html" %}
+<div class="finder">
+  <div class="search">
+    <label for="skill-search">{{ icon("search") }}<span class="hidden-text">Search by tool or service</span></label>
+    <input id="skill-search" name="skills" form="filters" type="text" maxlength="50" placeholder="Search by tool or service — e.g. Terraform, EKS, Kafka"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="skill-options" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="panel" id="skill-panel" hidden>
+      <ul id="skill-options" role="listbox" aria-label="Tools and services"></ul>
+      <p id="skill-message" role="status"></p>
     </div>
-    <section id="results" aria-live="polite">
-      {% include "_results.html" %}
-    </section>
   </div>
+  <form class="filters" id="filters" aria-label="Filters" action="/" method="get" autocomplete="off"
+        hx-get="/" hx-trigger="change, submit" hx-target="#results" hx-indicator="#results" hx-sync="this:replace">
+    <input type="hidden" name="profile" value="{{ profile.slug }}">
+    {% if list_region %}<input type="hidden" name="region" value="{{ list_region }}">
+    {% endif %}<input type="hidden" name="skills" value="{{ search.skills | join(',') }}">
+    <input type="hidden" name="match" value="{{ search.match }}">
+    {% for s in selects %}
+    <label><span>{{ s.label }}</span>
+      <select name="{{ s.name }}">
+        <option value="">{{ s.any_label }}</option>
+        {% for value, text in s.options %}
+        <option value="{{ value }}"{% if value == s.selected %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+    <noscript><button>Apply</button></noscript>
+  </form>
 </div>
+<section id="results" aria-live="polite">
+  {% include "_results.html" %}
+</section>
 <div class="toast" id="toast" role="status"></div>
 <dialog class="drawer" id="drawer" aria-labelledby="drawer-title"{% if drawer %} open{% endif %}>
   {% if drawer %}{% with card = drawer.card, job = drawer.job, note = drawer.note, note_url = drawer.note_url, note_length = drawer.note_length %}{% include "_drawer.html" %}{% endwith %}{% endif %}

@@ -21,12 +21,15 @@ from jobops.scoring import listed
 from jobops.scoring.card import experience_match
 from jobops.scoring.prescore import score_stale
 from jobops.scoring.rules import is_role
+from jobops.settings import INDIA
 from jobops.web import jobs
 from jobops.web.jobs import (
     COMPANY_TONES,
+    PICK_SCORE,
     company_tone,
     days_ago,
     freshness,
+    greeting,
     jobs_router,
     score_text,
     score_tier,
@@ -64,8 +67,8 @@ def db(engine: Engine) -> Iterator[Engine]:
 
     def wipe() -> None:
         with Session(engine) as s:
+            s.execute(delete(Profile))  # with what was decided about the postings
             s.execute(delete(Posting))
-            s.execute(delete(Profile))
             s.commit()
 
     wipe()
@@ -165,7 +168,7 @@ def test_another_profiles_agent_score_does_not_count(db: Engine, client: TestCli
     assert "No scored jobs from the last 60 days yet" in client.get("/?profile=other").text
     # two profiles: both are linked, and the fake one is not the default
     assert 'href="/?profile=example"' in html
-    assert "<h1>Jobs for other</h1>" in client.get("/").text
+    assert "<p>Jobs for other</p>" in client.get("/").text
 
 
 def test_closed_postings_are_hidden(db: Engine, client: TestClient) -> None:
@@ -475,11 +478,77 @@ def test_a_filtered_count_also_says_how_many_there_are(client: TestClient) -> No
     assert "<b>3</b> of 4 open jobs" in client.get("/?score=60").text
 
 
+def picks(html: str) -> list[str]:
+    part = html[html.index('id="picks"') :]
+    return re.findall(r"<h3><a [^>]*>([^<]+)</a></h3>", part[: part.index("</section>")])
+
+
+def test_top_picks_are_the_best_new_jobs_still_to_be_looked_at(
+    db: Engine, client: TestClient
+) -> None:
+    names = ("Best", "Second", "Third", "Fourth", "Weak", "Old")
+    store_postings(db, [posting(n, 5 if n == "Old" else 1) for n in names])
+    score_stale(db, now=NOW)
+    totals = dict(zip(names, (99, 98, 97, 96, 69, 100), strict=True))
+    with Session(db) as s:
+        for title, total in totals.items():
+            found = select(Posting.id).where(Posting.title == title)
+            s.execute(update(Prescore).where(Prescore.posting_id.in_(found)).values(total=total))
+        best = s.scalars(select(Posting.id).where(Posting.title == "Best")).one()
+        s.commit()
+    html = client.get("/").text
+    assert picks(html) == ["Best", "Second", "Third"]
+    assert f'id="pick-{best}"' in html and f'id="job-{best}"' in html  # the list has them too
+    # With a filter, a search or a later page the person is after something else; not by order.
+    for address in ("/?score=50", "/?skills=Terraform", "/?show=saved"):
+        assert picks(client.get(address).text) == []
+    assert picks(client.get("/?sort=newest").text) == ["Best", "Second", "Third"]
+    # What has been decided makes place for the next one, in the answer to the click.
+    row = client.post(
+        f"/jobs/{best}/save?view=row", headers=HTMX | {"Origin": "http://127.0.0.1"}
+    ).text
+    assert 'id="picks" aria-label="Top picks" hx-swap-oob="true"' in row
+    assert picks(row) == ["Second", "Third", "Fourth"]
+
+
+def test_no_good_new_jobs_no_picks(db: Engine, client: TestClient) -> None:
+    with Session(db) as s:
+        s.execute(update(Prescore).values(total=PICK_SCORE - 1))
+        s.commit()
+    html = client.get("/").text
+    assert picks(html) == [] and "Top picks <span>" not in html
+
+
+def test_the_greeting_follows_the_clock_of_the_person(client: TestClient) -> None:
+    day = datetime(2026, 12, 15, tzinfo=INDIA)
+    said = {h: greeting(day + timedelta(hours=h)) for h in (3, 4, 11, 12, 16, 17, 23)}
+    assert said == {
+        3: "Good evening", 4: "Good morning", 11: "Good morning", 12: "Good afternoon",
+        16: "Good afternoon", 17: "Good evening", 23: "Good evening",
+    }  # fmt: skip
+    assert "<h1>Good afternoon, Asha</h1>" in client.get("/").text  # 09:00 UTC is 14:30
+
+
+def test_a_filter_also_updates_the_tiles_above_it(client: TestClient) -> None:
+    assert client.get("/").text.count('id="stats"') == 1
+    part = client.get("/?days=1", headers=HTMX).text
+    assert part.count('id="stats" aria-label="Quick filters" hx-swap-oob="true"') == 1
+    assert part.count('aria-current="true"') == 1
+    assert not re.search(r'<li id="job-\d+" hx-swap-oob', part)
+
+
+def test_clear_all_keeps_the_order_only(client: TestClient) -> None:
+    html = client.get("/?days=30&score=50&sort=newest&skills=Python").text
+    clear = re.search(r'class="clear" href="([^"]+)"', html)
+    assert clear is not None and clear[1] == "/?profile=example&amp;sort=newest"
+    assert 'class="clear"' not in client.get("/").text
+
+
 def test_new_jobs_stand_out_by_their_posting_time(client: TestClient) -> None:
     ages = [freshness(NOW - timedelta(days=d), NOW) for d in (-1, 0, 1, 3, 4, 40)]
     assert ages == ["today", "today", "recent", "recent", "older", "older"]
     found = re.findall(
-        r'<time class="posted (\w+)".*?Posted </span>([^<]+)</time>', client.get("/").text
+        r'<time class="posted (\w+)".*?Posted </span>([^<]+)</time>', client.get("/?days=30").text
     )
     assert found[:3] == [("today", "Today"), ("older", "5 days ago"), ("older", "10 days ago")]
 

@@ -54,6 +54,7 @@ class ProfileChoice:
     regions: tuple[str, ...] = ()  # of those cities
     on_web: bool = False  # its details are kept here, not in a file
     editable: bool = False  # "My details" shows this one
+    name: str = ""  # of the person
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
                 regions=own_regions(p.locations),
                 on_web=p.source_file == WEB,
                 editable=p is mine,
+                name=p.name,
             )
             for p in rows
         ]

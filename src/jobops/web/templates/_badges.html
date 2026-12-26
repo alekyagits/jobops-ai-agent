@@ -1,0 +1,5 @@
+{# The years a job asks for, compared with the person's own, and when it was posted. #}
+{% from "_icon.html" import icon %}
+{% set asked = years(job.experience_min, job.experience_max) %}
+<span class="years {{ fit.experience or 'unknown' }}">{{ icon("bag") }}{% if asked %}{{ asked }}{% if fit.experience %} · {{ experience_labels[fit.experience] }}{% endif %}{% else %}Experience not stated{% endif %}</span>
+<time class="posted {{ freshness(job.posted_at, now) }}" datetime="{{ job.posted_at.isoformat() }}">{{ icon("clock") }}<span class="hidden-text">Posted </span>{{ days_ago(job.posted_at, now) | capitalize }}</time>
