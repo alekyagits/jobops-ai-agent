@@ -502,14 +502,21 @@ A job's title opens its card: the score of each part with its reason, the skills
 the ones your profile does not show, where it is listed, and the description. With an agent
 score it also says why, and what the pre-score was.
 
-Every job has three buttons:
+In the list, the ring around the score fills up with it. The badge beside the title compares the years
+a job asks for with those in your profile: green fits you, amber asks for more, grey is not stated.
+The clock badge says when the job was posted: filled for today, outlined for the last 3 days.
+Skills with a tick are in your profile, those with a dashed outline are not, and the count covers all
+of them. **Apply** opens the job on the company's site; it does not mark the job as applied.
+
+Every job has three more buttons, a heart, a tick and a cross in the list:
 
 - **Save** keeps it in the tracker, also after it closes, and labels it good for the eval set.
 - **Skip** hides it from the list and from scoring sessions, and labels it bad.
-- **Applied** moves it to applied in the tracker, and labels it good.
+- **Mark applied** moves it to applied in the tracker, and labels it good.
 
 **Show** lists the saved, applied or skipped jobs, whatever their age, and each choice can be
-undone. Undo also removes the label.
+undone. Undo also removes the label. After a click in the list, a message with **Undo** stays for
+a few seconds; for 10 minutes it can also take back an applied that was the first thing you did.
 
 A tracked job is at one of six stages: saved, applied, interviewing, offer, rejected or
 withdrawn. `jobops/tracker.py` says which moves are allowed and writes a dated event for each

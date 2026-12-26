@@ -56,7 +56,7 @@
     const card = event.target.closest(".job");
     if (!card) return;
     if (event.target.closest(".peek")) return void openCard(card, ".peek");
-    if (event.target.closest("a, button, .popover") || tappedPopover) return;
+    if (event.target.closest("a, button, details, .popover") || tappedPopover) return;
     if (String(getSelection())) return; // selecting text is not a click
     openCard(card, "h2 a");
   });

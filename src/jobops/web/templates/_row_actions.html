@@ -1,0 +1,25 @@
+{# Buttons of a job in the list. The heart and the tick stay pressed; a second click takes it
+   back. The ids keep the focus on a button when its row is drawn again. #}
+{% from "_icon.html" import icon %}
+{% set link = web_link(job.apply_url) %}
+{% macro toggle(name, action, label, image, pressed) -%}
+{% set url = action_url(job.posting_id, action, "row") %}
+<button formaction="{{ url }}" hx-post="{{ url }}" class="tool {{ name }}" id="{{ name }}-{{ job.posting_id }}" aria-label="{{ label }}: {{ job.title }}" title="{{ label }}"{% if pressed is not none %} aria-pressed="{{ 'true' if pressed else 'false' }}"{% endif %}>{{ icon(image) }}</button>
+{%- endmacro %}
+<form class="actions" method="post" hx-target="closest li" hx-swap="outerHTML">
+  {% if job.decision == "skipped" %}
+  <strong class="decision">Skipped</strong>
+  {% set url = action_url(job.posting_id, "undo", "row") %}
+  <button formaction="{{ url }}" hx-post="{{ url }}" class="quiet" id="skip-{{ job.posting_id }}" aria-label="Undo: {{ job.title }}">Undo</button>
+  {% else %}
+  {% if link %}<a class="apply{% if job.closed or job.decision not in (none, 'saved') %} done{% endif %}" href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="{{ 'Open the posting' if job.closed or job.decision not in (none, 'saved') else 'Apply on the company site' }}: {{ job.title }}">{{ "Posting" if job.closed or job.decision not in (none, "saved") else "Apply" }}{{ icon("out") }}</a>{% endif %}
+  {% if job.decision in (none, "saved", "applied") %}
+  <div class="tools">
+    {% if job.decision != "applied" %}{{ toggle("save", "undo" if job.decision else "save", "Save", "heart", job.decision == "saved") }}{% endif %}
+    {{ toggle("applied", "save" if job.decision == "applied" else "applied", "Mark applied", "check", job.decision == "applied") }}
+    {% if job.decision != "applied" %}{{ toggle("skip", "skip", "Skip this job", "close", none) }}{% endif %}
+  </div>
+  {% endif %}
+  {% if job.decision %}<span class="stage"><strong>{{ job.decision | capitalize }}</strong>{% if job.decided_at %} {{ days_ago(job.decided_at, now) }}{% endif %}{% if job.decision != "saved" %} <a href="{{ tracker_url }}">Tracker</a>{% endif %}</span>{% endif %}
+  {% endif %}
+</form>

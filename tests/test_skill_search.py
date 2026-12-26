@@ -16,8 +16,9 @@ from jobops.db.models import Application, Posting, Prescore, Profile
 from jobops.decisions import decide
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
+from jobops.scoring.card import Fit
 from jobops.scoring.prescore import score_stale
-from jobops.web.jobs import jobs_router
+from jobops.web.jobs import jobs_router, skill_line
 from test_job_list import EXAMPLE, HTMX, NOW, posting, titles
 
 BOTH, TERRAFORM, K8S, NEITHER = "Both", "Only Terraform", "Only k8s", "Neither"
@@ -137,25 +138,66 @@ def test_the_switch_needs_two_skills(client: TestClient) -> None:
 
 def test_jobs_show_the_matched_skills_first(client: TestClient) -> None:
     html = client.get("/?skills=Terraform,k8s&match=any").text
-    assert re.findall(r'<li class="have"><svg.*?</svg>([^<]+)', html) == [
+    assert re.findall(r'<li class="\w+ searched">.*?([^<>]+)</li>', html) == [
         "Terraform", "Kubernetes",  # the job with both
         "Terraform",
         "Kubernetes",
     ]  # fmt: skip
-    first = html[html.index('<ul class="chips">') :]
-    assert first.index('class="have"') < first.index("Hyderabad")
-    assert '<li class="have">' not in client.get("/").text
+    assert " searched" not in client.get("/").text
 
 
-def test_a_job_shows_four_other_skills_and_a_number(db: Engine, client: TestClient) -> None:
-    text = "Agile, Kafka, Redis, Ansible, Docker, Python, Terraform"
-    store_postings(db, [posting("Many", 1, external_id="many", description_text=text)])
+def test_a_row_shows_some_skills_and_counts_them_all() -> None:
+    fit = Fit(
+        matched=("Agile", "AWS", "Docker", "Linux", "Python", "Terraform"),
+        missing=("Go", "Kafka", "Scala"),
+        experience=None,
+    )
+    named = (
+        "Terraform",
+        "Python",
+        "Docker",
+        "AWS",
+        "Linux",
+        "Kafka",
+        "Go",
+        "Scala",
+        "Redis",
+        "Agile",
+    )
+    line = skill_line(fit, named, ())
+    assert [(c.name, c.kind) for c in line.chips] == [
+        ("Terraform", "have"), ("Python", "have"), ("Docker", "have"),
+        ("Kafka", "lacking"), ("Go", "lacking"),
+    ]  # fmt: skip
+    assert line.rest == ["AWS", "Linux", "Agile", "Scala"]  # ways of working come last
+    assert (line.matched, line.total) == (6, 9)
+    # What was searched for comes first, and is not shown twice. A skill of the posting that the
+    # score did not count is neither ticked nor missing.
+    asked = skill_line(fit, named, ("Redis", "Scala", "Linux", "Rust"))
+    assert [(c.name, c.kind) for c in asked.chips if c.searched] == [
+        ("Redis", "named"), ("Scala", "lacking"), ("Linux", "have")
+    ]  # fmt: skip
+    assert len({c.name for c in asked.chips}) == len(asked.chips) == 5
+
+
+def test_a_row_says_which_skills_are_missing_in_words(db: Engine, client: TestClient) -> None:
+    store_postings(
+        db,
+        [
+            posting(
+                "Many",
+                1,
+                external_id="many",
+                description_text="Terraform and Kafka",
+                skills=("Kafka", "Terraform"),
+            )
+        ],
+    )
     score_stale(db, now=NOW)
     html = client.get("/?skills=Terraform,Kafka").text
     assert titles(html) == ["Many"]
-    tools = html[html.index('<ul class="chips tools"') :].split("</ul>")[0]
-    assert re.findall(r"<li[^>]*>([^<]+)", tools) == ["Ansible", "Docker", "Python", "Redis", "+1"]
-    assert 'title="Agile"' in tools  # ways of working come last
+    assert re.search(r"(You have |Missing: )</span>Kafka", html)
+    assert re.search(r'<li class="tally"[^>]*>\d of 2 skills', html)
 
 
 def test_a_button_in_the_list_keeps_the_skills_on_the_row(db: Engine, client: TestClient) -> None:
@@ -165,7 +207,7 @@ def test_a_button_in_the_list_keeps_the_skills_on_the_row(db: Engine, client: Te
         f"/jobs/{key}/save?skills=Terraform&view=row", headers=HTMX | {"Origin": "http://127.0.0.1"}
     )
     assert resp.status_code == 200
-    assert '<li class="have">' in resp.text
+    assert ' searched">' in resp.text
 
 
 def test_a_search_without_jobs_offers_a_way_out(client: TestClient) -> None:

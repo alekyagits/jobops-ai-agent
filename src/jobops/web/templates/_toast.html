@@ -1,0 +1,8 @@
+{# What a button in the list did, for a few seconds, with a way back. See toast.js. #}
+<div hx-swap-oob="innerHTML:#toast">
+  <form method="post" class="toast-in">
+    {{ icon("check") }}<span>{{ toast.text }}</span>
+    {% if toast.back %}{% set url = action_url(job.posting_id, toast.back, "row") ~ "&back=1" %}
+    <button hx-post="{{ url }}" formaction="{{ url }}" hx-target="#job-{{ job.posting_id }}" hx-swap="outerHTML" data-job="job-{{ job.posting_id }}" aria-label="Undo: {{ job.title }}">Undo</button>{% endif %}
+  </form>
+</div>

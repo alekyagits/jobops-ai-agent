@@ -127,7 +127,8 @@ def test_a_button_in_the_drawer_updates_the_list_too(
     assert html.strip().startswith('<div id="drawer-actions"')
     assert f'<li id="job-{ids[1]}" hx-swap-oob="true">' in html
     assert "<span>Saved</span> <b>1</b>" in html
-    assert html.count("Saved today") == 2
+    assert "Saved today" in html and "<strong>Saved</strong> today" in html
+    assert "#toast" not in html  # the drawer covers it
     back = client.post(f"/jobs/{ids[1]}/undo?profile=example&view=drawer")  # no JavaScript
     assert (back.status_code, back.headers["location"]) == (303, f"/?profile=example&job={ids[1]}")
 

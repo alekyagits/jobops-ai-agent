@@ -188,10 +188,10 @@ def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) ->
     assert (
         buttons(client.get("/").text)
         == [
+            "Tailor resume",
             "Save",
             "Mark applied",
             "Skip this job",
-            "Tailor resume",
         ]
         * 2
     )
@@ -205,7 +205,79 @@ def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) ->
     assert titles(client.get("/?show=skipped").text) == [SRE]
     back = client.post(f"/jobs/{posting}/undo?view=row", headers=HTMX)
     assert titles(back.text) == [SRE]
-    assert buttons(back.text) == ["Save", "Mark applied", "Skip this job", "Tailor resume"]
+    assert buttons(back.text) == ["Tailor resume", "Save", "Mark applied", "Skip this job"]
+
+
+def toast(html: str) -> tuple[str, str | None]:
+    """The message after a click, and the action its Undo asks for."""
+    part = html[html.index('hx-swap-oob="innerHTML:#toast"') :]
+    text = re.search(r"</svg><span>([^<]+)</span>", part)
+    back = re.search(r'hx-post="/jobs/\d+/(\w+)\?[^"]*back=1"', part)
+    assert text is not None
+    return text[1], back[1] if back else None
+
+
+@pytest.mark.parametrize(
+    ("before", "action"),
+    [
+        ([], "save"),
+        ([], "applied"),
+        ([], "skip"),
+        (["save"], "applied"),
+        (["save"], "skip"),
+        (["save"], "undo"),
+        (["applied"], "save"),
+        (["skip"], "undo"),
+    ],
+)
+def test_undo_in_the_message_takes_every_click_back(
+    db: Engine, client: TestClient, before: list[Action], action: str
+) -> None:
+    _, posting = ids(db)
+    for step in before:
+        decide(db, *ids(db), step, NOW)
+    was = state(db)
+    text, back = toast(client.post(f"/jobs/{posting}/{action}?view=row", headers=HTMX).text)
+    assert text and back
+    assert state(db) != was
+    after = client.post(f"/jobs/{posting}/{back}?view=row&back=1", headers=HTMX).text
+    assert toast(after) == ("Undone", None)
+    assert state(db) == was
+
+
+def test_a_click_that_changes_nothing_has_no_message(db: Engine, client: TestClient) -> None:
+    _, posting = ids(db)
+    set_up = client.post(f"/jobs/{posting}/applied?view=row", headers=HTMX)
+    assert "#toast" in set_up.text
+    assert "#toast" not in client.post(f"/jobs/{posting}/skip?view=row", headers=HTMX).text
+    assert "#toast" not in client.post(f"/jobs/{posting}/save?view=card", headers=HTMX).text
+
+
+def test_applied_can_be_retracted_only_at_once(db: Engine) -> None:
+    decide(db, *ids(db), "applied", NOW)
+    assert not decide(db, *ids(db), "retract", NOW + timedelta(minutes=11))
+    assert decide(db, *ids(db), "retract", NOW + timedelta(minutes=9))
+    assert state(db) == (None, None)
+    assert not decide(db, *ids(db), "retract", NOW)
+    decide(db, *ids(db), "save", NOW)
+    assert not decide(db, *ids(db), "retract", NOW)
+    decide(db, *ids(db), "applied", NOW)
+    assert not decide(db, *ids(db), "retract", NOW)  # it was saved before: that has a history
+    assert state(db) == ("applied", "good")
+
+
+def test_the_heart_and_the_tick_stay_pressed(db: Engine, client: TestClient) -> None:
+    _, posting = ids(db)
+
+    def pressed(html: str) -> list[tuple[str, str]]:
+        return re.findall(r'aria-label="([^":]+):[^"]*" title="[^"]*" aria-pressed="(\w+)"', html)
+
+    assert pressed(client.get("/").text)[:2] == [("Save", "false"), ("Mark applied", "false")]
+    html = client.post(f"/jobs/{posting}/save?view=row", headers=HTMX).text
+    assert pressed(html) == [("Save", "true"), ("Mark applied", "false")]
+    html = client.post(f"/jobs/{posting}/applied?view=row", headers=HTMX).text
+    assert pressed(html) == [("Mark applied", "true")]
+    assert f"/jobs/{posting}/save?" in html  # a second click: not applied yet
 
 
 def test_the_card_shows_the_decision(db: Engine, client: TestClient) -> None:
