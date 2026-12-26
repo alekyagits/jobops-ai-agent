@@ -51,11 +51,11 @@ class ProfileChoice:
 class JobFilter:
     """``None`` means any. ``role`` is a target role, ``city`` a city of the profile.
 
-    Without a ``region`` the open postings are those of the profile's own countries; "all" adds
-    the others. What the person saved, applied to or skipped is shown wherever it is."""
+    Open postings are always in the profile's own countries, and ``region`` is one of them. What
+    the person saved, applied to or skipped is shown wherever it is."""
 
     role: str | None = None
-    region: str | None = None  # a name in jobops.regions, or "all"
+    region: str | None = None  # a name in jobops.regions
     city: str | None = None
     work_mode: str | None = None
     experience: int | Literal["unknown"] | None = None  # years a person has, or not stated
@@ -128,7 +128,7 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
 
 
 def _in_own_regions(s: Session, profile_id: int) -> ColumnElement[bool]:
-    """Postings in the countries of this profile, and those open to the whole world."""
+    """Postings in the countries of this profile."""
     locations = s.scalar(select(Profile.locations).where(Profile.id == profile_id))
     return for_regions(own_regions(locations or ()))
 
@@ -207,7 +207,7 @@ def ranked_jobs(
             order = (posted().desc(), score.desc(), Posting.id)
         case "company":
             order = (func.lower(Posting.company_name), *best)
-    if wanted.region is not None and wanted.region != "all":
+    if wanted.region is not None:
         where.append(in_region(wanted.region))
     if wanted.city is not None:
         where.append(Posting.locations.overlap(list(place_labels(wanted.city))))
@@ -241,7 +241,7 @@ def ranked_jobs(
             order = (matches.c.n.desc(), *best)
 
     with Session(engine) as s:
-        if wanted.show is None and wanted.region is None:
+        if wanted.show is None:
             own = _in_own_regions(s, profile_id)
             view.append(own)
             where.append(own)

@@ -27,7 +27,7 @@ from jobops.scoring.ranking import job_counts, skill_counts
 from jobops.settings import get_settings
 from jobops.web.jobs import jobs_router
 
-EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"  # wants India
+EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
 NOW = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
 JOBS = {
     "Indian": ("Hyderabad, India",),
@@ -38,7 +38,7 @@ JOBS = {
     "American": ("Austin, TX, United States",),
     "Wide": ("United States",),
 }
-OWN = {"Indian", "Both", "World", "Unknown", "Nowhere"}
+INDIAN = {"Indian", "Both"}
 AMERICAN = {"Both", "World", "American", "Wide"}
 
 
@@ -69,6 +69,8 @@ def switch(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
 
 @pytest.fixture
 def db(engine: Engine, switch: Callable[[str], None]) -> Iterator[Engine]:
+    """Jobs in many places, and the example profile, which wants India."""
+
     def wipe() -> None:
         with Session(engine) as s:
             for table in (Profile, Posting):  # its applications go with a profile
@@ -82,6 +84,14 @@ def db(engine: Engine, switch: Callable[[str], None]) -> Iterator[Engine]:
     score_stale(engine, now=NOW)
     yield engine
     wipe()
+
+
+def move(engine: Engine, *cities: str) -> None:
+    """Let the person look for work in these places."""
+    places = [{"city": city, "work_modes": ["remote", "hybrid", "onsite"]} for city in cities]
+    with Session(engine) as s:
+        s.execute(update(Profile).values(locations=places))
+        s.commit()
 
 
 @pytest.fixture
@@ -106,25 +116,46 @@ def profile_id(engine: Engine) -> int:
         return s.scalars(select(Profile.id)).one()
 
 
-def test_the_list_has_the_countries_of_the_profile(db: Engine, client: TestClient) -> None:
-    assert shown(client) == OWN
-    assert "<b>5</b> open jobs" in client.get("/").text
-    assert shown(client, region="all") == set(JOBS)
-    assert shown(client, region="us") == AMERICAN
-    assert shown(client, region="india") == {"Indian", "Both"}
-    assert shown(client, region="mars") == OWN  # not a region: as if it was not there
+def test_the_list_has_only_the_countries_of_the_profile(db: Engine, client: TestClient) -> None:
+    assert shown(client) == INDIAN
+    assert "<b>2</b> open jobs" in client.get("/").text
+    move(db, "United States")
+    assert shown(client) == AMERICAN
+    move(db, "Austin, TX")
+    assert shown(client) == AMERICAN
+    move(db, "Hyderabad", "Austin, TX")
+    assert shown(client) == INDIAN | AMERICAN
+
+
+@pytest.mark.parametrize("mode", ["remote", "hybrid", "onsite"])
+def test_every_way_to_work_must_be_in_the_country(
+    db: Engine, client: TestClient, mode: str
+) -> None:
+    with Session(db) as s:
+        s.execute(update(Posting).values(work_mode=mode))
+        s.commit()
+    move(db, "United States")
+    assert shown(client, mode=mode) == AMERICAN
+
+
+@pytest.mark.parametrize("region", ["india", "all", "mars"])
+def test_the_address_cannot_ask_for_another_country(
+    db: Engine, client: TestClient, region: str
+) -> None:
+    move(db, "United States")
+    assert shown(client, region=region) == AMERICAN
 
 
 def test_the_numbers_agree_with_the_list(db: Engine) -> None:
     mine = profile_id(db)
-    assert job_counts(db, mine, NOW).new == len(OWN)
-    assert skill_counts(db, mine, ["Terraform"], NOW) == {"Terraform": len(OWN)}
-    assert len(top(db, "example", now=NOW)) == len(OWN)
+    assert job_counts(db, mine, NOW).new == len(INDIAN)
+    assert skill_counts(db, mine, ["Terraform"], NOW) == {"Terraform": len(INDIAN)}
+    assert len(top(db, "example", now=NOW)) == len(INDIAN)
 
 
 def test_the_agent_scores_only_the_persons_countries(db: Engine) -> None:
     keys = make_backend([ScoreJob(db, "example", clock=lambda: NOW)]).pending("score", 50)
-    assert {int(k) for k in keys} == {key(db, title) for title in OWN}
+    assert {int(k) for k in keys} == {key(db, title) for title in INDIAN}
 
 
 def test_what_a_person_decided_is_shown_wherever_it_is(db: Engine, client: TestClient) -> None:
@@ -134,7 +165,6 @@ def test_what_a_person_decided_is_shown_wherever_it_is(db: Engine, client: TestC
     decide(db, mine, key(db, "Indian"), "save", NOW)
     assert shown(client, show="saved") == {"American", "Indian"}
     assert shown(client, show="applied") == {"Wide"}
-    assert shown(client, show="saved", region="us") == {"American"}
     counts = job_counts(db, mine, NOW)
     assert (counts.saved, counts.applied) == (2, 1)
 
@@ -148,18 +178,19 @@ def test_a_job_added_by_hand_stays(db: Engine, client: TestClient) -> None:
         description="Terraform.",
     )
     add_job(db, form, NOW, 1)
-    assert shown(client) == OWN | {"Manual"}
-    assert "Manual" in shown(client, region="us")
+    assert shown(client) == INDIAN | {"Manual"}
 
 
 def test_the_filter_works_with_the_others(db: Engine, client: TestClient) -> None:
+    move(db, "Hyderabad", "Bengaluru", "United States")
     with Session(db) as s:
         best = Prescore.posting_id == key(db, "American")
         s.execute(update(Prescore).values(total=10))
         s.execute(update(Prescore).where(best).values(total=90))
         s.commit()
+    assert shown(client, region="us") == AMERICAN
     assert shown(client, region="us", score="80") == {"American"}
-    assert shown(client, score="80") == set()
+    assert shown(client, region="india", score="80") == set()
     assert shown(client, region="us", skills="Terraform", mode="hybrid") == AMERICAN
     assert shown(client, region="us", skills="Kafka") == set()
     assert shown(client, region="us", city="Bengaluru") == {"Both"}
@@ -168,16 +199,18 @@ def test_the_filter_works_with_the_others(db: Engine, client: TestClient) -> Non
     assert "region=us" in html.split('class="job"')[1]  # a job's links remember the filter
 
 
-def test_the_filter_and_the_tags(client: TestClient) -> None:
-    html = client.get("/", params={"region": "us"}).text
-    options = re.search(r'<select name="region">(.*?)</select>', html, re.S)
-    assert options
-    assert re.findall(r">([^<>]+)</option>", options[1]) == [
-        "My countries (India)", "India", "United States", "All countries",
-    ]  # fmt: skip
-    assert 'value="us" selected' in options[1]
+def test_the_filter_and_the_tags(db: Engine, client: TestClient) -> None:
+    html = client.get("/").text
+    assert 'name="region"' not in html  # one country: nothing to choose
     both = next(part for part in html.split("<article")[1:] if "Both Site" in part)
     assert re.findall(r'<li class="region">([^<]+)', both) == ["India", "United States"]
+
+    move(db, "Hyderabad", "United States")
+    html = client.get("/", params={"region": "us"}).text
+    options = re.search(r'<select name="region">(.*?)</select>', html, re.S)
+    assert options and 'value="us" selected' in options[1]
+    names = re.findall(r">([^<>]+)</option>", options[1])
+    assert names == ["All my countries", "India", "United States"]
 
 
 def test_the_drawer_and_the_page_of_a_job_have_the_tag(db: Engine, client: TestClient) -> None:
@@ -192,7 +225,7 @@ def test_one_country_has_no_filter_and_no_tags(
     switch('["india"]')
     html = client.get("/", params={"region": "us"}).text
     assert 'name="region"' not in html and 'class="region"' not in html
-    assert shown(client, region="us") == OWN  # jobs from when the US was on stay hidden
+    assert shown(client, region="us") == INDIAN  # jobs from when the US was on stay hidden
 
 
 def test_regions_of_a_posting() -> None:

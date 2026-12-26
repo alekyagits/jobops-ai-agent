@@ -5,8 +5,8 @@ than ``JOBOPS_MAX_POSTING_AGE_DAYS`` is kept and still followed, but it is not l
 not offered to the agent and not counted in the scoring backlog. Nothing is deleted, so a
 higher setting brings it back.
 
-A person also sees only jobs in the countries of their profile (JOB-110), and those open to the
-whole world. A job they added by hand counts wherever it is.
+A person sees only jobs in the countries of their profile (JOB-110). A job they added by hand
+counts wherever it is.
 """
 
 from __future__ import annotations
@@ -52,14 +52,6 @@ def in_region(name: str) -> ColumnElement[bool]:
 
 
 def for_regions(names: Collection[str]) -> ColumnElement[bool]:
-    """All but the postings that are only in other regions. A place in no region we know, such
-    as "Remote, Anywhere", does not hide a posting."""
-    others = [in_region(name) for name in REGIONS if name not in names]
-    if not names or not others:
-        return true()
-    return or_(
-        ~or_(*others),
-        *(in_region(name) for name in names),
-        Posting.locations.contains(["Remote, Anywhere"]),
-        is_manual(),
-    )
+    """Postings a person in these regions can apply to: one of the locations is there. "Remote,
+    Anywhere" alone is not enough, since boards often add it to jobs for one country."""
+    return or_(is_manual(), *(in_region(name) for name in names)) if names else true()
