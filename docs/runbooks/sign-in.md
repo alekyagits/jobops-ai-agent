@@ -107,7 +107,15 @@ brings along.
 
 The third page shows what JobOps read from the resume. The user corrects it and presses **Confirm**;
 that makes their profile and scores the stored jobs. Later they change it under **My details**.
-`make profiles` does not touch such a profile, and the pages do not open one that comes from a file.
+
+Someone whose only profile comes from a file has **My details** as well, filled in from it. When they
+confirm, the details are kept on the web: later edits to the file do not count, and `make profiles`
+reads only its `base_resumes`. To go back to the file, which drops what was changed on the web, run
+this with the profile's name in both places, then `make profiles`:
+
+```sql
+UPDATE profile SET source_file = 'asha.yaml' WHERE slug = 'asha';
+```
 
 If a file is refused, the page says why. For "cannot be read", saving it again from Word helps.
 

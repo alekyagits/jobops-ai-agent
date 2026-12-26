@@ -12,7 +12,9 @@ experience bank:
 
 ``load_profile`` validates a file and reports every problem with its place in the file.
 ``sync_profiles`` writes valid files to ``profile`` and ``experience_entry``: the file is
-the source of truth, so entries removed from it are removed from the database too.
+the source of truth, so entries removed from it are removed from the database too. Once the
+person confirmed their details on the web, that is their home (``jobops.details``): the file
+then only brings the base resumes.
 
 Profile files are personal and git-ignored; only ``profiles/example.yaml`` (fake data) is
 committed, and it is skipped by ``sync`` unless asked for.
@@ -27,6 +29,7 @@ import argparse
 import hashlib
 import logging
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -60,6 +63,16 @@ PROFILES_DIR = Path("profiles")
 EXAMPLE = "example.yaml"
 #: ``Profile.source_file`` of a profile that its person made on the web (``jobops.details``)
 WEB = "web"
+
+
+def editable(profiles: Iterable[Profile]) -> Profile | None:
+    """Which of one person's profiles the web pages show and change: the one kept there, or
+    else the only one that came from a file. The fake ``example`` does not count."""
+    rows = list(profiles)
+    web = [p for p in rows if p.source_file == WEB]
+    files = [p for p in rows if p.source_file not in (WEB, EXAMPLE)]
+    return web[0] if web else files[0] if len(files) == 1 else None
+
 
 Id = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,99}$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -314,6 +327,7 @@ class SyncReport:
     removed: int = 0
     base_resumes: int = 0
     unchanged_profiles: list[str] = field(default_factory=list[str])
+    on_web: list[str] = field(default_factory=list[str])  # only their base resumes were read
 
 
 def entries(bank: ExperienceBank) -> list[dict[str, Any]]:
@@ -384,9 +398,15 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, user_id: int, report: Syn
     if old is not None and old.user_id != user_id:
         raise ProfileError(path, [f"profile.id: {spec.id!r} is taken; choose another"])
     if old is not None and old.source_file == WEB:
-        raise ProfileError(
-            path, [f"profile.id: {spec.id!r} was made on the web; choose another, or edit it there"]
-        )
+        if not pf.base_resumes:
+            raise ProfileError(
+                path,
+                [f"profile.id: {spec.id!r} is kept on the web; choose another, or edit it there"],
+            )
+        report.profiles.append(spec.id)
+        report.on_web.append(spec.id)
+        _sync_base_resumes(s, path, pf, old.id, report)
+        return
     current = old.content_sha256 if old else None
     stmt = insert(Profile).values(values)
     profile_id = s.execute(
@@ -441,7 +461,9 @@ def _sync_base_resumes(
     files = base_resume_files(path, pf)
     s.execute(
         delete(BaseResume).where(
-            BaseResume.profile_id == profile_id, BaseResume.role.not_in(list(files))
+            BaseResume.profile_id == profile_id,
+            BaseResume.role.not_in(list(files)),
+            BaseResume.source_file != WEB,  # written from the details on the web
         )
     )
     for role, file in files.items():
@@ -511,6 +533,8 @@ def main(argv: list[str] | None = None) -> None:
             f"{report.updated} updated, {report.removed} removed; "
             f"{report.base_resumes} base resumes read"
         )
+        for slug in report.on_web:
+            print(f"{slug}: details kept as confirmed under My details; only base resumes read")
         from jobops.scoring.prescore import score_stale  # local: scoring imports this
 
         scored = score_stale(engine, report.profiles)

@@ -241,7 +241,8 @@ To add one, copy `example.yaml` to `profiles/<id>.yaml` (the file name must matc
 lists all problems at once (weights must add up to 100, bank ids must be unique, cities
 use the same spelling as postings), then syncs the profiles and their experience-bank
 entries to the database. The YAML file is the source of truth: entries removed from the
-file are removed from the database. A location is a city (`Hyderabad`, `Austin, TX`), a US state,
+file are removed from the database. That ends when you confirm your details on the My details
+page: they are then kept there, and only `base_resumes` is still read from the file. A location is a city (`Hyderabad`, `Austin, TX`), a US state,
 or a country (`India`, `United States`), which means anywhere in it. Its country must be on in
 `JOBOPS_REGIONS`. Validate without writing with
 `uv run python -m jobops.profiles check`.

@@ -29,6 +29,7 @@ from jobops.db.models import (
 from jobops.decisions import is_skipped
 from jobops.postings.area import own_regions
 from jobops.postings.location import place_labels
+from jobops.profiles import WEB, editable
 from jobops.scoring.listed import for_regions, in_region, is_listed, is_manual, max_age_days, posted
 from jobops.scoring.rules import is_role
 
@@ -44,7 +45,8 @@ class ProfileChoice:
     roles: tuple[str, ...]
     cities: tuple[str, ...]
     regions: tuple[str, ...] = ()  # of those cities
-    on_web: bool = False  # the person made it here and can change it here
+    on_web: bool = False  # its details are kept here, not in a file
+    editable: bool = False  # "My details" shows this one
 
 
 @dataclass(frozen=True)
@@ -113,7 +115,8 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
             select(Profile)
             .where(Profile.user_id == user_id)
             .order_by(Profile.slug == "example", Profile.slug)
-        )
+        ).all()
+        mine = editable(rows)
         return [
             ProfileChoice(
                 id=p.id,
@@ -121,7 +124,8 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
                 roles=tuple(p.target_roles),
                 cities=tuple(dict.fromkeys(str(loc["city"]) for loc in p.locations)),
                 regions=own_regions(p.locations),
-                on_web=p.source_file == "web",
+                on_web=p.source_file == WEB,
+                editable=p is mine,
             )
             for p in rows
         ]

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Engine, delete, select, update
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -97,13 +97,15 @@ def save_places(
         s.commit()
 
 
-def save_resume(engine: Engine, user_id: int, text: str, now: datetime) -> None:
-    """Keep the text in place of an earlier one; the details are read from it again."""
+def save_resume(engine: Engine, saved: Onboarding, text: str, now: datetime) -> None:
+    """Keep the text in place of an earlier one, beside the places of ``saved``; the details are
+    read from it again."""
+    values = {"resume_text": text, "draft": None, "updated_at": now}
     with Session(engine) as s:
         s.execute(
-            update(Onboarding)
-            .where(Onboarding.user_id == user_id)
-            .values(resume_text=text, draft=None, updated_at=now)
+            insert(Onboarding)
+            .values(user_id=saved.user_id, region=saved.region, locations=saved.locations, **values)
+            .on_conflict_do_update(index_elements=[Onboarding.user_id], set_=values)
         )
         s.commit()
 
