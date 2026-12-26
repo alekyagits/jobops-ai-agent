@@ -59,9 +59,10 @@ def test_a_switched_off_country_is_hidden_and_comes_back(
 ) -> None:
     move(db, "Hyderabad", "United States")
     mine = profile_id(db)
-    assert shown(client) == INDIAN | AMERICAN
+    assert shown(client, region="us") == AMERICAN
 
     switch(INDIA)
+    assert shown(client, region="us") == INDIAN
     assert shown(client) == INDIAN  # "Both" is also in India
     assert job_counts(db, mine, NOW).new == len(INDIAN)
     assert skill_counts(db, mine, ["Terraform"], NOW) == {"Terraform": len(INDIAN)}
@@ -71,7 +72,7 @@ def test_a_switched_off_country_is_hidden_and_comes_back(
     assert titles(db) == set(JOBS)  # nothing is deleted
 
     switch(BOTH)
-    assert shown(client) == INDIAN | AMERICAN
+    assert shown(client, region="us") == AMERICAN
 
 
 def test_someone_whose_only_country_is_off_is_told(
@@ -237,7 +238,7 @@ def test_a_replay_shows_a_new_country_at_once(
     report = replay_run(fetched, region="us")
     assert report.stored and report.stored.new == 1 and report.scored == 1
     assert titles(fetched) == {"Texas"}  # the Indian ones were not asked for
-    html = client.get("/").text
+    html = client.get("/", params={"region": "us"}).text
     assert re.search(r"Texas Site Reliability", html)
 
     again = replay_run(fetched, region="us")

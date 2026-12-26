@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import Engine
 
 from jobops.postings.area import main, target_area
 from jobops.settings import Settings, get_settings
@@ -69,11 +70,14 @@ def test_a_wrong_region_stops_the_app_at_start(names: list[str], problem: str) -
 
 
 def test_show_names_the_regions(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    engine: Engine,
+    db_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("JOBOPS_REGIONS", '["us"]')
     main(["show"])
-    assert capsys.readouterr().out.splitlines() == [
-        "regions: us",
-        "target area: Remote, United States; United States",
-    ]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "target area: Remote, United States; United States"
+    assert [line.split(",")[0] for line in lines if line[0] != " "][1:] == ["india: off", "us: on"]

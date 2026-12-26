@@ -11,7 +11,6 @@
   `unexpected ...`), so its postings never reached `posting`.
 - A source changed its response shape, the adapter was fixed, and the postings from the
   runs before the fix are missing or wrong.
-
 - A country was just switched on in `JOBOPS_REGIONS`, and its jobs should show before the next run.
   Go to [Switch a country on](switch-regions.md).
 

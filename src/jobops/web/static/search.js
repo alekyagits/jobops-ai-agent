@@ -83,6 +83,7 @@
     if (!text) return close();
     const mine = (request = new AbortController());
     const query = new URLSearchParams({ profile: form.elements.profile.value, q: text });
+    if (form.elements.region) query.set("region", form.elements.region.value);
     try {
       const response = await fetch(`/skills/suggest?${query}`, { signal: mine.signal });
       if (!response.ok) throw new Error(String(response.status));

@@ -21,6 +21,13 @@
   <header class="top">
     <div class="top-row">
       <a class="brand" href="/"><span aria-hidden="true">J</span>JobOps</a>
+      {% if profile and region_buttons %}
+      <nav class="switch" aria-label="Country">
+        {% for r in region_buttons %}
+        <a href="/?{{ {'profile': profile.slug, 'region': r.name} | urlencode }}"{% if r.name == list_region %} aria-current="true"{% endif %}>{{ r.label }}</a>
+        {% endfor %}
+      </nav>
+      {% endif %}
       {% if profiles | length > 1 %}
       <nav class="switch" aria-label="Profile">
         {% for p in profiles %}

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, and_, case, distinct, func, select
+from sqlalchemy import ColumnElement, Engine, and_, case, distinct, func, select, true
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
@@ -30,7 +30,14 @@ from jobops.decisions import is_skipped
 from jobops.postings.area import own_regions
 from jobops.postings.location import place_labels
 from jobops.profiles import WEB, editable
-from jobops.scoring.listed import for_regions, in_region, is_listed, is_manual, max_age_days, posted
+from jobops.scoring.listed import (
+    for_regions,
+    is_listed,
+    is_manual,
+    max_age_days,
+    not_elsewhere,
+    posted,
+)
 from jobops.scoring.rules import is_role
 
 type Show = Literal["saved", "applied", "interviewing", "skipped"]
@@ -53,8 +60,9 @@ class ProfileChoice:
 class JobFilter:
     """``None`` means any. ``role`` is a target role, ``city`` a city of the profile.
 
-    Open postings are always in the profile's own countries, and ``region`` is one of them. What
-    the person saved, applied to or skipped is shown wherever it is."""
+    ``region`` is the country of the list, and views of what the person decided leave out what
+    is in the list of another country. Without it, open postings are in the profile's own
+    countries, and decided ones are shown wherever they are."""
 
     role: str | None = None
     region: str | None = None  # a name in jobops.regions
@@ -131,23 +139,28 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
         ]
 
 
-def _in_own_regions(s: Session, profile_id: int) -> ColumnElement[bool]:
-    """Postings in the countries of this profile."""
+def _in_regions(s: Session, profile_id: int, region: str | None) -> ColumnElement[bool]:
+    """Postings in this region; without one, in the countries of this profile."""
+    if region is not None:
+        return for_regions([region])
     locations = s.scalar(select(Profile.locations).where(Profile.id == profile_id))
     return for_regions(own_regions(locations or ()))
 
 
-def job_counts(engine: Engine, profile_id: int, now: datetime) -> JobCounts:
+def job_counts(
+    engine: Engine, profile_id: int, now: datetime, region: str | None = None
+) -> JobCounts:
     """The numbers above the list. Each equals what ``ranked_jobs`` finds for that view."""
     new = is_listed(now) & ~is_skipped(profile_id) & (posted() >= now - timedelta(days=1))
     with Session(engine) as s:
-        new &= _in_own_regions(s, profile_id)
+        new &= _in_regions(s, profile_id, region)
+        here = not_elsewhere(region) if region is not None else true()
         row = s.execute(
             select(
                 func.count().filter(new),
-                func.count().filter(Application.state == "saved"),
-                func.count().filter(Application.state != "saved"),
-                func.count().filter(Application.state == "interviewing"),
+                func.count().filter(here & (Application.state == "saved")),
+                func.count().filter(here & (Application.state != "saved")),
+                func.count().filter(here & (Application.state == "interviewing")),
             )
             .select_from(Prescore)
             .join(Posting, Posting.id == Prescore.posting_id)
@@ -158,7 +171,11 @@ def job_counts(engine: Engine, profile_id: int, now: datetime) -> JobCounts:
 
 
 def skill_counts(
-    engine: Engine, profile_id: int, skills: Collection[str], now: datetime
+    engine: Engine,
+    profile_id: int,
+    skills: Collection[str],
+    now: datetime,
+    region: str | None = None,
 ) -> dict[str, int]:
     """How many jobs of the unfiltered list have each skill. A skill no job has is left out."""
     with Session(engine) as s:
@@ -171,7 +188,7 @@ def skill_counts(
                 Prescore.profile_id == profile_id,
                 is_listed(now),
                 ~is_skipped(profile_id),
-                _in_own_regions(s, profile_id),
+                _in_regions(s, profile_id, region),
             )
             .group_by(JobSkill.skill)
         )
@@ -211,8 +228,6 @@ def ranked_jobs(
             order = (posted().desc(), score.desc(), Posting.id)
         case "company":
             order = (func.lower(Posting.company_name), *best)
-    if wanted.region is not None:
-        where.append(in_region(wanted.region))
     if wanted.city is not None:
         where.append(Posting.locations.overlap(list(place_labels(wanted.city))))
     if wanted.work_mode is not None:
@@ -245,10 +260,13 @@ def ranked_jobs(
             order = (matches.c.n.desc(), *best)
 
     with Session(engine) as s:
+        here: ColumnElement[bool] = true()
         if wanted.show is None:
-            own = _in_own_regions(s, profile_id)
-            view.append(own)
-            where.append(own)
+            here = _in_regions(s, profile_id, wanted.region)
+        elif wanted.region is not None:
+            here = not_elsewhere(wanted.region)
+        view.append(here)
+        where.append(here)
         total = s.scalar(
             select(func.count())
             .select_from(Prescore)
