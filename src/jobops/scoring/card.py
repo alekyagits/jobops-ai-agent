@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -17,6 +18,9 @@ from jobops.db.models import AgentScore, Application, Posting, PostingSource, Pr
 from jobops.decisions import is_skipped
 from jobops.scoring.ranking import RankedJob
 from jobops.scoring.rules import DIMENSIONS
+
+#: Years above the person's own that are still "a bit more".
+A_BIT_MORE = 2
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,68 @@ def score_parts(
         return {
             pre.posting_id: tuple(_part(d, agent or pre, weights.get(d, 0)) for d in DIMENSIONS)
             for pre, agent, weights in rows
+        }
+
+
+type Experience = Literal["fits", "more", "much more", "less"]
+
+
+@dataclass(frozen=True)
+class Fit:
+    """What the row of a job in the list says about the person."""
+
+    matched: tuple[str, ...]
+    missing: tuple[str, ...]
+    experience: Experience | None  # None when it cannot be told
+
+
+def experience_match(
+    asked_min: float | None,
+    asked_max: float | None,
+    own_min: float | None,
+    own_max: float | None,
+) -> Experience | None:
+    """Whether the years a posting asks for include those of the profile. ``None`` when either
+    side does not say."""
+    if (asked_min is None and asked_max is None) or own_min is None or own_max is None:
+        return None
+    if asked_max is not None and asked_max < own_min:
+        return "less"
+    gap = (asked_min or 0) - own_max
+    if gap <= 0:
+        return "fits"
+    return "more" if gap <= A_BIT_MORE else "much more"
+
+
+def job_fits(engine: Engine, profile_id: int, posting_ids: Sequence[int]) -> dict[int, Fit]:
+    """The skills and the experience of a whole list at once. The skills are those of the score
+    that counts, as on the job's card."""
+    with Session(engine) as s:
+        rows = s.execute(
+            select(
+                Prescore,
+                AgentScore,
+                Posting.experience_min,
+                Posting.experience_max,
+                Profile.experience_min,
+                Profile.experience_max,
+            )
+            .join(Posting, Posting.id == Prescore.posting_id)
+            .join(Profile, Profile.id == Prescore.profile_id)
+            .outerjoin(
+                AgentScore,
+                (AgentScore.posting_id == Prescore.posting_id)
+                & (AgentScore.profile_id == Prescore.profile_id),
+            )
+            .where(Prescore.profile_id == profile_id, Prescore.posting_id.in_(posting_ids))
+        )
+        return {
+            pre.posting_id: Fit(
+                matched=tuple((agent or pre).matched_skills),
+                missing=tuple((agent or pre).missing_skills),
+                experience=experience_match(*years),
+            )
+            for pre, agent, *years in rows
         }
 
 

@@ -1,20 +1,22 @@
 {# The resume button of one job, or how far its resume is. While one is being made, this part
    asks again every few seconds. `view` says where it is shown; `tailor` holds the progress. #}
+{% from "_icon.html" import icon %}
 {% set made = tailor.get(job.posting_id) %}
 {% set url = tailor_url(job.posting_id, view) %}
 {% set again = made and made.state in ("done", "failed") %}
+{% set short = view == "row" %}
 {% macro ask(text, style="") -%}
-<button formaction="{{ url }}" hx-post="{{ url }}" hx-target="closest .tailor" hx-swap="outerHTML"{% if style %} class="{{ style }}"{% endif %} aria-label="{{ text }}: {{ job.title }}">{{ text }}</button>
+<button formaction="{{ url }}" hx-post="{{ url }}" hx-target="closest .tailor" hx-swap="outerHTML"{% if style %} class="{{ style }}"{% endif %} aria-label="{{ text }}: {{ job.title }}">{% if short %}{{ icon("page") }}{% endif %}{{ text }}</button>
 {%- endmacro %}
 <span class="tailor"{% if made and made.active %} hx-get="{{ url }}" hx-trigger="every 3s" hx-target="this" hx-swap="outerHTML"{% endif %} aria-live="polite">
   {% if made and made.state == "waiting" %}
-  <span class="busy">Resume: waiting</span>
-  {% if made.no_helper %}<span class="meta">Nothing is picking it up. Start the helper: <code>{{ helper_command }}</code>{% if "KEY" in helper_command %} with your key from <a href="/agent">Agent access</a>{% endif %}</span>{% endif %}
+  <span class="busy">Resume queued</span>
+  {% if made.no_helper %}<details class="help" id="help-{{ view }}-{{ job.posting_id }}" hx-preserve="true"><summary aria-label="Why is the resume waiting?">?</summary><span class="meta">Nothing is picking it up. Start the helper: <code>{{ helper_command }}</code>{% if "KEY" in helper_command %} with your key from <a href="/agent">Agent access</a>{% endif %}</span></details>{% endif %}
   {% elif made and made.state == "working" %}
   <span class="busy">Tailoring your resume&hellip;</span>
   {% else %}
-  {% if made and made.state == "done" %}<a class="ready" href="/jobs/{{ job.posting_id }}/role-resume.pdf?{{ {'profile': profile.slug} | urlencode }}" target="_blank" rel="noopener" aria-label="Open the tailored resume: {{ job.title }}">Resume PDF</a>{% endif %}
-  {% if not job.closed %}{{ ask("Tailor again" if again else "Tailor resume", "quiet" if made and made.state == "done" else "") }}{% endif %}
+  {% if made and made.state == "done" %}<a class="ready" href="/jobs/{{ job.posting_id }}/role-resume.pdf?{{ {'profile': profile.slug} | urlencode }}" target="_blank" rel="noopener" aria-label="Open the tailored resume: {{ job.title }}">{% if short %}{{ icon("page") }}Resume ready{% else %}Resume PDF{% endif %}</a>{% endif %}
+  {% if not job.closed %}{{ ask("Tailor again" if again else "Tailor resume", "quiet" if short or (made and made.state == "done") else "") }}{% endif %}
   {% if made and made.state == "failed" %}<span class="problem">No resume yet: {{ made.problem }}</span>{% endif %}
   {% endif %}
 </span>

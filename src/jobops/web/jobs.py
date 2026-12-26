@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import urlencode, urlsplit
+from zlib import crc32
 
 import httpx2 as httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -41,7 +42,7 @@ from jobops.regions import REGIONS, Region, regions_of
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
-from jobops.scoring.card import JobCard, job_card, score_parts
+from jobops.scoring.card import Fit, JobCard, job_card, job_fits, score_parts
 from jobops.scoring.ranking import (
     JobFilter,
     ProfileChoice,
@@ -112,6 +113,56 @@ MIN_SCORES = (50, 60, 70, 80, 90)
 SCORE_TIERS = ((88.0, "high"), (70.0, "mid"))
 MAX_AGES = {1: "Last 24 hours", 3: "Last 3 days", 7: "Last week", 14: "Last 2 weeks",
             30: "Last 30 days"}  # fmt: skip
+
+
+#: What the badge says after the years: how they compare with the person's own.
+EXPERIENCE_FITS = {
+    "fits": "fits you",
+    "more": "a bit more",
+    "much more": "asks for more",
+    "less": "below your level",
+}
+#: Colours for the letter of a company, ``.tone-0`` and on in app.css.
+COMPANY_TONES = 8
+#: Skills shown on a row: those the person has, and those they miss.
+#: Posted this many days ago or less is still marked as recent in the list.
+RECENT_DAYS = 3
+MAX_HAVE = 3
+MAX_LACKING = 2
+#: What a button in the list did, by what the job was before, and the action that takes it back.
+TOASTS: dict[tuple[str, str | None], tuple[str, Action | None]] = {
+    ("save", None): ("Saved to your tracker", "undo"),
+    ("save", "applied"): ("No longer marked applied", "applied"),
+    ("applied", None): ("Marked as applied", "retract"),
+    ("applied", "saved"): ("Marked as applied", "save"),
+    ("skip", None): ("Job skipped", "undo"),
+    ("skip", "saved"): ("Job skipped", "save"),
+    ("undo", "saved"): ("Removed from your tracker", "save"),
+    ("undo", "skipped"): ("Back in the list", "skip"),
+}
+
+
+@dataclass(frozen=True)
+class Toast:
+    text: str
+    back: Action | None = None
+
+
+@dataclass(frozen=True)
+class SkillChip:
+    name: str
+    kind: str  # "have", "lacking", or "named": in the posting, but not in the score
+    searched: bool
+
+
+@dataclass(frozen=True)
+class SkillLine:
+    """The skills of a job in the list."""
+
+    chips: Sequence[SkillChip]
+    rest: Sequence[str]  # not shown
+    matched: int
+    total: int
 
 
 @dataclass(frozen=True)
@@ -298,6 +349,12 @@ def days_ago(when: datetime, now: datetime) -> str:
     return "1 day ago" if days == 1 else f"{days} days ago"
 
 
+def freshness(when: datetime, now: datetime) -> str:
+    """How much the posting time stands out: early applications count most."""
+    days = (now - when).days
+    return "today" if days < 1 else "recent" if days <= RECENT_DAYS else "older"
+
+
 def years(low: float | None, high: float | None) -> str:
     """``2-4 yrs``, ``3+ yrs``, or nothing when the posting does not say."""
     if low is None and high is None:
@@ -307,6 +364,41 @@ def years(low: float | None, high: float | None) -> str:
     if low is None:
         return f"up to {high:g} yrs"
     return f"{low:g} yrs" if low == high else f"{low:g}-{high:g} yrs"
+
+
+def score_text(score: float) -> str:
+    """One decimal, and none for a whole number."""
+    return f"{round(score, 1):g}"
+
+
+def company_tone(company: str) -> int:
+    """The same colour for a company every time, whatever else is in the list."""
+    return crc32(company.strip().casefold().encode()) % COMPANY_TONES
+
+
+def skill_line(fit: Fit, named: Sequence[str], searched: Sequence[str]) -> SkillLine:
+    """The skills searched for first, then some the person has, then some they miss."""
+    place = {name: n for n, name in enumerate(named)}
+
+    def ordered(names: Sequence[str]) -> list[str]:  # as the posting's own list has them
+        return sorted(names, key=lambda name: place.get(name, len(place)))
+
+    asked = [s for s in searched if s in place]
+    have = [s for s in ordered(fit.matched) if s not in asked]
+    lacking = [s for s in ordered(fit.missing) if s not in asked]
+
+    room = max(0, MAX_HAVE - len(asked))
+
+    def chip(name: str) -> SkillChip:
+        kind = "have" if name in fit.matched else "lacking" if name in fit.missing else "named"
+        return SkillChip(name, kind, name in asked)
+
+    return SkillLine(
+        chips=[chip(s) for s in (*asked, *have[:room], *lacking[:MAX_LACKING])],
+        rest=have[room:] + lacking[MAX_LACKING:],
+        matched=len(fit.matched),
+        total=len(fit.matched) + len(fit.missing),
+    )
 
 
 def web_link(url: str) -> str | None:
@@ -349,8 +441,13 @@ def jobs_router(
     visit = visits(system)
     helpers = {
         "days_ago": days_ago,
+        "freshness": freshness,
         "job_countries": job_countries,
         "score_tier": score_tier,
+        "score_text": score_text,
+        "company_tone": company_tone,
+        "skill_line": skill_line,
+        "experience_labels": EXPERIENCE_FITS,
         "years": years,
         "web_link": web_link,
         "mode_labels": MODE_LABELS,
@@ -482,6 +579,7 @@ def jobs_router(
                 "chips": chips,
                 "tiles": tiles(me, profile, values, now),
                 "parts": score_parts(me.engine, profile.id, [j.posting_id for j in result.jobs]),
+                "fits": job_fits(me.engine, profile.id, [j.posting_id for j in result.jobs]),
                 "job_skills": named_skills(me.engine, [j.posting_id for j in result.jobs]),
                 "work_rules": rules_of_jobs(
                     me.engine,
@@ -684,10 +782,16 @@ def jobs_router(
         key = _posting_id(posting_id)
         if profile is None or key is None or action not in ACTIONS:
             raise HTTPException(404)
-        if job_card(me.engine, profile.id, key) is None:
+        before = job_card(me.engine, profile.id, key)
+        if before is None:
             raise HTTPException(404)
         now = clock()
-        decide(me.engine, profile.id, key, cast("Action", action), now)
+        changed = decide(me.engine, profile.id, key, cast("Action", action), now)
+        toast = None
+        if changed and params.get("back"):
+            toast = Toast("Undone")
+        elif changed and (says := TOASTS.get((action, before.job.decision))):
+            toast = Toast(*says)
 
         values = _chosen(profile, _selects(profile, params), params)
         number = _page_number(params.get("page", ""))
@@ -709,6 +813,8 @@ def jobs_router(
                 **tailor_links(me.engine, profile, [key], now),
                 "job": card.job,
                 "parts": {key: card.parts},
+                "fits": job_fits(me.engine, profile.id, [key]),
+                "toast": toast,
                 "job_skills": named_skills(me.engine, [key]),
                 "work_rules": rules_of_jobs(
                     me.engine, {*profile.regions, values.get("region", "")}, [key]

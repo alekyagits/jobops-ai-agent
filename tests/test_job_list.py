@@ -18,10 +18,21 @@ from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
 from jobops.scoring import listed
+from jobops.scoring.card import experience_match
 from jobops.scoring.prescore import score_stale
 from jobops.scoring.rules import is_role
 from jobops.web import jobs
-from jobops.web.jobs import days_ago, jobs_router, score_tier, web_link, years
+from jobops.web.jobs import (
+    COMPANY_TONES,
+    company_tone,
+    days_ago,
+    freshness,
+    jobs_router,
+    score_text,
+    score_tier,
+    web_link,
+    years,
+)
 
 EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
 NOW = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
@@ -124,7 +135,7 @@ def test_the_agent_score_replaces_the_pre_score_up_or_down(db: Engine, client: T
     agent_score(db, SALES, 90)
     html = client.get("/").text
     assert titles(html) == [SALES, BACKEND, SRE, QA]
-    assert re.findall(r"<strong>([\d.]+)</strong>", html) == ["90.0", "70.0", "65.5", "60.0"]
+    assert re.findall(r"<strong>([\d.]+)</strong>", html) == ["90", "70", "65.5", "60"]
     assert re.findall(r'class="by[^>]*>([^<]+)', html) == [
         "Agent", "Pre-score", "Agent", "Pre-score"
     ]  # fmt: skip
@@ -404,8 +415,73 @@ def test_score_tiers_follow_the_number_shown(score: float, tier: str) -> None:
     assert score_tier(score) == tier
 
 
+def test_small_choices_of_a_row() -> None:
+    assert [score_text(n) for n in (100, 87.96, 65.5, 0)] == ["100", "88", "65.5", "0"]
+    assert company_tone("Example Corp") == company_tone(" example corp ")
+    assert {company_tone(f"Company {n}") for n in range(200)} == set(range(COMPANY_TONES))
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"),
+    [
+        ((None, None), None),
+        ((3, 6), "fits"),
+        ((4, 9), "fits"),
+        ((2, None), "fits"),
+        ((None, 5), "fits"),
+        ((6, 9), "more"),
+        ((7, None), "much more"),
+        ((0, 2), "less"),
+    ],
+)
+def test_experience_is_compared_with_the_profile(
+    asked: tuple[float | None, float | None], expected: str | None
+) -> None:
+    assert experience_match(*asked, 3, 4) == expected
+    assert experience_match(*asked, None, None) is None
+
+
+def test_the_badge_says_the_years_and_whether_they_fit(db: Engine, client: TestClient) -> None:
+    def badge(low: float, high: float | None) -> str:
+        with Session(db) as s:
+            s.execute(update(Posting).values(experience_min=low, experience_max=high))
+            s.commit()
+        found = re.search(r'<span class="years ([^"]+)">.*?</svg>([^<]+)</span>', html(), re.S)
+        assert found is not None
+        return f"{found[1]}: {found[2]}"
+
+    def html() -> str:
+        return client.get("/?role=DevOps/SRE").text
+
+    with Session(db) as s:
+        own = s.execute(select(Profile.experience_min, Profile.experience_max)).first()
+    assert own is not None and own[1] is not None
+    top = own[1]
+    assert badge(top, None).endswith("+ yrs · fits you")
+    assert badge(top + 1, top + 3).startswith("more: ")
+    assert badge(top + 5, None).endswith("asks for more")
+
+
+def test_apply_opens_the_company_site(db: Engine, client: TestClient) -> None:
+    row = client.get("/?role=DevOps/SRE").text.split("<article")[1]
+    assert re.search(r'<a class="apply" href="https://[^"]+" target="_blank"', row)
+    with Session(db) as s:
+        s.execute(update(Posting).values(apply_url="javascript:alert(1)"))
+        s.commit()
+    assert 'class="apply"' not in client.get("/").text
+
+
 def test_a_filtered_count_also_says_how_many_there_are(client: TestClient) -> None:
     assert "<b>3</b> of 4 open jobs" in client.get("/?score=60").text
+
+
+def test_new_jobs_stand_out_by_their_posting_time(client: TestClient) -> None:
+    ages = [freshness(NOW - timedelta(days=d), NOW) for d in (-1, 0, 1, 3, 4, 40)]
+    assert ages == ["today", "today", "recent", "recent", "older", "older"]
+    found = re.findall(
+        r'<time class="posted (\w+)".*?Posted </span>([^<]+)</time>', client.get("/").text
+    )
+    assert found[:3] == [("today", "Today"), ("older", "5 days ago"), ("older", "10 days ago")]
 
 
 def test_facts_that_are_not_known_are_left_out(db: Engine, client: TestClient) -> None:
@@ -418,10 +494,12 @@ def test_facts_that_are_not_known_are_left_out(db: Engine, client: TestClient) -
         )
         s.commit()
     html = client.get("/?role=DevOps/SRE").text
-    chips = re.search(r'<ul class="chips">(.*?)</ul>', html, re.S)
-    assert chips is not None
-    texts = re.sub(r"<[^>]+>", "\n", chips[1]).split("\n")
-    assert [t.strip() for t in texts if t.strip()] == [*places[:3], "+2 more", "Posted today"]
+    facts = re.search(r'<ul class="facts">(.*?)</ul>', html, re.S)
+    assert facts is not None
+    texts = re.sub(r"<[^>]+>", "\n", facts[1]).split("\n")
+    company, *rest = [t.strip() for t in texts if t.strip()]
+    assert company and rest == [*places[:3], "+2 more"]
+    assert '<span class="years unknown">' in html and "Experience not stated</span>" in html
     assert 'title="City 4, India; City 5, India"' in html
     assert "not stated" not in client.get(card_path(db, SRE)).text.lower()
 

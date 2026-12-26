@@ -286,7 +286,7 @@ def every_request(p: People) -> list[tuple[str, str]]:
         "posting_id": [str(p.jobs[SHARED]), str(p.jobs[PRIVATE])],
         "email_id": [str(e) for e in p.emails.values()],
         "stage": ["interviewing", "rejected"],
-        "action": ["save", "skip", "applied", "undo"],
+        "action": ["save", "skip", "applied", "undo", "retract"],
         "name": ["owner"],
         "request_id": ["1"],
     }
@@ -322,7 +322,8 @@ def test_no_page_or_button_reaches_ashas_data(
         answer = client.request(method, address, data=data)
         about = f"{method} {address}: {answer.status_code}"
         assert answer.status_code < 500, about
-        assert MARK not in answer.text and "asha" not in answer.text, about
+        shown = answer.text.replace("stroke-dasharray", "")  # the score ring, not her name
+        assert MARK not in shown and "asha" not in shown, about
         # A new user's pages take no profile from the address
         if who == "asha" and path not in FORMS and not path.startswith("/start"):
             assert answer.status_code == 404, about

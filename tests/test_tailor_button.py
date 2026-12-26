@@ -346,7 +346,7 @@ def test_a_click_is_followed_until_the_resume_is_there(
 ) -> None:
     url = f"/jobs/{ids(db)[1]}/tailor?profile=example"
     shown = client.post(f"{url}&view=row", headers=HTMX).text
-    assert "Resume: waiting" in shown and 'hx-trigger="every 3s"' in shown
+    assert "Resume queued" in shown and 'hx-trigger="every 3s"' in shown
     assert "make tailor-helper" not in shown
     clock.now = NOW + timedelta(minutes=1)
     assert "make tailor-helper" in client.get(f"{url}&view=row").text
@@ -376,7 +376,7 @@ def test_a_click_without_javascript_shows_the_resumes_page(db: Engine, client: T
     answer = client.post(f"/jobs/{ids(db)[1]}/tailor?profile=example", headers=OWN)
     assert (answer.status_code, answer.headers["location"]) == (303, "/resumes?profile=example")
     page = client.get("/resumes?profile=example").text
-    assert "Not made yet" in page and "Resume: waiting" in page
+    assert "Not made yet" in page and "Resume queued" in page
 
 
 def test_only_own_pages_may_ask(db: Engine, client: TestClient) -> None:

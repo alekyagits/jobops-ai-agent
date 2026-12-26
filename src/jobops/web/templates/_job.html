@@ -1,56 +1,66 @@
 {% from "_icon.html" import icon %}
 {% set view = "row" %}
-{% set link = web_link(job.apply_url) %}
+{% set id = job.posting_id %}
 {% if job.decision == "skipped" and show != "skipped" %}
-<li class="skipped" id="job-{{ job.posting_id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
+<li class="skipped" id="job-{{ id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
   <span>{{ job.title }}, {{ job.company }}</span>
-  {% include "_actions.html" %}
+  {% include "_row_actions.html" %}
 </li>
 {% else %}
+{% set number = score_text(job.score) %}
+{% set fit = fits[id] %}
 {% set asked = years(job.experience_min, job.experience_max) %}
-<li id="job-{{ job.posting_id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
-  <article class="job" data-drawer="{{ drawer_url(job.posting_id) }}">
+{% set countries = job_countries(job) %}
+{% set places = job.locations[:3] %}
+{% set skills = skill_line(fit, job_skills.get(id, ()), search.skills) %}
+<li id="job-{{ id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
+  <article class="job" data-drawer="{{ drawer_url(id) }}">
     <div class="score {{ score_tier(job.score) }}">
-      <button class="badge" type="button" aria-expanded="false" aria-controls="why-{{ job.posting_id }}" aria-label="{{ "%.1f" | format(job.score) }}: why this score?"><strong>{{ "%.1f" | format(job.score) }}</strong></button>
-      <span class="by">{{ "Agent" if job.by_agent else "Pre-score" }}</span>
-      <div class="popover" id="why-{{ job.posting_id }}">
-        <p>Why {{ "%.1f" | format(job.score) }}?</p>
+      <button class="badge" type="button" aria-expanded="false" aria-controls="why-{{ id }}" aria-label="Score {{ number }} of 100: why this score?">
+        <svg class="ring" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26"/><circle class="filled" cx="30" cy="30" r="26" pathLength="100" stroke-dasharray="{{ number }} 100" transform="rotate(-90 30 30)"/></svg>
+        <strong>{{ number }}</strong>
+      </button>
+      <div class="popover" id="why-{{ id }}">
+        <p>Why {{ number }}? <span class="by">{{ "Agent" if job.by_agent else "Pre-score" }}</span></p>
         <ul>
-          {% for part in parts[job.posting_id] %}
+          {% for part in parts[id] %}
           <li><span>{{ part_labels[part.name] }}</span> <span>{{ "%.1f" | format(part.points) }} of {{ part.weight }}</span><svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{ part.rating }}" height="10"/></svg></li>
           {% endfor %}
         </ul>
       </div>
     </div>
     <div class="info">
-      <div class="title">
-        <h2><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h2>
-        {% if link %}<a class="original" href="{{ link }}" target="_blank" rel="noopener noreferrer" aria-label="Open original posting" title="Open original posting">{{ icon("out") }}</a>{% endif %}
-        <button class="peek" type="button" aria-haspopup="dialog" aria-label="Quick view: {{ job.title }}">Quick view</button>
+      <div class="heading">
+        <span class="initial tone-{{ company_tone(job.company) }}" aria-hidden="true">{{ job.company | trim | first | upper }}</span>
+        <div>
+          <div class="title">
+            <h2><a href="{{ job_url(id) }}">{{ job.title }}</a></h2>
+            <span class="years {{ fit.experience or 'unknown' }}">{{ icon("bag") }}{% if asked %}{{ asked }}{% if fit.experience %} · {{ experience_labels[fit.experience] }}{% endif %}{% else %}Experience not stated{% endif %}</span>
+            <time class="posted {{ freshness(job.posted_at, now) }}" datetime="{{ job.posted_at.isoformat() }}">{{ icon("clock") }}<span class="hidden-text">Posted </span>{{ days_ago(job.posted_at, now) | capitalize }}</time>
+            <button class="peek" type="button" aria-haspopup="dialog" aria-label="Quick view: {{ job.title }}">Quick view</button>
+          </div>
+          <ul class="facts">
+            <li class="company">{{ job.company }}</li>
+            {% for place in places %}<li>{{ place }}</li>{% endfor %}
+            {% if job.locations | length > 3 %}<li title="{{ job.locations[3:] | join('; ') }}">+{{ job.locations | length - 3 }} more</li>{% endif %}
+            {% if job.work_mode != "unknown" and not (job.work_mode == "remote" and "remote" in places | join | lower) %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
+          </ul>
+        </div>
       </div>
-      <p class="company"><span class="initial" aria-hidden="true">{{ job.company | trim | first | upper }}</span>{{ job.company }}</p>
-      {% set named = job_skills.get(job.posting_id, ()) %}
-      {% set others = named | reject("in", search.skills) | list %}
+      {% set rules = work_rules.get(id, ()) %}
+      {% if skills.chips or skills.total or rules or countries | length > 1 or job.closed or job.manual %}
       <ul class="chips">
-        {% for skill in search.skills if skill in named %}<li class="have">{{ icon("check") }}{{ skill }}</li>{% endfor %}
-        {% for country in job_countries(job) %}<li class="region">{{ country }}</li>{% endfor %}
-        {% for rule in work_rules.get(job.posting_id, ()) %}<li class="missing" title="{{ rule.quote }}">{{ rule.label }}</li>{% endfor %}
-        {% for place in job.locations[:3] %}<li>{{ place }}</li>{% endfor %}
-        {% if job.locations | length > 3 %}<li title="{{ job.locations[3:] | join('; ') }}">+{{ job.locations | length - 3 }} more</li>{% endif %}
-        {% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
-        {% if asked %}<li>{{ asked }}</li>{% endif %}
+        {% for rule in rules %}<li class="rule" title="{{ rule.quote }}">{{ rule.label }}</li>{% endfor %}
+        {% if countries | length > 1 %}{% for country in countries %}<li class="region">{{ country }}</li>{% endfor %}{% endif %}
         {% if job.closed %}<li>Closed</li>{% endif %}
         {% if job.manual %}<li>Added by you</li>{% endif %}
-        <li class="posted"><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ days_ago(job.posted_at, now) }}</time></li>
-      </ul>
-      {% if others %}
-      <ul class="chips tools" aria-label="Skills it names">
-        {% for skill in others[:4] %}<li>{{ skill }}</li>{% endfor %}
-        {% if others | length > 4 %}<li title="{{ others[4:] | join(', ') }}">+{{ others | length - 4 }}</li>{% endif %}
+        {% for chip in skills.chips %}<li class="{{ chip.kind }}{% if chip.searched %} searched{% endif %}">{% if chip.kind == "have" %}{{ icon("check") }}<span class="hidden-text">You have </span>{% elif chip.kind == "lacking" %}<span class="hidden-text">Missing: </span>{% endif %}{{ chip.name }}</li>{% endfor %}
+        {% if skills.total %}<li class="tally"{% if skills.rest %} title="Also: {{ skills.rest | join(', ') }}"{% endif %}>{{ skills.matched }} of {{ skills.total }} skills</li>{% endif %}
       </ul>
       {% endif %}
+      <form class="resume-line" method="post">{% include "_tailor.html" %}</form>
     </div>
-    {% include "_actions.html" %}
+    {% include "_row_actions.html" %}
   </article>
 </li>
 {% endif %}
