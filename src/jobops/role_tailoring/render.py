@@ -17,7 +17,7 @@ from typing import Any
 
 import typst
 
-from jobops.resume import Contact, bare_url, page_count
+from jobops.resume import Contact, bare_url, grade, page_count
 from jobops.resume_style import A4, Style
 
 #: Spacing steps from tight to roomy; the template turns them into sizes and margins.
@@ -107,7 +107,7 @@ def layout(resume: dict[str, Any], style: Style = A4) -> Layout:
             ", ".join(x for x in (e["degree"], e["field"]) if x),
             with_place(e["institution"], e["location"]),
             _dates(e["start_date"], e["end_date"]),
-            lines=(e["score"],) if e["score"] else (),
+            lines=(grade(e["score"]),) if e["score"] else (),
         )
         for e in resume["education"]
     )

@@ -16,6 +16,7 @@ from typing import Any
 
 from jobops.postings.location import canonical_city
 from jobops.postings.skills import canonical_skill, extract_skills
+from jobops.postings.us_places import STATES
 from jobops.role_tailoring.inputs import EMAIL, LINK, PHONE
 from jobops.scoring.rules import default_roles, is_role
 
@@ -58,13 +59,21 @@ _TITLE = re.compile(
 )
 _DEGREE = re.compile(
     r"\b(?:b\.?\s?tech|m\.?\s?tech|b\.?e\.?|m\.?s\.?|b\.?\s?sc|m\.?\s?sc|bca|mca|mba|bba|ph\.?\s?d"
-    r"|bachelor(?:'?s)?|master(?:'?s)?|diploma|intermediate|associate degree)(?=[\s,.:(-]|$)",
+    r"|bachelor(?:['\u2019]?s)?|master(?:['\u2019]?s)?|diploma|intermediate|associate degree)"
+    r"(?=[\s,.:(-]|$)",
     re.IGNORECASE,
 )
 _SCHOOL = re.compile(
     r"\b(?:university|college|institute|school|academy|polytechnic|iit|nit)\b", re.IGNORECASE
 )
 _GRADE = re.compile(r"\b(?:c?gpa|percentage|grade)\b[^|;]{0,30}", re.IGNORECASE)
+#: "Homelab: Runs k3s with Argo CD.", a project on one line
+_INLINE = re.compile(
+    r"(?!(?:projects?|tech\w*|tools?|stack|role|environment|description|duration|links?)\b[^:]*:)"
+    r"(?P<name>[^\W_][^:]{1,79}):\s+(?P<text>\S.*)",
+    re.IGNORECASE,
+)
+_CITY_STATE = re.compile(r"\b[A-Z][A-Za-z.'-]*(?: [A-Z][A-Za-z.'-]*){0,3}, ([A-Z]{2})\b")
 LONGEST_HEADER = 160
 
 
@@ -105,7 +114,12 @@ def read_details(text: str, today: date) -> Draft:
         "projects": _projects(sections.get("projects", [])),
         "skills": _skills(text, sections.get("skills", [])),
         "education": _education(sections.get("education", [])),
-        "certifications": [_plain(x) for x in sections.get("certifications", []) if _plain(x)],
+        "certifications": [
+            name
+            for line in sections.get("certifications", [])
+            for part in _plain(line).split(" | ")
+            if (name := part.strip())
+        ],
     }
 
 
@@ -153,6 +167,8 @@ def _city(head: Iterable[str]) -> str:
         for part in re.split(r"[|,•·;]", line):
             if city := canonical_city(part.strip()):
                 return city
+        if (place := _CITY_STATE.search(line)) and place[1] in STATES:
+            return place.group()
     return ""
 
 
@@ -208,8 +224,22 @@ def _years(jobs: Iterable[Draft], today: date) -> float | None:
 # --- jobs, projects, education, skills --------------------------------------------------
 
 
+def _trim(part: str) -> str:
+    """Without loose marks at its ends. A bracket that has its other half stays:
+    ``Example Corp (Brand)``."""
+    part = part.strip(" ,;")
+    while part and (
+        (part[0] == "(" and (part[-1] == ")" or part.count("(") > part.count(")")))
+        or part[0] == ")"
+    ):
+        part = part[1:].strip(" ,;")
+    while part and (part[-1] == "(" or (part[-1] == ")" and part.count(")") > part.count("("))):
+        part = part[:-1].strip(" ,;")
+    return part
+
+
 def _parts(text: str) -> list[str]:
-    parts = [p.strip(" ,;()") for p in _BETWEEN.split(text)]
+    parts = [_trim(p) for p in _BETWEEN.split(text)]
     parts = [p for p in parts if p]
     if len(parts) == 1 and "," in text:
         first, _, rest = parts[0].partition(",")
@@ -221,12 +251,30 @@ def _is_header(line: str) -> bool:
     return len(line) <= 90 and not _MARK.match(line) and not line.endswith((".", ";"))
 
 
+def _in_a_sentence(line: str) -> bool:
+    """Whether the dates in a line are part of a sentence, such as a point that goes on from the
+    line above: ``spend by 73% (Feb-Apr 2026) and retired 3 clusters.``"""
+    match = PERIOD.search(line)
+    if match is None:
+        return False
+    before, after = line[: match.start()].split(), line[match.end() :].split()
+    if after and after[0] in (".", ";"):
+        return True
+    goes_on = len(after) > 1 and after[0].isalpha() and after[0].islower()
+    if goes_on and after[0] not in ("at", "as", "in"):
+        return True
+    if "|" in line:
+        return False
+    starts_low = len(before) > 1 and before[0].isalpha() and before[0].islower()
+    return starts_low or (line.endswith(".") and len(before) + len(after) > 8)
+
+
 def _jobs(lines: list[str]) -> list[Draft]:
     """A line with dates starts a job. Its title or company can be on the line next to it."""
     starts: list[tuple[int, Period, list[str]]] = []
     used: set[int] = set()
     for i, line in enumerate(lines):
-        if len(line) > LONGEST_HEADER or _MARK.match(line):
+        if len(line) > LONGEST_HEADER or _MARK.match(line) or _in_a_sentence(line):
             continue
         period, rest = _period(line)
         if period is None:
@@ -284,6 +332,8 @@ def _projects(lines: list[str]) -> list[Draft]:
     found: list[Draft] = []
     bodies: list[list[str]] = []
     marked = any(_MARK.match(line) for line in lines)
+    if lines and not marked and _INLINE.match(lines[0]):
+        return _inline_projects(lines)
     for line in lines:
         # With marks, a wrapped line can look like a name; it starts in lower case then
         name = _is_header(line) and not line[:1].islower()
@@ -301,16 +351,41 @@ def _projects(lines: list[str]) -> list[Draft]:
     return [p for p in found if p["name"]]
 
 
+def _inline_projects(lines: list[str]) -> list[Draft]:
+    """Projects written as "Name: what it does". Any other line goes on with the one above."""
+    found: list[Draft] = []
+    for line in lines:
+        start = _INLINE.match(line)
+        if start and (not found or found[-1]["points"][0].endswith((".", "!", "?"))):
+            links = _links([line])
+            found.append(
+                {
+                    "name": LINK.sub("", start["name"]).strip(" |,\u2013\u2014-"),
+                    "url": links[0] if links else "",
+                    "points": [start["text"]],
+                }
+            )
+        else:
+            found[-1]["points"][0] += f" {line}"
+    return found
+
+
 def _education(lines: list[str]) -> list[Draft]:
     found: list[Draft] = []
     for line in map(_plain, lines):
         period, rest = _period(line)
         grade = _first(_GRADE, rest).strip(" ,;()")
         rest = _GRADE.sub("", rest).strip(" |,;()")
+        finished = ""
+        if period is None and (last_date := re.search(rf"\b{_POINT}$", rest, re.IGNORECASE)):
+            finished = _month_of(last_date.group())
+            rest = rest[: last_date.start()].strip(" |,;()") if finished else rest
+        if _DEGREE.search(rest) and _SCHOOL.search(rest):
+            rest = re.sub(r":\s+", " | ", rest)  # "Master's, Computer Science: Example College"
         parts = [p for p in _parts(rest) if p]
         degree = next((p for p in parts if _DEGREE.search(p)), "")
         school = next((p for p in parts if p != degree and _SCHOOL.search(p)), "")
-        if degree and school and rest.count(",") > 1 and len(parts) == 2:
+        if degree and school and rest.count(",") > 1 and len(parts) == 2 and "|" not in rest:
             # "B.Tech, Computer Science, Example University": the subject belongs to the degree
             words = [w.strip() for w in rest.split(",")]
             at = next((i for i, w in enumerate(words) if _SCHOOL.search(w)), 1)
@@ -327,6 +402,7 @@ def _education(lines: list[str]) -> list[Draft]:
         if period and not last["start"]:
             last["start"] = period.start
             last["end"] = "" if period.end == "present" else period.end
+        last["end"] = last["end"] or finished
     return found
 
 

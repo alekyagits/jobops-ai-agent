@@ -117,6 +117,83 @@ def test_a_year_alone_does_not_name_a_month() -> None:
     assert (second["start"], second["end"], second["said"]) == ("2023-01", "2023-05", "")
 
 
+def test_dates_inside_a_point_do_not_start_a_job() -> None:
+    text = """Experience
+DevOps Engineer | Example Corp (Brand)
+May 2023 \u2013 Present
+• Moved the shop to new clusters with zero downtime. Cut monthly
+production spend 73% (Feb\u2013Apr 2026) and retired 3 legacy clusters within 4 weeks.
+• Kept the on-call rota
+going from Jan 2025 to Mar 2025.
+• Cut a build from 14 to 6 minutes.
+Engineer (Intern), Acme Widgets (Jan 2022 - Dec 2022)
+• Built a service.
+"""
+    first, second = read_details(text, TODAY)["jobs"]
+    assert (first["title"], first["company"]) == ("DevOps Engineer", "Example Corp (Brand)")
+    assert (first["start"], first["end"]) == ("2023-05", "")
+    assert first["points"] == [
+        "Moved the shop to new clusters with zero downtime. Cut monthly production spend 73% "
+        "(Feb\u2013Apr 2026) and retired 3 legacy clusters within 4 weeks.",
+        "Kept the on-call rota going from Jan 2025 to Mar 2025.",
+        "Cut a build from 14 to 6 minutes.",
+    ]
+    assert (second["title"], second["company"]) == ("Engineer (Intern)", "Acme Widgets")
+    assert second["points"] == ["Built a service."]
+
+
+def test_a_resume_with_everything_on_one_line() -> None:
+    text = """Asha Example
+Frisco, TX (open to relocation) | asha@example.com
+Projects
+Outage model (in progress): Building a model that looks at a wide range of failure
+scenarios to predict outages.
+Homelab (contributor): Finds and ranks job posts. Added Terraform, Ansible and Argo
+CD labs that run in GitHub Actions.
+Certifications
+Example Kubernetes Associate, Example Foundation | Example Cloud Associate
+Education
+Master\u2019s, Computer Systems: Example College | May 2023
+Bachelor\u2019s, Science, Maths and Engineering: Example University | 2020
+"""
+    found = read_details(text, TODAY)
+    assert found["location"] == "Frisco, TX"
+    assert [(p["name"], p["points"]) for p in found["projects"]] == [
+        ("Outage model (in progress)", ["Building a model that looks at a wide range of failure "
+         "scenarios to predict outages."]),
+        ("Homelab (contributor)", ["Finds and ranks job posts. Added Terraform, Ansible and Argo "
+         "CD labs that run in GitHub Actions."]),
+    ]  # fmt: skip
+    assert found["certifications"] == [
+        "Example Kubernetes Associate, Example Foundation",
+        "Example Cloud Associate",
+    ]
+    first, second = found["education"]
+    assert (first["degree"], first["school"]) == (
+        "Master\u2019s, Computer Systems",
+        "Example College",
+    )
+    assert (first["start"], first["end"]) == ("", "2023-05")
+    assert second["degree"] == "Bachelor\u2019s, Science, Maths and Engineering"
+    assert second["school"].startswith("Example University") and second["end"] == ""
+
+
+def test_a_line_about_the_tools_is_not_a_project() -> None:
+    text = "Projects\nHomelab\nTech: Python, k3s\nRuns three services."
+    assert read_details(text, TODAY)["projects"][0]["name"] == "Homelab"
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Engineer, Example Corp, Jan 2020 - Present", "Jan 2020 - Present, Engineer, Example Inc.",
+     "Jan 2020 - Present at Example Corp as Engineer", "Engineer | eBay | Jan 2020 - Present",
+     "eBay, Engineer, Jan 2020 - Present (full time)"],
+)  # fmt: skip
+def test_a_line_with_dates_starts_a_job(line: str) -> None:
+    [job] = read_details(f"Experience\n{line}\n• Built a service.", TODAY)["jobs"]
+    assert (job["start"], job["points"]) == ("2020-01", ["Built a service."])
+
+
 @pytest.mark.parametrize(
     "text",
     ["", "\n\n", "one line", "Experience", "Experience\n2020 - 2021", "Skills\n,,;|", "•" * 5000,

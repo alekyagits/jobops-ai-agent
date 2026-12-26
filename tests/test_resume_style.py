@@ -19,7 +19,7 @@ from jobops.db.models import ExperienceEntry, Posting, Profile, RoleResume
 from jobops.postings.dedupe import store_postings
 from jobops.postings.schema import NormalizedPosting
 from jobops.profiles import ResumeDetails, load_profile, sync_profiles
-from jobops.resume import build, full_resume, render
+from jobops.resume import build, full_resume, grade, render
 from jobops.resume_style import A4, STYLES, american, city_and_state, style_for, us_phone
 from jobops.role_tailoring.render import fit, render_role
 from jobops.scoring.prescore import score_stale
@@ -145,6 +145,27 @@ def test_one_resume_in_both_formats() -> None:
         "Jan 2023 - Present",
     ):
         assert shown in after
+
+
+@pytest.mark.parametrize(
+    ("given", "shown"),
+    [("3.9", "GPA: 3.9"), ("3.9/4", "GPA: 3.9/4"), ("8.2", "GPA: 8.2"), ("85%", "85%"),
+     ("85", "85"), ("CGPA: 8.2 of 10", "CGPA: 8.2 of 10"), ("First class", "First class")],
+)  # fmt: skip
+def test_a_grade_says_what_it_is(given: str, shown: str) -> None:
+    assert grade(given) == shown
+
+
+def test_the_dates_stay_beside_a_long_title() -> None:
+    school = {"degree": "Bachelor", "field": "Computer Science and Engineering " * 4,
+              "institution": "Example College", "location": "", "start_date": "Aug 2016",
+              "end_date": "Sep 2020", "score": "3.9"}  # fmt: skip
+    pdf = render_role({**RESUME, "education": [school]}, 1, US)
+    text = PdfReader(io.BytesIO(pdf)).pages[0].extract_text(extraction_mode="layout")
+    assert "GPA: 3.9" in text
+    # on the first line of the title, not on a line below it
+    [line] = [x for x in text.splitlines() if "Aug 2016 - Sep 2020" in x]
+    assert "Computer Science" in line
 
 
 def test_letter_pages_are_filled_too() -> None:
