@@ -25,18 +25,17 @@ from __future__ import annotations
 import argparse
 import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from opentelemetry import trace
 from sqlalchemy import Engine, and_, delete, exists, func, select
 
 from jobops.db.models import Posting, PostingSource
-from jobops.postings.location import canonical_city, parse_location
+from jobops.postings.location import canonical_city, parse_location, region_of_place
 from jobops.postings.schema import NormalizedPosting
 from jobops.postings.us_places import COUNTRY as UNITED_STATES
-from jobops.postings.us_places import read_us
-from jobops.regions import REGIONS
 from jobops.retention import _tracked  # pyright: ignore[reportPrivateUsage]
 from jobops.settings import get_settings
 
@@ -65,13 +64,10 @@ def target_area(labels: Iterable[str] | None = None) -> frozenset[str]:
     return area
 
 
-def region_of_place(place: str) -> str:
-    """The region of a place as a profile writes it: "Austin, TX" is in ``us``. A place nobody
-    knows counts as India, where every profile was before there were regions."""
-    for region in REGIONS.values():
-        if place.strip().casefold() == region.country.casefold():
-            return region.name
-    return "us" if canonical_city(place) is None and read_us(place) else "india"
+def switched_on(locations: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """A profile's locations without those in a region that is switched off."""
+    on = {region.name for region in get_settings().regions}
+    return [place for place in locations if region_of_place(str(place["city"])) in on]
 
 
 def in_area(posting: NormalizedPosting, area: frozenset[str]) -> bool:

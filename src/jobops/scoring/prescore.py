@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import ExperienceEntry, Posting, PostingSource, Prescore, Profile
+from jobops.postings.area import switched_on
 from jobops.scoring.listed import is_listed
 from jobops.scoring.rules import (
     DIMENSIONS,
@@ -83,15 +84,19 @@ def load_profile_facts(s: Session, slugs: Sequence[str] | None) -> list[ProfileR
                 ExperienceEntry.profile_id == p.id
             )
         ).all()
+        places = switched_on(p.locations)
         facts = profile_facts(
             p.target_roles,
             p.experience_min,
             p.experience_max,
-            p.locations,
+            places,
             p.weights,
             bank_skills([(k, t, sk) for k, t, sk in entries]),
         )
-        rows.append(ProfileRow(p.id, p.slug, p.user_id, p.content_sha256, facts))
+        digest = p.content_sha256
+        if len(places) < len(p.locations):  # scored again when its region is switched on
+            digest += ":" + ",".join(str(place["city"]) for place in places)
+        rows.append(ProfileRow(p.id, p.slug, p.user_id, digest, facts))
     if slugs and len(rows) < len(set(slugs)):
         missing = sorted(set(slugs) - {r.slug for r in rows})
         raise LookupError(f"no such profile: {', '.join(missing)} (run `make profiles`)")

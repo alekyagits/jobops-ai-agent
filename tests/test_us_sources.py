@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from jobops.db.models import Company, Posting, Profile
 from jobops.ingest import run_pipeline
 from jobops.postings import from_source
-from jobops.postings.area import region_of_place
+from jobops.postings.location import region_of_place
 from jobops.settings import get_settings
 from jobops.sources import AdzunaAdapter, CompanyTarget, PoliteClient
 from jobops.sources.adzuna import take_turns

@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Onboarding
+from jobops.postings.area import canonical_label
 from jobops.regions import Region
 from jobops.settings import get_settings
 
@@ -42,12 +43,13 @@ class Choice:
 def choices() -> list[Choice]:
     """The countries that are switched on, with the places whose jobs are kept."""
     settings = get_settings()
+    labels = [canonical_label(label) for label in settings.target_locations]
     found: list[Choice] = []
     for region in settings.regions:
         ending = f", {region.country}"
         places = [
             label.removesuffix(ending)
-            for label in settings.target_locations
+            for label in labels
             if label == region.country or (label.endswith(ending) and label != region.remote)
         ]
         found.append(Choice(region, tuple(dict.fromkeys(places))))

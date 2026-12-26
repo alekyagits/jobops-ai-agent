@@ -32,6 +32,7 @@ from typing import Literal
 
 from jobops.postings.us_places import COUNTRY as UNITED_STATES
 from jobops.postings.us_places import read_us
+from jobops.regions import REGIONS
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,32 @@ _CITIES = [
     (city, re.compile(r"(?<![a-z])(?:" + "|".join(aliases) + r")(?![a-z])", re.I))
     for city, aliases in CITY_ALIASES.items()
 ]
+
+
+def region_of_place(place: str) -> str:
+    """The region of a place as a profile writes it: "Austin, TX" is in ``us``. A place nobody
+    knows counts as India, where every profile was before there were regions."""
+    for region in REGIONS.values():
+        if place.strip().casefold() == region.country.casefold():
+            return region.name
+    return "us" if canonical_city(place) is None and read_us(place) else "india"
+
+
+def canonical_place(place: str) -> str:
+    """A profile's place in the spelling postings use, without the country: "Bangalore" is
+    "Bengaluru", "Austin, Texas" is "Austin, TX" and "USA" is "United States"."""
+    if city := canonical_city(place):
+        return city
+    found = read_us(place)
+    return found[0].label.removesuffix(f", {UNITED_STATES}") if len(found) == 1 else place
+
+
+def place_labels(place: str) -> tuple[str, ...]:
+    """How postings write a profile's place. A country means remote work in it, too."""
+    region = REGIONS[region_of_place(place)]
+    if place == region.country:
+        return region.remote, region.country
+    return (f"{place}, {region.country}",)
 
 
 def canonical_city(name: str) -> str | None:

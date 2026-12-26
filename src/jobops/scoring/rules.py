@@ -16,9 +16,10 @@ dimension gets ``NEUTRAL``: missing information is not evidence of a bad fit.
   most ``SKILLS_ENOUGH``: postings list nice-to-haves, so covering 6 of 12 is full marks.
 * **Experience**: 1.0 when the posting's range overlaps the band; minus 25% for each year
   the posting asks above the band, minus 15% for each year it sits below it.
-* **Location**: the profile's city in an accepted work mode 1.0; work mode unknown 0.7;
-  a mode the profile does not want 0.3; remote open to India 1.0 (worldwide 0.8) when the
-  profile accepts remote; elsewhere in India 0.2; outside India 0.
+* **Location**: a place of the profile in an accepted work mode 1.0; work mode unknown 0.7;
+  a mode the profile does not want 0.3; remote within a wanted country 1.0 (worldwide 0.8)
+  when the profile accepts remote there, 0.5 when only people in another US state may do it;
+  elsewhere in a wanted country 0.2; outside the wanted countries 0.
 * **Freshness**: posted within ``FRESH_DAYS`` 1.0, falling to 0 at ``STALE_DAYS``.
 """
 
@@ -36,10 +37,13 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from jobops.postings.location import region_of_place
 from jobops.postings.skills import match_skills
+from jobops.postings.us_places import STATES
+from jobops.regions import REGIONS, Region
 
 #: Bump when a rule changes, so stored scores are recomputed.
-RULES_VERSION = 1
+RULES_VERSION = 2
 
 DIMENSIONS = ("role_fit", "skills", "experience", "location", "freshness")
 NEUTRAL = 0.5
@@ -49,7 +53,7 @@ SKILLS_ENOUGH = 6
 YEAR_SHORT_PENALTY = 0.25  # per year the posting asks above the band
 YEAR_OVER_PENALTY = 0.15  # per year the posting sits below the band
 FRESH_DAYS, STALE_DAYS = 3, 30
-MODE_UNKNOWN, MODE_UNWANTED, ELSEWHERE_INDIA, REMOTE_WORLDWIDE = 0.7, 0.3, 0.2, 0.8
+MODE_UNKNOWN, MODE_UNWANTED, ELSEWHERE, REMOTE_WORLDWIDE = 0.7, 0.3, 0.2, 0.8
 
 #: Title words that mean a level, and the band maximum (years) below which they are a
 #: stretch, with the factor role fit is scaled by. Checked in order; the first hit wins.
@@ -77,10 +81,27 @@ class PostingFacts:
     posted_at: datetime | None = None
 
 
+_STATE_CODES = {name: code for code, name in STATES.items()}
+
+
 @dataclass(frozen=True)
 class Place:
-    city: str  # canonical, as in postings ("Bengaluru"); "India" = anywhere in India
+    #: As in postings ("Bengaluru", "Austin, TX"); a country or US state: anywhere in it
+    city: str
     work_modes: frozenset[str]
+    region: str = "india"
+
+    @property
+    def state(self) -> str | None:
+        """The code of the US state it is in."""
+        if self.region != "us":
+            return None
+        return _STATE_CODES.get(self.city) or self.city.partition(", ")[2] or None
+
+    def covers(self, place: str) -> bool:
+        """Whether a posting's place, without its country, is this one or in this state."""
+        whole_state = self.region == "us" and self.city in _STATE_CODES
+        return place == self.city or (whole_state and place.endswith(f", {self.state}"))
 
 
 @dataclass(frozen=True)
@@ -93,8 +114,15 @@ class ProfileFacts:
     bank_skills: Sequence[str] = ()
 
     @property
-    def accepts_remote(self) -> bool:
-        return any("remote" in p.work_modes for p in self.places)
+    def countries(self) -> str:
+        wanted = {p.region for p in self.places}
+        return " and ".join(r.country for r in REGIONS.values() if r.name in wanted)
+
+    def accepts_remote(self, region: str | None = None) -> bool:
+        """In this region, or in any."""
+        return any(
+            "remote" in p.work_modes for p in self.places if region is None or p.region == region
+        )
 
 
 @dataclass(frozen=True)
@@ -270,7 +298,7 @@ def location_fit(
 ) -> tuple[float, str]:
     if not locations:
         return NEUTRAL, "no location in the posting"
-    best, why = 0.0, "outside India"
+    best, why = 0.0, f"outside {profile.countries or 'the wanted countries'}"
     for label in locations:
         score, reason = _place_fit(label, work_mode, profile)
         if score > best:
@@ -279,25 +307,54 @@ def location_fit(
 
 
 def _place_fit(label: str, work_mode: str, profile: ProfileFacts) -> tuple[float, str]:
-    place, _, country = (part.strip() for part in label.partition(","))
-    if place == "Remote" or work_mode == "remote":
-        if not profile.accepts_remote:
+    place, region = _read_label(label)
+    remote = place.partition(",")[0] == "Remote" or work_mode == "remote"
+    if region is None:
+        return _remote_abroad(label, profile) if remote else _outside(label, profile)
+    wanted = [p for p in profile.places if p.region == region.name]
+    if not wanted:
+        return _outside(label, profile, remote)
+    if remote:
+        if not profile.accepts_remote(region.name):
             return MODE_UNWANTED, f"{label}: remote not wanted"
-        if country == "India":
-            return 1.0, f"{label}: remote in India"
-        if country in ("Anywhere", "APAC"):
-            return REMOTE_WORLDWIDE, f"{label}: remote, open {country.lower()}"
-        return 0.0, f"{label}: remote outside India"
-    if country != "India" and label != "India":
-        return 0.0, f"{label}: outside India"
-    for want in profile.places:
-        if want.city == place:
+        state = place.removeprefix("Remote").strip(", ") if place.startswith("Remote,") else ""
+        if state and state not in {p.state for p in wanted}:
+            return NEUTRAL, f"{label}: remote, perhaps only from {state}"
+        return 1.0, f"{label}: remote in {region.country}"
+    for want in wanted:
+        if want.covers(place):
             if work_mode == "unknown":
                 return MODE_UNKNOWN, f"{label}: work mode not stated"
             if work_mode in want.work_modes:
                 return 1.0, f"{label} {work_mode}"
             return MODE_UNWANTED, f"{label} {work_mode}: mode not wanted"
-    return ELSEWHERE_INDIA, f"{label}: not a target city"
+    return ELSEWHERE, f"{label}: not a target city"
+
+
+def _read_label(label: str) -> tuple[str, Region | None]:
+    """ "Austin, TX, United States" is "Austin, TX" in the US; a country is a place in itself."""
+    for region in REGIONS.values():
+        if label == region.country:
+            return label, region
+        if label.endswith(f", {region.country}"):
+            return label.removesuffix(f", {region.country}"), region
+    return label, None
+
+
+def _outside(label: str, profile: ProfileFacts, remote: bool = False) -> tuple[float, str]:
+    wanted = profile.countries or "the wanted countries"
+    return 0.0, f"{label}: {'remote ' if remote else ''}outside {wanted}"
+
+
+def _remote_abroad(label: str, profile: ProfileFacts) -> tuple[float, str]:
+    """Remote work that is open to the whole world or a part of it."""
+    scope = label.partition(",")[2].strip()
+    here = {"Anywhere": None, "APAC": "india"}
+    if scope not in here or (here[scope] and here[scope] not in {p.region for p in profile.places}):
+        return _outside(label, profile, remote=True)
+    if not profile.accepts_remote(here[scope]):
+        return MODE_UNWANTED, f"{label}: remote not wanted"
+    return REMOTE_WORLDWIDE, f"{label}: remote, open {scope.lower()}"
 
 
 def freshness_fit(posted_at: datetime | None, now: datetime) -> tuple[float, str]:
@@ -361,7 +418,11 @@ def profile_facts(
         experience_min=float(experience_min),
         experience_max=float(experience_max),
         places=tuple(
-            Place(str(loc["city"]), frozenset(str(m) for m in loc.get("work_modes", ())))
+            Place(
+                str(loc["city"]),
+                frozenset(str(m) for m in loc.get("work_modes", ())),
+                region_of_place(str(loc["city"])),
+            )
             for loc in locations
         ),
         weights=dict(weights),

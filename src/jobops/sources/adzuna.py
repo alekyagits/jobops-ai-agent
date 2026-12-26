@@ -170,7 +170,7 @@ def searches(profiles: list[tuple[list[str], list[dict[str, Any]]]]) -> list[Com
     in ``India`` or on the whole US site. Ordered city by city, so a budget cut
     drops whole cities last-first rather than one role everywhere.
     """
-    from jobops.postings.area import region_of_place  # local: postings imports sources
+    from jobops.postings.location import region_of_place  # local: postings imports sources
 
     seen: dict[tuple[str, str], CompanyTarget] = {}
     for roles, locations in profiles:
