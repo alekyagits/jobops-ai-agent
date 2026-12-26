@@ -110,7 +110,8 @@ SYSTEM_ONLY = {
 def profile_file(folder: Path, slug: str) -> Path:
     path = folder / f"{slug}.yaml"
     source = EXAMPLE.read_text(encoding="utf-8")
-    path.write_text(source.replace("id: example", f"id: {slug}", 1), encoding="utf-8")
+    source = source.replace("id: example", f"id: {slug}", 1)
+    path.write_text(source.replace("asha@", f"{slug}@"), encoding="utf-8")  # each their own
     return path
 
 
