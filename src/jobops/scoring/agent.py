@@ -28,6 +28,9 @@ from jobops.db.models import AgentScore, ExperienceEntry, Posting, Prescore, Pro
 from jobops.decisions import is_skipped
 from jobops.llm import Author, LLMJob, UnknownTask
 from jobops.posting_trace import posting_span
+from jobops.postings.area import switched_on
+from jobops.postings.location import region_of_place
+from jobops.regions import REGIONS
 from jobops.scoring.listed import is_listed
 from jobops.scoring.rules import DIMENSIONS, freshness_fit
 
@@ -103,7 +106,10 @@ def profile_context(profile: Profile) -> dict[str, Any]:
     return {
         "target_roles": list(profile.target_roles),
         "experience_years": {"min": profile.experience_min, "max": profile.experience_max},
-        "locations": profile.locations,
+        "locations": [
+            {**place, "country": REGIONS[region_of_place(str(place["city"]))].country}
+            for place in switched_on(profile.locations)
+        ],
         "hard_filters": list(profile.hard_filters),
         "visa_sponsorship_needed": profile.visa_sponsorship_needed,
     }
@@ -144,6 +150,12 @@ def posting_context(posting: Posting) -> dict[str, Any]:
 
 def _digest(person: Mapping[str, Any], weights: Mapping[str, int], posting: Posting) -> str:
     """Everything a score is based on, except the clock."""
+    # The country follows from the city. It was added later, and scores from before still hold.
+    profile = dict(person["profile"])
+    profile["locations"] = [
+        {k: v for k, v in place.items() if k != "country"} for place in profile["locations"]
+    ]
+    person = {**person, "profile": profile}
     data = [SCORE_VERSION, person, dict(weights), posting_context(posting)]
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

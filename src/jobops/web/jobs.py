@@ -35,12 +35,12 @@ from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
 from jobops.postings.skills import default_index
+from jobops.regions import REGIONS
 from jobops.resume import render
 from jobops.role_tailoring.render import render_role
 from jobops.role_tailoring.stored import find_role_resume
 from jobops.scoring.card import JobCard, job_card, score_parts
 from jobops.scoring.ranking import (
-    ANYWHERE_IN_INDIA,
     JobFilter,
     ProfileChoice,
     Show,
@@ -164,7 +164,8 @@ def _chip_text(name: str, value: str, label: str) -> str:
 
 
 def _city_label(city: str) -> str:
-    return "Remote in India" if city == ANYWHERE_IN_INDIA else city
+    countries = {region.country for region in REGIONS.values()}
+    return f"Remote in {city}" if city in countries else city
 
 
 def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:

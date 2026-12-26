@@ -28,13 +28,9 @@ from jobops.db.models import (
     Profile,
 )
 from jobops.decisions import is_skipped
+from jobops.postings.location import place_labels
 from jobops.scoring.listed import is_listed, max_age_days, posted
 from jobops.scoring.rules import is_role
-
-#: A profile's place "India" means remote work within India, which postings write two ways.
-ANYWHERE_IN_INDIA = "India"
-INDIA_LABELS = ("Remote, India", "India")
-
 
 type Show = Literal["saved", "applied", "interviewing", "skipped"]
 type Match = Literal["all", "any"]
@@ -207,8 +203,7 @@ def ranked_jobs(
         case "company":
             order = (func.lower(Posting.company_name), *best)
     if wanted.city is not None:
-        labels = INDIA_LABELS if wanted.city == ANYWHERE_IN_INDIA else (f"{wanted.city}, India",)
-        where.append(Posting.locations.overlap(list(labels)))
+        where.append(Posting.locations.overlap(list(place_labels(wanted.city))))
     if wanted.work_mode is not None:
         where.append(Posting.work_mode == wanted.work_mode)
     if wanted.experience == "unknown":

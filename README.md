@@ -162,7 +162,7 @@ make replay RUN=9 SOURCE=lever     # one run, one source
 Only postings with a location in the target area are stored: by default
 **Bengaluru, Hyderabad and remote within India**. `JOBOPS_REGIONS` switches whole countries
 on, as a JSON list: `["india"]` is the default, and `["india", "us"]` adds the United States
-(still being built: US jobs are stored, but not yet scored). For other places, set
+(still being built: US jobs are stored and scored, but resumes are not in the US style yet). For other places, set
 `JOBOPS_TARGET_LOCATIONS`, a JSON list of location labels such as
 `["Bengaluru, India", "Remote, India"]`; it replaces the places of the regions. A posting listed in
 several places is kept if any one of them is in the area. Everything else is dropped
@@ -242,7 +242,9 @@ To add one, copy `example.yaml` to `profiles/<id>.yaml` (the file name must matc
 lists all problems at once (weights must add up to 100, bank ids must be unique, cities
 use the same spelling as postings), then syncs the profiles and their experience-bank
 entries to the database. The YAML file is the source of truth: entries removed from the
-file are removed from the database. Validate without writing with
+file are removed from the database. A location is a city (`Hyderabad`, `Austin, TX`), a US state,
+or a country (`India`, `United States`), which means anywhere in it. Its country must be on in
+`JOBOPS_REGIONS`. Validate without writing with
 `uv run python -m jobops.profiles check`.
 
 ### More than one person
@@ -286,7 +288,8 @@ Every open posting gets a 0-100 score per profile, computed by rules (no AI): ro
 skills, experience, location and freshness, weighted by the profile's `weights`
 (30/30/20/15/5 by default, see
 [ADR 0008](docs/adr/0008-keep-the-starting-score-weights.md)). A mismatch lowers
-the score; it never hides a posting. Each dimension's points and the reason for them are
+the score; it never hides a posting. Location is compared within the countries the profile names;
+a job in any other country gets no points for it. Each dimension's points and the reason for them are
 stored in `prescore`, with the skills the posting asks for that the experience bank has and
 lacks. Titles map to target roles
 through `src/jobops/data/roles.yaml`, which knows Software Engineer, DevOps/SRE, Automation

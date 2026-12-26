@@ -48,7 +48,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import BaseResume, ExperienceEntry, Profile
-from jobops.postings.location import canonical_city
+from jobops.postings.location import canonical_place, region_of_place
+from jobops.regions import REGIONS
 from jobops.role_tailoring.prompts import Role as TailorRole
 from jobops.settings import get_settings
 from jobops.users import find_user_id
@@ -79,7 +80,8 @@ class _Strict(BaseModel):
 
 
 class Location(_Strict):
-    """A place the person would work, and how. ``India`` means anywhere in India."""
+    """A place the person would work, and how: a city, a US state, or a country, which means
+    anywhere in it."""
 
     city: Text
     work_modes: list[Mode] = Field(min_length=1)
@@ -88,7 +90,7 @@ class Location(_Strict):
     @classmethod
     def _canonical(cls, value: str) -> str:
         """Same spelling as postings use: "Bangalore" becomes "Bengaluru"."""
-        return canonical_city(value) or value
+        return canonical_place(value)
 
     @field_validator("work_modes")
     @classmethod
@@ -256,6 +258,10 @@ class ProfileError(ValueError):
         super().__init__(f"{path}: " + "; ".join(problems))
 
 
+def _countries(names: set[str]) -> str:
+    return ", ".join(region.country for region in REGIONS.values() if region.name in names)
+
+
 def load_profile(path: Path) -> ProfileFile:
     """Read and validate one profile file. Raises ``ProfileError`` listing each problem."""
     try:
@@ -274,6 +280,15 @@ def load_profile(path: Path) -> ProfileFile:
         raise ProfileError(
             path, [f"profile.id is {loaded.profile.id!r}; name the file {loaded.profile.id}.yaml"]
         )
+    on = {region.name for region in get_settings().regions}
+    off = [
+        f"profile.locations.{i}: {place.city} is in the region {region!r}, which is switched off; "
+        f"add it to JOBOPS_REGIONS or remove the place (countries: {_countries(on)})"
+        for i, place in enumerate(loaded.profile.locations)
+        if (region := region_of_place(place.city)) not in on
+    ]
+    if off:
+        raise ProfileError(path, off)
     missing = [
         f"base_resumes.{role}: {file} is not a .docx file"
         if file.suffix.lower() != ".docx"

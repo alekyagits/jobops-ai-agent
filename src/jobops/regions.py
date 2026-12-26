@@ -2,7 +2,8 @@
 
 ``JOBOPS_REGIONS`` says which of them this installation uses; the default is India alone. A
 region brings its own place names, so that no other module has to know a country by name.
-What a region means for scoring, filters, sources and resumes is added in JOB-109 to JOB-112.
+A profile is scored by the regions of its places (JOB-109) and company boards can belong to one
+(JOB-111). Filters and resumes follow in JOB-110 and JOB-112.
 """
 
 from __future__ import annotations
