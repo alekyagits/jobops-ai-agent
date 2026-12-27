@@ -19,11 +19,13 @@
 })
 #show heading.where(level: 3): it => text(size: 10.5pt, it.body)
 
-// "Title, place" on the left and the dates on the right, in that reading order.
+// "Title, place" on the left and the dates on the right, in that reading order. A long title
+// wraps in its own column, so the dates stay at the right.
 #let entry(title, place, dates) = block(above: 0.9em, below: 0.55em, sticky: true, width: 100%, {
-  box(heading(level: 3, title))
-  if place != "" [, #place]
-  if dates != "" { h(1fr); [ ]; box(dates) }
+  grid(columns: (1fr, auto), column-gutter: 1em, {
+    box(heading(level: 3, title))
+    if place != "" [, #place]
+  }, dates)
 })
 
 = #r.name
