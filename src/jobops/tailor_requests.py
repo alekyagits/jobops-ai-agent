@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import BaseResume, Posting, Profile, RoleResume, TailoredOutput, TailorRequest
 from jobops.llm import UnknownTask
+from jobops.profiles import ResumeDetails
 from jobops.resume_style import style_for
 from jobops.role_tailoring.job import RoleTailorJob, task_key
 from jobops.role_tailoring.prompts import LABELS, Role, guess_role, role_of
@@ -78,9 +79,15 @@ def pick_role(s: Session, profile_id: int, title: str) -> Role:
 
 
 def request(
-    engine: Engine, profile_id: int, posting_id: int, now: datetime, region: str | None = None
+    engine: Engine,
+    profile_id: int,
+    posting_id: int,
+    now: datetime,
+    region: str | None = None,
+    pages: int | None = None,
 ) -> None:
-    """Ask for a resume in the format of ``region``, or of the job's country without one.
+    """Ask for a resume in the format of ``region``, or of the job's country without one, and
+    on ``pages`` pages, or as many as the profile says.
     A second click while one is under way changes nothing."""
     with Session(engine) as s:
         slug = s.scalars(select(Profile.slug).where(Profile.id == profile_id)).one()
@@ -98,6 +105,7 @@ def request(
             role=role,
             state="waiting",
             region=region,
+            pages=pages,
             requested_at=now,
         )
         s.execute(
@@ -108,6 +116,7 @@ def request(
                     "state": "waiting",
                     "problem": None,
                     "region": row.excluded.region,
+                    "pages": row.excluded.pages,
                     "requested_at": row.excluded.requested_at,
                     "started_at": None,
                 },
@@ -155,6 +164,19 @@ def progress(
                     no_helper=r.state == "waiting" and waited and busy is None,
                 )
     return found
+
+
+def lengths(engine: Engine, profile_id: int, posting_ids: Sequence[int]) -> dict[int, int]:
+    """The number of pages each job's resume was last asked for, or else the profile's."""
+    with Session(engine) as s:
+        usual = s.scalars(select(Profile.resume).where(Profile.id == profile_id)).one()
+        found = dict.fromkeys(posting_ids, ResumeDetails.model_validate(usual).pages)
+        asked = select(TailorRequest.posting_id, TailorRequest.pages).where(
+            TailorRequest.profile_id == profile_id,
+            TailorRequest.posting_id.in_(posting_ids),
+            TailorRequest.pages.is_not(None),
+        )
+        return found | {posting_id: pages for posting_id, pages in s.execute(asked) if pages}
 
 
 def take(engine: Engine, now: datetime) -> Task | None:

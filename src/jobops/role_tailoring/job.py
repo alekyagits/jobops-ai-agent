@@ -43,6 +43,7 @@ from jobops.profiles import ResumeDetails
 from jobops.resume_style import STYLES, format_region
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import data_bank, job_description, strip_contacts, user_message
+from jobops.role_tailoring.matches import Matches, find_matches, left_out
 from jobops.role_tailoring.prompts import (
     MissingPrompt,
     Role,
@@ -101,6 +102,15 @@ def split_key(key: str) -> tuple[str, Role]:
         raise UnknownTask(str(exc)) from exc
 
 
+def _job_text(posting: Posting) -> str:
+    return f"{posting.title}\n{posting.description_text or ''}"
+
+
+def _used(fitted: Fitted, wanted: int) -> str:
+    pages = f"{wanted} page{'s' if wanted > 1 else ''}"
+    return f"fills {fitted.fill * wanted:.1f} of {pages}, even with roomy spacing"
+
+
 class RoleTailorJob(LLMJob[RoleAnswer]):
     """Tailor one profile's resume to a posting with a role's prompt pack."""
 
@@ -110,7 +120,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
     _lock: ClassVar[threading.Lock] = threading.Lock()
     _invalid: ClassVar[set[tuple[str, str]]] = set()  # (profile, key) sent back once
     _too_long: ClassVar[set[tuple[str, str]]] = set()
-    _too_short: ClassVar[set[tuple[str, str]]] = set()
+    _thin: ClassVar[set[tuple[str, str]]] = set()
 
     def __init__(
         self,
@@ -159,10 +169,16 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 job_description(posting, rules),
                 data_bank(bank),
             )
-            pages = ResumeDetails.model_validate(profile.resume).pages
-            region = self._region(s, profile, posting)
+            region, pages = self._format(s, profile, posting)
+            matches = find_matches(_job_text(posting), bank, base.text)
         self._forget(key)  # a new task starts with its retries unused
-        return {"role": role, "message": message, "pages": pages, "region": region}
+        return {
+            "role": role,
+            "message": message,
+            "pages": pages,
+            "region": region,
+            "matches": matches.for_agent(),
+        }
 
     def save(self, key: str, result: RoleAnswer, author: Author) -> None:
         posting_id, role = split_key(key)
@@ -180,7 +196,8 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 )
             pages: int | None = None
             restored: list[str] = []
-            region = self._region(s, profile, posting)
+            region, wanted = self._format(s, profile, posting)
+            tools: dict[str, list[str]] = {}
             if data["status"] == "ok":
                 bank = s.scalars(
                     select(ExperienceEntry).where(ExperienceEntry.profile_id == profile.id)
@@ -196,13 +213,26 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 if checked.problems:
                     self._send_back(key, result.raw, checked.problems)
                 restored = checked.restored
-                fitted = fit(data["resume"], details.pages, STYLES[region])
+                fitted = fit(data["resume"], wanted, STYLES[region])
                 pages = fitted.pages
-                if pages > details.pages:
-                    self._too_long_once(key, pages, details.pages)
-                if fitted.last_page < MIN_FILL:
-                    data["warnings"].append(self._too_short_once(key, fitted, details.pages))
-            self._store(s, profile, posting, role, data, restored, pages, region, author)
+                if pages > wanted:
+                    self._too_long_once(key, pages, wanted)
+                matches = find_matches(_job_text(posting), bank, base.text)
+                unused = left_out(data["resume"], matches)
+                short = fitted.last_page < MIN_FILL
+                if short or unused:
+                    self._thin_once(key, fitted, wanted, matches, unused)
+                if short:
+                    data["warnings"].append(
+                        f"The resume {_used(fitted, wanted)}: the base resume and the bank have "
+                        "no more to add."
+                    )
+                tools = {
+                    "used": [t.name for t in matches.tools if t.name not in unused],
+                    "left_out": unused,
+                    "missing": list(matches.missing),
+                }
+            self._store(s, profile, posting, role, data, restored, tools, pages, region, author)
             s.commit()
         self._forget(key)
         for where in restored:
@@ -231,15 +261,18 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
         return base
 
     @staticmethod
-    def _region(s: Session, profile: Profile, posting: Posting) -> str:
-        """The country whose format the resume gets: the one the person was looking at when
-        they asked for it, or else the job's."""
-        chosen = s.scalar(
-            select(TailorRequest.region).where(
+    def _format(s: Session, profile: Profile, posting: Posting) -> tuple[str, int]:
+        """The country and the number of pages: what the person chose when they asked for the
+        resume, or else the job's country and the length in their profile."""
+        asked = s.execute(
+            select(TailorRequest.region, TailorRequest.pages).where(
                 TailorRequest.profile_id == profile.id, TailorRequest.posting_id == posting.id
             )
-        )
-        return chosen if chosen in STYLES else format_region(posting.locations, profile.locations)
+        ).one_or_none()
+        region, pages = asked or (None, None)
+        if region not in STYLES:
+            region = format_region(posting.locations, profile.locations)
+        return region, pages or ResumeDetails.model_validate(profile.resume).pages
 
     def _store(
         self,
@@ -249,6 +282,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
         role: Role,
         data: dict[str, Any],
         restored: list[str],
+        tools: dict[str, list[str]],
         pages: int | None,
         region: str,
         author: Author,
@@ -257,7 +291,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             "role": role,
             "status": data["status"],
             "resume": data["resume"] if data["status"] == "ok" else {},
-            "extras": {**{k: data[k] for k in EXTRAS}, "restored": restored},
+            "extras": {**{k: data[k] for k in EXTRAS}, "restored": restored, "tools": tools},
             "pages": pages,
             "region": region,
             "agent": author.agent,
@@ -321,27 +355,36 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             ]
         )
 
-    def _too_short_once(self, key: str, fitted: Fitted, wanted: int) -> str:
-        """Sends a short resume back once; after that, the warning to save with it."""
+    def _thin_once(
+        self, key: str, fitted: Fitted, wanted: int, matches: Matches, unused: list[str]
+    ) -> None:
+        """Sends a resume back once when it is short or leaves out a matching tool."""
         task = (self._slug, key)
         with self._lock:
-            first = task not in self._too_short
-            self._too_short.add(task)
-        used = f"fills {fitted.fill * wanted:.1f} of {wanted} pages, even with roomy spacing"
-        if first:
-            raise ResultRejected(
-                [
-                    f"the resume {used}. Add true facts from the base resume and the bank that "
-                    "it leaves out: more bullets, then more projects, most relevant first. Do "
-                    "not pad, repeat or invent. If nothing is left to add, submit it again as "
-                    "it is"
-                ]
+            if task in self._thin:
+                return
+            self._thin.add(task)
+        problems: list[str] = []
+        if unused:
+            proof = {t.name: t.proof for t in matches.tools}
+            named = [f"{x} ({', '.join(proof[x][:3])})" if proof[x] else x for x in unused]
+            problems.append(
+                "the job and the person's own data both name these tools, but the resume does "
+                f"not: {'; '.join(named)}. Add each one to skills, and use the entries in "
+                "brackets as bullets where they fit, in place of less relevant ones"
             )
-        return f"The resume {used}: the base resume and the bank have no more to add."
+        if fitted.last_page < MIN_FILL:
+            problems.append(
+                f"the resume {_used(fitted, wanted)}. Add true facts from the base resume and the "
+                "bank that it leaves out: first the entries that prove tools the job asks for, "
+                "then more bullets, then more projects. Do not pad, repeat or invent. If nothing "
+                "is left to add, submit it again as it is"
+            )
+        raise ResultRejected(problems)
 
     def _forget(self, key: str) -> None:
         task = (self._slug, key)
         with self._lock:
             self._invalid.discard(task)
             self._too_long.discard(task)
-            self._too_short.discard(task)
+            self._thin.discard(task)

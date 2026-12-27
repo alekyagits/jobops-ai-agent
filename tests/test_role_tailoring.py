@@ -18,7 +18,7 @@ from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import BaseResume, ExperienceEntry, Posting, Profile, RoleResume
@@ -29,6 +29,7 @@ from jobops.profiles import Certification, ProfileError, load_profile, sync_prof
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import docx_text, strip_contacts, user_message
 from jobops.role_tailoring.job import RoleAnswer, RoleTailorJob, task_key
+from jobops.role_tailoring.matches import find_matches, left_out
 from jobops.role_tailoring.prompts import (
     FILES,
     ROLES,
@@ -49,6 +50,7 @@ from jobops.role_tailoring.render import (
 )
 from jobops.role_tailoring.result import OutputInvalid, parse_output, strip_fences
 from jobops.scoring.prescore import score_stale
+from jobops.tailor_requests import request
 from jobops.web.jobs import jobs_router
 
 ROOT = Path(__file__).parents[1]
@@ -399,7 +401,7 @@ def db(engine: Engine, profile_file: Path) -> Iterator[Engine]:
     wipe()
     RoleTailorJob._invalid.clear()  # pyright: ignore[reportPrivateUsage]
     RoleTailorJob._too_long.clear()  # pyright: ignore[reportPrivateUsage]
-    RoleTailorJob._too_short.clear()  # pyright: ignore[reportPrivateUsage]
+    RoleTailorJob._thin.clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def posting_id(engine: Engine) -> int:
@@ -499,6 +501,70 @@ def test_a_made_up_fact_is_sent_back(db: Engine) -> None:
     data = answer()
     data["resume"]["experience"][0]["bullets"].append("Cut cloud spend by 40%.")
     with pytest.raises(ResultRejected, match="40%"):
+        backend(db).accept(RoleTailorJob.kind, key, data, AUTHOR)
+
+
+def bank_entry(kind: str, text: str, *skills: str) -> ExperienceEntry:
+    return ExperienceEntry(entry_id=f"{kind}-{text[:5]}", kind=kind, text=text, skills=list(skills),
+                           details={})  # fmt: skip
+
+
+def test_tools_in_both_the_job_and_the_bank_are_found() -> None:
+    bank = [
+        bank_entry("skill", "Example Mesh"),  # no taxonomy knows it
+        bank_entry("skill", "k8s"),
+        bank_entry("skill", "Jenkins"),
+        bank_entry("bullet", "Ran 3 clusters on Kubernetes with example mesh."),
+        bank_entry("bullet", "Wrote infrastructure as code.", "Terraform"),
+    ]
+    job = "SRE\nKubernetes, Terraform, Example Mesh, Ansible and Docker."
+    found = find_matches(job, bank, "Built images with Docker.")
+    assert {t.name: t.proof for t in found.tools} == {
+        "k8s": ("bullet-Ran 3",),  # in the person's own words
+        "Example Mesh": ("bullet-Ran 3",),
+        "Terraform": ("bullet-Wrote",),
+        "Docker": (),  # from the base resume
+    }
+    assert "Ansible" in found.missing and "Jenkins" not in found.missing
+    resume = {**answer()["resume"], "summary": "Kubernetes and EXAMPLE MESH.", "skills": [],
+              "experience": [], "projects": [], "achievements": [],
+              "certifications": [{"name": "Terraform Associate"}]}  # fmt: skip
+    assert left_out(resume, found) == ["Docker"]
+
+
+def test_a_matching_tool_left_out_is_asked_for_once(db: Engine) -> None:
+    key = task_key(posting_id(db), "devops")
+    with Session(db) as s:
+        me = s.scalars(select(Profile.id)).one()
+        s.add(ExperienceEntry(profile_id=me, entry_id="b-mesh", kind="bullet", skills=["Istio"],
+                              text="Ran Example Mesh.", details={}))  # fmt: skip
+        s.execute(update(Posting).values(description_text="Kubernetes, Istio and Snowflake."))
+        s.commit()
+    offered = backend(db).task(RoleTailorJob.kind, key).context["matches"]
+    assert {"tool": "Istio", "proof": ["b-mesh"]} in offered["in_both"]
+    with pytest.raises(ResultRejected, match=r"both name these tools.*Istio \(b-mesh\)"):
+        backend(db).accept(RoleTailorJob.kind, key, answer(), AUTHOR)
+    backend(db).accept(RoleTailorJob.kind, key, answer(), AUTHOR)  # nobody has to step in
+    with Session(db) as s:
+        tools = s.scalars(select(RoleResume)).one().extras["tools"]
+    assert "Kubernetes" in tools["used"]
+    assert (tools["left_out"], "Snowflake" in tools["missing"]) == (["Istio"], True)
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    page = TestClient(app, base_url="http://127.0.0.1").get(f"/jobs/{posting_id(db)}").text
+    assert "Also in your data, but not on this resume: Istio" in page
+
+
+def test_the_picked_length_counts(db: Engine) -> None:
+    job, key = posting_id(db), task_key(posting_id(db), "devops")
+    with Session(db) as s:
+        me = s.scalars(select(Profile.id)).one()
+    assert backend(db).task(RoleTailorJob.kind, key).context["pages"] == 2
+    request(db, me, job, NOW, pages=1)
+    assert backend(db).task(RoleTailorJob.kind, key).context["pages"] == 1
+    data = answer()
+    data["resume"]["experience"][0]["bullets"] *= 25
+    with pytest.raises(ResultRejected, match="rendered to 2 pages; cut to 1"):
         backend(db).accept(RoleTailorJob.kind, key, data, AUTHOR)
 
 

@@ -782,6 +782,7 @@ class TailorRequest(Base):
         ),
         Index("ix_tailor_request_posting_id", "posting_id"),
         CheckConstraint(_in("state", TAILOR_STATES), name="state"),
+        CheckConstraint("pages IN (1, 2)", name="pages"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -792,6 +793,8 @@ class TailorRequest(Base):
     problem: Mapped[str | None] = mapped_column(Text)
     #: The country the person was looking at; empty when they chose none
     region: Mapped[str | None] = mapped_column(String(20))
+    #: The length they picked; empty for the one in their profile
+    pages: Mapped[int | None] = mapped_column(Integer)
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

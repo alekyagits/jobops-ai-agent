@@ -48,6 +48,11 @@
   {% endif %}
   <p class="meta">Written by {{ role_resume.model }} {{ days_ago(role_resume.created_at, now) }} from your base resume and experience bank. Read the whole resume before you send it.</p>
   {% if x.restored %}<p class="notice">JobOps put back what the model changed in: {{ x.restored | join(", ") }}.</p>{% endif %}
+  {% if x.tools %}
+  {% if x.tools.used %}<p><strong>In this job and in your own data:</strong> {{ x.tools.used | join(", ") }}.</p>{% endif %}
+  {% if x.tools.left_out %}<p class="notice">Also in your data, but not on this resume: {{ x.tools.left_out | join(", ") }}.</p>{% endif %}
+  {% if x.tools.missing %}<p class="meta">The job names these and your data does not, so they are not on the resume: {{ x.tools.missing | join(", ") }}.</p>{% endif %}
+  {% endif %}
   {% if x.knockout_warnings %}
   <h3>Possible knockouts</h3>
   <ul>{% for k in x.knockout_warnings %}<li><strong>{{ k.issue }}</strong> ({{ k.severity }}): {{ k.detail }}</li>{% endfor %}</ul>

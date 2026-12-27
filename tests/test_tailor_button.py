@@ -398,6 +398,28 @@ def test_the_country_button_decides_the_format(
     assert made_for() == "india"
 
 
+def test_the_length_is_picked_beside_the_button(db: Engine, client: TestClient) -> None:
+    profile, job = ids(db)
+    url = f"/jobs/{job}/tailor?profile=example&view=card"
+    two = '<option value="2" selected>'
+    for page in ("/", f"/jobs/{job}", f"/jobs/{job}/drawer"):
+        assert two in client.get(page).text  # the profile's length to begin with
+
+    def ask_for(pages: str) -> tuple[int | None, str]:
+        client.post(url, data={"pages": pages}, headers=HTMX)
+        with Session(db) as s:
+            row = s.scalars(select(TailorRequest).where(TailorRequest.profile_id == profile)).one()
+            asked, row.state, row.problem = row.pages, "failed", "Stopped."
+            s.commit()
+        return asked, client.get(url).text
+
+    asked, shown = ask_for("1")
+    assert asked == 1 and '<option value="1" selected>' in shown  # "Tailor again" remembers it
+    for other in ("7", "", "x"):
+        asked, shown = ask_for(other)
+        assert asked is None and two in shown
+
+
 def test_a_refused_click_says_why(db: Engine, client: TestClient) -> None:
     url = f"/jobs/{ids(db, TITLES[2])[1]}/tailor?profile=example&view=drawer"
     shown = client.post(url, headers=HTMX).text
