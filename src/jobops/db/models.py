@@ -47,6 +47,7 @@ ATS_VALUES = (
     "keka",
     "eightfold",
     "oracle",
+    "sitemap",
     "unknown",
 )
 RUN_STATUSES = ("running", "succeeded", "partial", "failed")

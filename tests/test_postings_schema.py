@@ -24,9 +24,11 @@ from jobops.sources import (
     KekaAdapter,
     LeverAdapter,
     OracleAdapter,
+    SitemapAdapter,
     WorkableAdapter,
 )
 from jobops.sources.base import SourceAdapter, SourcePosting
+from jobops.sources.sitemap import job_page
 
 FIXTURES = Path(__file__).parent / "fixtures"
 COMPANY = CompanyTarget(name="Example Corp", board_slug="examplecorp", company_id=7)
@@ -38,13 +40,18 @@ SAMPLES: dict[str, tuple[type[SourceAdapter], str]] = {
     "workable": (WorkableAdapter, "workable/widget.json"),
     "eightfold": (EightfoldAdapter, "eightfold/jobs.json"),
     "oracle": (OracleAdapter, "oracle/jobs.json"),
+    "sitemap": (SitemapAdapter, "sitemap/job.html"),
     "adzuna": (AdzunaAdapter, "adzuna/search.json"),
 }
 
 
 def sample_postings(source: str) -> list[SourcePosting]:
     adapter_cls, path = SAMPLES[source]
-    data = json.loads((FIXTURES / path).read_text(encoding="utf-8"))
+    text = (FIXTURES / path).read_text(encoding="utf-8")
+    if source == "sitemap":  # a page, with the address it was found at
+        page = job_page("https://jobs.example.com/job/1000001/DevOps-Engineer")
+        return SitemapAdapter().parse(COMPANY, {"page": page, "html": text})
+    data = json.loads(text)
     # Eightfold and Oracle have two parts in their slug
     target = replace(COMPANY, board_slug="jobs.example.com/example.com")
     company = target if source in ("eightfold", "oracle") else COMPANY
@@ -95,8 +102,10 @@ def test_lever_sections_become_bullets() -> None:
     assert (devops.experience_min, devops.experience_max) == (1.0, 3.0)
 
 
-# Adzuna has one place per result; the other two samples are American (test_described_sources.py)
-@pytest.mark.parametrize("source", sorted(set(SAMPLES) - {"adzuna", "eightfold", "oracle"}))
+# Adzuna has one place per result; the other three samples are American
+@pytest.mark.parametrize(
+    "source", sorted(set(SAMPLES) - {"adzuna", "eightfold", "oracle", "sitemap"})
+)
 def test_locations_and_work_mode_are_parsed(source: str) -> None:
     by_id = {p.external_id: from_source(p) for p in sample_postings(source)}
     first, remote, *_ = by_id.values()
