@@ -59,6 +59,8 @@ class CompanyTarget:
     where: str | None = None
     #: For a search: the region it is in (``jobops.regions``)
     region: str | None = None
+    #: The regions a watchlisted company is read for; empty: all (``jobops.regions``)
+    regions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

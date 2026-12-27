@@ -6,7 +6,7 @@
 # Fields
 #   name        company name, unique
 #   board_slug  the company's id on its ATS (the part of the public board URL); for eightfold
-#               and oracle host/name, see src/jobops/sources/
+#               and oracle host/name, for sitemap host/path, see src/jobops/sources/
 #   enabled     false keeps the entry but skips it in runs (default true)
 #   regions     optional: fetch it only when one of these regions is on (JOBOPS_REGIONS)
 #   note        optional: why an entry is disabled, or anything worth remembering
@@ -194,3 +194,18 @@ eightfold:
 oracle:
   # added 2026-12-26 (JOB-133): host/site
   - {name: Akamai, board_slug: fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/CX_1, regions: [us]}
+
+sitemap:
+  # added 2026-12-27 (JOB-140): host/path of the sitemap
+  - {name: AbbVie, board_slug: careers.abbvie.com/en/vacanciessitemap.xml, regions: [us]}
+  - {name: AT&T, board_slug: www.att.jobs/sitemap.xml, regions: [us]}
+  - name: Bank of America
+    board_slug: careers.bankofamerica.com/sitemap_main.xml
+    regions: [us]
+    enabled: false
+    note: "answered 403 on 2026-12-27, after a few test reads"
+  - {name: Cisco, board_slug: careers.cisco.com/global/en/sitemap_index.xml, regions: [us]}
+  - {name: CVS Health, board_slug: jobs.cvshealth.com/us/en/sitemap_index.xml, regions: [us]}
+  - {name: eBay, board_slug: jobs.ebayinc.com/us/en/sitemap.xml, regions: [us]}
+  - {name: Palo Alto Networks, board_slug: jobs.paloaltonetworks.com/sitemap.xml, regions: [us]}
+  - {name: The Home Depot, board_slug: careers.homedepot.com/jobsitemap, regions: [us]}

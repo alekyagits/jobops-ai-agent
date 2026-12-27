@@ -33,7 +33,15 @@ from jobops.sources.base import CompanyTarget
 log = logging.getLogger(__name__)
 
 Ats = Literal[
-    "greenhouse", "lever", "ashby", "smartrecruiters", "workable", "keka", "eightfold", "oracle"
+    "greenhouse",
+    "lever",
+    "ashby",
+    "smartrecruiters",
+    "workable",
+    "keka",
+    "eightfold",
+    "oracle",
+    "sitemap",
 ]
 
 PUBLIC_BOARD_URL: dict[str, str] = {
@@ -46,6 +54,8 @@ PUBLIC_BOARD_URL: dict[str, str] = {
     # Their board_slug is host/name (jobops.sources.described)
     "eightfold": "https://{host}/careers",
     "oracle": "https://{host}/hcmUI/CandidateExperience/en/sites/{part}/jobs",
+    # host/path of the sitemap (jobops.sources.sitemap)
+    "sitemap": "https://{host}/",
 }
 
 
@@ -58,7 +68,7 @@ class Entry(BaseModel):
 
     name: str = Field(min_length=1, max_length=200)
     board_slug: str = Field(
-        min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$"
+        min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
     )
     enabled: bool = True
     careers_url: str | None = None
@@ -74,7 +84,11 @@ class Entry(BaseModel):
 
     @model_validator(mode="after")
     def _slug_fits(self) -> Entry:
-        if ("/" in self.board_slug) != (self.ats in ("eightfold", "oracle")):
+        slashes = self.board_slug.count("/")
+        if self.ats == "sitemap":
+            if not slashes:
+                raise ValueError("board_slug is host/path for sitemap")
+        elif slashes != (self.ats in ("eightfold", "oracle")):
             raise ValueError("board_slug is host/name for eightfold and oracle, else one name")
         return self
 
@@ -186,7 +200,12 @@ def targets(engine: Engine, ats: str) -> list[CompanyTarget]:
     )
     with Session(engine) as s:
         return [
-            CompanyTarget(name=c.name, board_slug=c.board_slug or "", company_id=c.id)
+            CompanyTarget(
+                name=c.name,
+                board_slug=c.board_slug or "",
+                company_id=c.id,
+                regions=tuple(c.regions),
+            )
             for c in s.scalars(query)
         ]
 

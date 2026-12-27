@@ -124,10 +124,10 @@ def test_the_shipped_us_companies_are_only_for_the_us(
     clean: Engine, regions: Callable[..., None]
 ) -> None:
     entries = load()
-    american = {e.name for e in entries if e.regions == ("us",)}
+    american = {e.name for e in entries if e.enabled and e.regions == ("us",)}
     assert len(american) >= 30
     sync(clean, entries)
-    ats = ("greenhouse", "lever", "ashby", "workable", "keka", "eightfold", "oracle")
+    ats = ("greenhouse", "lever", "ashby", "workable", "keka", "eightfold", "oracle", "sitemap")
     regions('["india"]')
     without = {t.name for a in ats for t in targets(clean, a)}
     regions('["india", "us"]')
