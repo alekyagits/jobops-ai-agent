@@ -9,9 +9,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
@@ -22,6 +23,7 @@ from jobops.settings import get_settings
 from jobops.tailor_requests import (
     CannotTailor,
     Progress,
+    lengths,
     open_requests,
     progress,
     request,
@@ -70,6 +72,7 @@ def tailor_links(
         "profile": profile,
         "tailor": progress(engine, profile.id, posting_ids, now),
         "tailor_url": tailor_url,
+        "tailor_pages": lengths(engine, profile.id, posting_ids),
     }
 
 
@@ -107,13 +110,20 @@ def tailor_router(
         )
 
     @router.post("/jobs/{posting_id}/tailor", dependencies=[Depends(own_page_only)])
-    def ask(http: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def ask(  # pyright: ignore[reportUnusedFunction]
+        http: Request,
+        posting_id: str,
+        pages: Annotated[str, Form(max_length=10)] = "",
+        me: Visit = Depends(visit),
+    ) -> Response:
         profile, key, view = find_job(http, me, posting_id)
         if job_card(me.engine, profile.id, key) is None:
             raise HTTPException(404)
         problem = None
         try:
-            request(me.engine, profile.id, key, clock(), clicked_region(http.query_params))
+            length = int(pages) if pages in ("1", "2") else None
+            region = clicked_region(http.query_params)
+            request(me.engine, profile.id, key, clock(), region, length)
         except CannotTailor as exc:
             problem = str(exc)
         if http.headers.get("HX-Request") != "true":  # no JavaScript

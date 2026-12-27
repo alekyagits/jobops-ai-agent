@@ -307,7 +307,9 @@ def test_a_posting_without_a_date_counts_from_when_it_was_first_seen(
 
 def test_the_form_keeps_what_was_chosen(client: TestClient) -> None:
     html = client.get("/?role=DevOps/SRE&score=60").text
-    assert re.findall(r'<option value="([^"]+)" selected>', html) == ["DevOps/SRE", "60"]
+    # each job has a list of its own for the length of the resume
+    chosen = re.findall(r'<option value="([^"]+)" selected>', html.split('name="pages"')[0])
+    assert chosen == ["DevOps/SRE", "60"]
 
 
 def test_no_match_says_so(client: TestClient) -> None:

@@ -435,9 +435,12 @@ contact lines, the posting and your experience bank, and answers with one JSON o
 - puts back your name, contact details, employers, dates, education and certifications, and
   notes each field it put back;
 - sends back a resume with a number or skill that is not in your base resume or bank;
-- fits the spacing so the resume fills the pages set by `resume.pages` in your profile (1 or
-  2, default 2). One that is too long or too short is sent back once; if your facts cannot
-  fill the pages, it is saved with a warning.
+- compares the tools the job names with your experience bank and base resume, and has the
+  resume filled with the facts that prove the shared ones first. Nothing waits for you, and a
+  tool that is only in the job stays off the resume. The page of the job lists all three kinds;
+- fits the spacing so the resume fills the 1 or 2 pages you pick beside **Tailor resume**. The
+  choice starts at `resume.pages` in your profile (default 2). One that is too long or too short
+  is sent back once; if your facts cannot fill the pages, it is saved with a warning.
 
 The India or USA button you are on when you choose **Tailor resume** decides the format, and it
 stays with that resume ([ADR 0019](docs/adr/0019-the-country-view-decides-the-resume-format.md)).

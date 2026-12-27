@@ -553,6 +553,7 @@ async def test_a_role_resume_is_tailored_over_mcp(
         too_far = await client.call_tool("get_role_tailoring_task", {**names, "part": 4})
         assert too_far.is_error and "has 3 parts" in str(too_far.content)
         assert task["pages"] == 2 and "never estimate" in task["how_to_work"]
+        assert task["job_matches"].keys() == {"in_both", "missing"}
         assert task["country"] == "India" and "United States" not in task["how_to_work"]
 
         arguments = {

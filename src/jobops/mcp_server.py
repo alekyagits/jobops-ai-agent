@@ -145,9 +145,16 @@ problems, fix exactly those and submit once more. If it says the resume is too l
 short, change it as it says and submit again, once.
 
 These JobOps rules come before the length and layout rules in system_prompt:
-- The resume fills the number of `pages` given here. JobOps fits the spacing, so for two pages
-  write about 800 to 1,000 words when the facts allow it, with more bullets and
-  projects. Never pad, repeat or invent to get there.
+- The resume fills the number of `pages` given here; the person picked it. JobOps fits the
+  spacing. For two pages write about 800 to 1,000 words when the facts allow it, with more
+  bullets and projects; a person with one or two jobs gets more bullets per job than
+  system_prompt says. For one page write about 400 to 500 words: only the strongest bullets for
+  this job, and one project at most. Never pad, repeat or invent to get there.
+- `job_matches` was worked out by JobOps. `in_both` lists the tools that the job and the
+  person's own data both name, with the ids of the data_bank entries that prove them. Put every
+  one of them in skills, and fill the resume with the entries that prove them first, before
+  anything else. Do not ask the person first: these facts are theirs already. `missing` lists
+  tools that only the job names: leave them off the resume.
 - Give a number or percentage in every bullet whose facts have one. Ask for the missing ones
   in questions_for_candidate; never estimate.
 - A tool or service the job asks for goes in only if the base resume or the bank has it. List
@@ -435,6 +442,7 @@ def create_server(
             "parts": parts,
             "pages": task.context["pages"],
             "country": REGIONS[task.context["region"]].country,
+            "job_matches": task.context["matches"],
             "how_to_work": ROLE_SESSION + COUNTRY_RULES[task.context["region"]],
             "system_prompt": task.instructions,
             "output_schema": task.result_schema,

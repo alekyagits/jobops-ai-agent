@@ -16,7 +16,7 @@
   <span class="busy">Tailoring your resume&hellip;</span>
   {% else %}
   {% if made and made.state == "done" %}<a class="ready" href="/jobs/{{ job.posting_id }}/role-resume.pdf?{{ {'profile': profile.slug} | urlencode }}" target="_blank" rel="noopener" aria-label="Open the tailored resume: {{ job.title }}">{% if short %}{{ icon("page") }}Resume ready{% else %}Resume PDF{% endif %}</a>{% endif %}
-  {% if not job.closed %}{{ ask("Tailor again" if again else "Tailor resume", "quiet" if short or (made and made.state == "done") else "") }}{% endif %}
+  {% if not job.closed %}<select name="pages" aria-label="Length of the resume: {{ job.title }}">{% for n in (1, 2) %}<option value="{{ n }}"{% if n == tailor_pages[job.posting_id] %} selected{% endif %}>{{ n }} page{{ "s" if n > 1 }}</option>{% endfor %}</select>{{ ask("Tailor again" if again else "Tailor resume", "quiet" if short or (made and made.state == "done") else "") }}{% endif %}
   {% if made and made.state == "failed" %}<span class="problem">No resume yet: {{ made.problem }}</span>{% endif %}
   {% endif %}
 </span>
