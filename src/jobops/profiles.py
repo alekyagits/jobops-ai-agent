@@ -63,6 +63,8 @@ PROFILES_DIR = Path("profiles")
 EXAMPLE = "example.yaml"
 #: ``Profile.source_file`` of a profile that its person made on the web (``jobops.details``)
 WEB = "web"
+#: How the ids of entries start that a person told the chat (``jobops.new_facts``)
+FROM_CHAT = "chat-"
 
 
 def editable(profiles: Iterable[Profile]) -> Profile | None:
@@ -419,21 +421,34 @@ def _sync_one(s: Session, path: Path, pf: ProfileFile, user_id: int, report: Syn
         report.unchanged_profiles.append(spec.id)
 
     _sync_base_resumes(s, path, pf, profile_id, report)
-    added, updated, removed = sync_bank(s, profile_id, pf.experience_bank)
+    added, updated, removed = sync_bank(s, profile_id, pf.experience_bank, keep_chat=True)
     report.added += added
     report.updated += updated
     report.removed += removed
 
 
-def sync_bank(s: Session, profile_id: int, bank: ExperienceBank) -> tuple[int, int, int]:
-    """Make the stored bank equal to this one; returns how many were added, updated, removed."""
+def sync_bank(
+    s: Session, profile_id: int, bank: ExperienceBank, keep_chat: bool = False
+) -> tuple[int, int, int]:
+    """Make the stored bank equal to this one; returns how many were added, updated, removed.
+    ``keep_chat`` leaves what the person told the chat: a file does not know about it."""
     added = updated = 0
     wanted = {row["entry_id"]: row for row in entries(bank)}
     existing = {
         e.entry_id: e
         for e in s.scalars(select(ExperienceEntry).where(ExperienceEntry.profile_id == profile_id))
     }
-    gone = [entry_id for entry_id in existing if entry_id not in wanted]
+    texts = {row["text"].casefold() for row in wanted.values()}
+
+    def stays(e: ExperienceEntry) -> bool:
+        return (
+            keep_chat
+            and e.entry_id.startswith(FROM_CHAT)
+            and (e.parent_entry_id is None or e.parent_entry_id in wanted)
+            and e.text.casefold() not in texts  # the file has it by now
+        )
+
+    gone = [i for i, e in existing.items() if i not in wanted and not stays(e)]
     if gone:
         s.execute(
             delete(ExperienceEntry).where(

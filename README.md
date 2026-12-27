@@ -482,8 +482,11 @@ It makes one resume at a time. A job whose role has no base resume uses the one 
 The page of a job with a tailored resume has **Change this resume**. Write what you want, such as
 "make the summary shorter", and the same helper has it answered. You see the old and the new
 lines, and nothing changes until you choose **Apply**. The chat knows the job, that resume, your
-base resume and your experience bank, and each job keeps its own conversation. It refuses a number
-or skill your data does not have, as tailoring does
+base resume and your experience bank, and each job keeps its own conversation.
+
+It can learn something new too: "I also know Cassandra", or "at Example Corp I moved 12 reports to
+Grafana". **Apply** then saves it to your experience bank as well, for every later resume. A
+number or skill that neither your data nor your messages have is refused
 ([ADR 0020](docs/adr/0020-a-chat-changes-a-tailored-resume.md)).
 
 ## Job list

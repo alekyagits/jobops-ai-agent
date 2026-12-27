@@ -28,13 +28,14 @@
       </details>
       {% endif %}
       {% if m.pages %}
+      {% if m.new_facts %}<p class="notice">JobOps saves the new lines to your experience bank, for your other resumes too. Apply only what is true.</p>{% endif %}
       <form class="actions choose" method="post" hx-target="#chat-log" hx-swap="outerHTML">
         <button class="primary" formaction="{{ chat_url(m.id, 'apply') }}" hx-post="{{ chat_url(m.id, 'apply') }}">Apply</button>
         <button formaction="{{ chat_url(m.id, 'discard') }}" hx-post="{{ chat_url(m.id, 'discard') }}">Discard</button>
         <span class="meta">{{ m.pages }} page{{ "s" if m.pages != 1 }} after this change</span>
       </form>
       {% else %}
-      <p class="meta">{{ {"applied": "Applied to your resume", "discarded": "Discarded", "replaced": "Continued in a later change", "outdated": "No longer open: the resume changed since"}[m.decision] }}</p>
+      <p class="meta">{{ {"applied": "Applied to your resume" ~ (", and saved to your experience bank" if m.new_facts else ""), "discarded": "Discarded", "replaced": "Continued in a later change", "outdated": "No longer open: the resume changed since"}[m.decision] }}</p>
       {% endif %}
       {% endif %}
     </li>
