@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import ExperienceEntry, Posting, Profile, RoleResume
@@ -168,6 +168,35 @@ def test_the_dates_stay_beside_a_long_title() -> None:
     assert "Computer Science" in line
 
 
+def test_a_us_resume_has_its_own_order() -> None:
+    project = {"name": "Homelab", "tech": ["k3s"], "link": "", "bullets": ["Runs 3 services."]}
+    school = {
+        "degree": "M.S.",
+        "field": "Computer Science",
+        "institution": "Example University",
+        "location": "",
+        "start_date": "Aug 2021",
+        "end_date": "May 2023",
+        "score": "GPA: 3.9",
+    }
+    paper = {"name": "Example Associate", "issuer": "Example Org", "date": "", "credential_id": ""}
+    full = {**RESUME, "projects": [project], "education": [school],
+            "certifications": [paper, {**paper, "name": "Example Expert"}]}  # fmt: skip
+    us, india = read(render_role(full, 1, US)), read(render_role(full, 1))
+    parts = ("Summary", "Experience", "Projects", "Skills", "Certifications", "Education")
+    assert sorted(parts, key=us.index) == list(parts)
+    assert india.index("Skills") < india.index("Experience")
+    # the title is the person's own, right under the name
+    assert us.startswith("Asha Example Engineer") and "Engineer | Example Corp" in us
+    assert "Example Associate, Example Org | Example Expert, Example Org" in us
+    assert "M.S., Computer Science | Example University | GPA: 3.9" in us
+
+
+def test_nothing_in_a_us_resume_acts_as_markup() -> None:
+    odd = {**RESUME, "summary": "Cut *cost* by 5% #pagebreak() $x$ @me <end>"}
+    assert "Cut *cost* by 5% #pagebreak() $x$ @me <end>" in read(render_role(odd, 1, US))
+
+
 def test_letter_pages_are_filled_too() -> None:
     long = {**RESUME, "experience": [{**RESUME["experience"][0],
             "bullets": RESUME["experience"][0]["bullets"] * 60}]}  # fmt: skip
@@ -231,4 +260,11 @@ def test_the_page_and_the_pdf_of_a_us_job(saved: Engine) -> None:
         pdf = client.get(f"/jobs/{ids[place]}/role-resume.pdf?profile=example")
         assert pages(pdf.content) == [size]
         page = client.get(f"/jobs/{ids[place]}?profile=example").text
-        assert ("US format on Letter paper" in page) == (size == LETTER)
+        assert ("US format" in page, "Indian format" in page) == (size == LETTER, size == A4_SIZE)
+    # the country that was chosen for a resume decides, and stays with it
+    with Session(saved) as s:
+        s.execute(update(RoleResume).where(RoleResume.posting_id == ids[PUNE]).values(region="us"))
+        s.commit()
+    pdf = client.get(f"/jobs/{ids[PUNE]}/role-resume.pdf?profile=example")
+    assert pages(pdf.content) == [LETTER]
+    assert client.get("/resumes?profile=example").text.count("US format") == 2

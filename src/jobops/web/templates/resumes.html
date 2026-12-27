@@ -27,7 +27,7 @@
       <th scope="row"><a href="/jobs/{{ r.posting_id }}?{{ query }}">{{ r.title }}</a><span class="meta">{{ r.company }}{% if r.closed %}. The company no longer lists this job{% endif %}</span></th>
       <td>{{ r.kind }}</td>
       <td><time datetime="{{ r.made_at.isoformat() }}">{{ day(r.made_at) }}</time></td>
-      <td>{% if r.ok %}<a href="/jobs/{{ r.posting_id }}/{{ r.path }}?{{ query }}" target="_blank" rel="noopener" aria-label="Open the PDF: {{ r.title }}, {{ r.company }}">Open the PDF</a>{% if r.pages %}<span class="meta">{{ r.pages }} page{{ "s" if r.pages != 1 }}</span>{% endif %}{% else %}<span class="meta">None made: see the job</span>{% endif %}</td>
+      <td>{% if r.ok %}<a href="/jobs/{{ r.posting_id }}/{{ r.path }}?{{ query }}" target="_blank" rel="noopener" aria-label="Open the PDF: {{ r.title }}, {{ r.company }}">Open the PDF</a>{% if r.pages %}<span class="meta">{{ r.pages }} page{{ "s" if r.pages != 1 }}{% if r.format %}, {{ r.format }}{% endif %}</span>{% endif %}{% else %}<span class="meta">None made: see the job</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>

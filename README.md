@@ -439,11 +439,13 @@ contact lines, the posting and your experience bank, and answers with one JSON o
   2, default 2). One that is too long or too short is sent back once; if your facts cannot
   fill the pages, it is saved with a warning.
 
-The PDF follows the job's country. For a job in the United States it is on Letter paper, with
-your city and state only, a US phone number as (512) 555-0100, American spelling, and no
-notice period, date of birth or other personal details. For India it is on A4, as your details
-are written. A job in both countries takes the country of your profile. The page of the job
-says when a resume is in the US format.
+The India or USA button you are on when you choose **Tailor resume** decides the format, and it
+stays with that resume ([ADR 0019](docs/adr/0019-the-country-view-decides-the-resume-format.md)).
+Without a button, the job's country counts, and for a job in both countries that of your profile.
+A US resume is on Letter paper in its own layout, with Experience first, your city and state only,
+a US phone number as (512) 555-0100, American spelling, and no notice period, date of birth or
+other personal details. An Indian one is on A4, as your details are written. The page of the job
+says which format a resume has.
 
 The PDF has one column and standard headings. The match report, possible knockouts,
 questions for you and the change log are on the job's card, never in the PDF.

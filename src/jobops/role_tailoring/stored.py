@@ -25,7 +25,7 @@ class SavedRoleResume:
     model: str
     created_at: datetime
     filename: str
-    style: Style  # of the job's country
+    style: Style  # of the country it was made for
 
 
 def find_role_resume(engine: Engine, profile_id: int, posting_id: int) -> SavedRoleResume | None:
@@ -54,5 +54,5 @@ def find_role_resume(engine: Engine, profile_id: int, posting_id: int) -> SavedR
             model=saved.model,
             created_at=saved.created_at,
             filename=f"{ascii_name(name)}-{ascii_name(company)}-{saved.role}.pdf",
-            style=style_for(places, own),
+            style=style_for(places, own, saved.region),
         )

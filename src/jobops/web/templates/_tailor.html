@@ -2,7 +2,7 @@
    asks again every few seconds. `view` says where it is shown; `tailor` holds the progress. #}
 {% from "_icon.html" import icon %}
 {% set made = tailor.get(job.posting_id) %}
-{% set url = tailor_url(job.posting_id, view) %}
+{% set url = tailor_url(job.posting_id, view, job.region | default(none)) %}
 {% set again = made and made.state in ("done", "failed") %}
 {% set short = view == "row" %}
 {% macro ask(text, style="") -%}

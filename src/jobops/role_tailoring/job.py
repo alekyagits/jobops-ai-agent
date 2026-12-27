@@ -28,12 +28,19 @@ from sqlalchemy import Engine, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import BaseResume, ExperienceEntry, Posting, Profile, RoleResume
+from jobops.db.models import (
+    BaseResume,
+    ExperienceEntry,
+    Posting,
+    Profile,
+    RoleResume,
+    TailorRequest,
+)
 from jobops.llm import Author, LLMJob, ResultRejected, UnknownTask
 from jobops.postings.area import own_regions
 from jobops.postings.work_rules import job_rules
 from jobops.profiles import ResumeDetails
-from jobops.resume_style import style_for
+from jobops.resume_style import STYLES, format_region
 from jobops.role_tailoring.guards import Locked, guard
 from jobops.role_tailoring.inputs import data_bank, job_description, strip_contacts, user_message
 from jobops.role_tailoring.prompts import (
@@ -153,8 +160,9 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 data_bank(bank),
             )
             pages = ResumeDetails.model_validate(profile.resume).pages
+            region = self._region(s, profile, posting)
         self._forget(key)  # a new task starts with its retries unused
-        return {"role": role, "message": message, "pages": pages}
+        return {"role": role, "message": message, "pages": pages, "region": region}
 
     def save(self, key: str, result: RoleAnswer, author: Author) -> None:
         posting_id, role = split_key(key)
@@ -172,6 +180,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 )
             pages: int | None = None
             restored: list[str] = []
+            region = self._region(s, profile, posting)
             if data["status"] == "ok":
                 bank = s.scalars(
                     select(ExperienceEntry).where(ExperienceEntry.profile_id == profile.id)
@@ -187,15 +196,13 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
                 if checked.problems:
                     self._send_back(key, result.raw, checked.problems)
                 restored = checked.restored
-                fitted = fit(
-                    data["resume"], details.pages, style_for(posting.locations, profile.locations)
-                )
+                fitted = fit(data["resume"], details.pages, STYLES[region])
                 pages = fitted.pages
                 if pages > details.pages:
                     self._too_long_once(key, pages, details.pages)
                 if fitted.last_page < MIN_FILL:
                     data["warnings"].append(self._too_short_once(key, fitted, details.pages))
-            self._store(s, profile, posting, role, data, restored, pages, author)
+            self._store(s, profile, posting, role, data, restored, pages, region, author)
             s.commit()
         self._forget(key)
         for where in restored:
@@ -223,6 +230,17 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             )
         return base
 
+    @staticmethod
+    def _region(s: Session, profile: Profile, posting: Posting) -> str:
+        """The country whose format the resume gets: the one the person was looking at when
+        they asked for it, or else the job's."""
+        chosen = s.scalar(
+            select(TailorRequest.region).where(
+                TailorRequest.profile_id == profile.id, TailorRequest.posting_id == posting.id
+            )
+        )
+        return chosen if chosen in STYLES else format_region(posting.locations, profile.locations)
+
     def _store(
         self,
         s: Session,
@@ -232,6 +250,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
         data: dict[str, Any],
         restored: list[str],
         pages: int | None,
+        region: str,
         author: Author,
     ) -> None:
         values: dict[str, Any] = {
@@ -240,6 +259,7 @@ class RoleTailorJob(LLMJob[RoleAnswer]):
             "resume": data["resume"] if data["status"] == "ok" else {},
             "extras": {**{k: data[k] for k in EXTRAS}, "restored": restored},
             "pages": pages,
+            "region": region,
             "agent": author.agent,
             "model": author.model,
             "created_at": self._clock(),
