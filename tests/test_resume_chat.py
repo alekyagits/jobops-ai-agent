@@ -356,6 +356,8 @@ def test_a_conversation_on_the_page(db: Engine, client: TestClient) -> None:
     page = f"/jobs/{ids(db)[1]}"
     url = f"{page}/chat?profile=example"
     assert client.get(url).status_code == 404
+    unknown = client.post("/jobs/999999999/chat?profile=example", data={"words": "x"}, headers=OWN)
+    assert unknown.status_code == 404
     assert "Change this resume" in client.get(page).text
     shown = client.post(url, data={"words": "Make it <b>short</b>"}, headers=HTMX).text
     assert "Make it &lt;b&gt;short&lt;/b&gt;" in shown and 'hx-trigger="every 2s"' in shown

@@ -24,6 +24,7 @@ from jobops.resume_chat import (
     discard,
     messages,
 )
+from jobops.scoring.card import job_card
 from jobops.scoring.ranking import ProfileChoice
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.visit import Visit, visits
@@ -56,6 +57,13 @@ def chat_router(
             raise HTTPException(404)
         return int(value)
 
+    def find_job(me: Visit, posting_id: str) -> int:
+        """The job, when this person can see it. Others do not exist for them."""
+        job = number(posting_id)
+        if job_card(me.engine, me.chosen.id, job) is None:
+            raise HTTPException(404)
+        return job
+
     def part(
         http: Request, me: Visit, job: int, problem: str = "", words: str = "", sent: bool = False
     ) -> Response:
@@ -73,7 +81,7 @@ def chat_router(
 
     @router.get("/jobs/{posting_id}/chat")
     def log(http: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
-        job = number(posting_id)
+        job = find_job(me, posting_id)
         if not messages(me.engine, me.chosen.id, job, clock()):
             raise HTTPException(404)
         return part(http, me, job)
@@ -85,7 +93,7 @@ def chat_router(
         words: Annotated[str, Form(max_length=20_000)] = "",
         me: Visit = Depends(visit),
     ) -> Response:
-        job, problem = number(posting_id), ""
+        job, problem = find_job(me, posting_id), ""
         try:
             ask(me.engine, me.chosen.id, job, words, clock())
         except CannotChat as exc:
@@ -102,7 +110,7 @@ def chat_router(
     def decide(  # pyright: ignore[reportUnusedFunction]
         http: Request, posting_id: str, turn_id: str, choice: str, me: Visit = Depends(visit)
     ) -> Response:
-        job, turn, problem = number(posting_id), number(turn_id), ""
+        job, turn, problem = find_job(me, posting_id), number(turn_id), ""
         try:
             if choice == "apply":
                 apply(me.engine, me.chosen.id, job, turn, clock())

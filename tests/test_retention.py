@@ -136,6 +136,7 @@ def test_tracking_tables_are_found_in_the_catalog(tracker: Engine) -> None:
     # posting_source and prescore are owned; eval labels (JOB-39) track, like applications
     assert refs == [
         ("application", "posting_id"),
+        ("chat_turn", "posting_id"),
         ("eval_label", "posting_id"),
         ("job_note", "posting_id"),
         ("role_resume", "posting_id"),
