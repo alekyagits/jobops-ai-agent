@@ -1,0 +1,6 @@
+<form class="say" id="chat-form" method="post" action="{{ chat_url() }}" hx-post="{{ chat_url() }}" hx-target="#chat-log" hx-swap="outerHTML" hx-disabled-elt="find button"{% if new_form %} hx-swap-oob="true"{% endif %}>
+  {% if chat_problem %}<p class="notice" role="alert">{{ chat_problem }}</p>{% endif %}
+  <label for="chat-words">Your message</label>
+  <textarea id="chat-words" name="words" rows="3" maxlength="{{ longest_message }}" required placeholder="Make the summary shorter, and put the Terraform point first">{{ chat_words }}</textarea>
+  <p class="actions"><button class="primary">Send</button></p>
+</form>

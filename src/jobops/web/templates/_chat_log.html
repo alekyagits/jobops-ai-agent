@@ -1,0 +1,45 @@
+{# The conversation. While a message is being answered, it asks for itself again. #}
+{% set last = messages[-1] if messages else none %}
+<div id="chat-log" aria-live="polite"{% if last and last.active %} hx-get="{{ chat_url() }}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"{% endif %}>
+  {% if messages %}
+  <ol class="talk">
+    {% for m in messages %}
+    <li class="mine"><span class="who">You</span><p>{{ m.asked }}</p></li>
+    <li class="theirs"><span class="who">JobOps</span>
+      {% if m.active %}
+      <p class="busy">{{ "Sent, waiting for the helper" if m.state == "waiting" else "Working on it" }}&hellip;</p>
+      {% if m.no_helper %}<p class="notice">Nothing is answering. Start the helper on your computer: <code>{{ helper_command }}</code></p>{% endif %}
+      {% elif m.state == "failed" %}
+      <p class="problem">{{ m.problem }}</p>
+      {% else %}
+      <p>{{ m.answer }}</p>
+      {% endif %}
+      {% if m.pages or m.decision %}
+      {% if m.changes %}
+      <details class="change"{% if m.pages %} open{% endif %}>
+        <summary>{{ m.changes | length }} change{{ "s" if m.changes | length != 1 }}</summary>
+        <dl>
+          {% for c in m.changes %}
+          <dt>{{ c.section }}</dt>
+          {% for line in c.before %}<dd class="old"><del>{{ line }}</del></dd>{% endfor %}
+          {% for line in c.after %}<dd class="new"><ins>{{ line }}</ins></dd>{% endfor %}
+          {% endfor %}
+        </dl>
+      </details>
+      {% endif %}
+      {% if m.pages %}
+      <form class="actions choose" method="post" hx-target="#chat-log" hx-swap="outerHTML">
+        <button class="primary" formaction="{{ chat_url(m.id, 'apply') }}" hx-post="{{ chat_url(m.id, 'apply') }}">Apply</button>
+        <button formaction="{{ chat_url(m.id, 'discard') }}" hx-post="{{ chat_url(m.id, 'discard') }}">Discard</button>
+        <span class="meta">{{ m.pages }} page{{ "s" if m.pages != 1 }} after this change</span>
+      </form>
+      {% else %}
+      <p class="meta">{{ {"applied": "Applied to your resume", "discarded": "Discarded", "replaced": "Continued in a later change", "outdated": "No longer open: the resume changed since"}[m.decision] }}</p>
+      {% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</div>
+{% if new_form %}{% include "_chat_form.html" %}{% endif %}

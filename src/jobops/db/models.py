@@ -799,6 +799,48 @@ class TailorRequest(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+CHAT_DECISIONS = ("applied", "discarded", "replaced")
+
+
+class ChatTurn(Base):
+    """One message in the chat about a tailored resume, with its answer (JOB-143, ADR 0020).
+
+    ``proposal`` is the whole changed resume and ``changes`` what differs, for the person to
+    read. It is only a proposal: the resume changes when ``decision`` becomes ``applied``.
+    ``based_on`` is when the resume it started from was made.
+    """
+
+    __tablename__ = "chat_turn"
+    __table_args__ = (
+        Index("ix_chat_turn_profile_id_posting_id", "profile_id", "posting_id"),
+        Index("ix_chat_turn_posting_id", "posting_id"),
+        # One message at a time for each job
+        Index(
+            "uq_chat_turn_active",
+            "profile_id",
+            "posting_id",
+            unique=True,
+            postgresql_where=text("state IN ('waiting', 'working')"),
+        ),
+        CheckConstraint(_in("state", TAILOR_STATES), name="state"),
+        CheckConstraint(_in("decision", CHAT_DECISIONS), name="decision"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="CASCADE"))
+    asked: Mapped[str] = mapped_column(Text)
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None] = mapped_column(Text)
+    answer: Mapped[str | None] = mapped_column(Text)
+    proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    changes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    based_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision: Mapped[str | None] = mapped_column(String(16))
+
+
 EVAL_LABELS = ("good", "maybe", "bad")
 
 

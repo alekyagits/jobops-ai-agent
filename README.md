@@ -477,6 +477,15 @@ account menu and starts a helper with `make tailor-helper KEY=1`, which asks for
 It makes one resume at a time. A job whose role has no base resume uses the one of a close role
 (Developer and Software Engineer, DevOps and SRE); without that, the button says what is missing.
 
+### Change a tailored resume in a chat
+
+The page of a job with a tailored resume has **Change this resume**. Write what you want, such as
+"make the summary shorter", and the same helper has it answered. You see the old and the new
+lines, and nothing changes until you choose **Apply**. The chat knows the job, that resume, your
+base resume and your experience bank, and each job keeps its own conversation. It refuses a number
+or skill your data does not have, as tailoring does
+([ADR 0020](docs/adr/0020-a-chat-changes-a-tailored-resume.md)).
+
 ## Job list
 
 http://127.0.0.1:8000 lists a profile's open postings, best first. The score is the agent
