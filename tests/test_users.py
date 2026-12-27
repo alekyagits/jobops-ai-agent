@@ -17,14 +17,16 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, delete, select, text, update
+from sqlalchemy import Engine, create_engine, delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
 
+from jobops import resume_chat
 from jobops.db.models import (
     AgentScore,
     Base,
     BaseResume,
+    ChatTurn,
     EvalResult,
     JobEmail,
     JobEmailCandidate,
@@ -85,6 +87,7 @@ PERSONAL = {
     "tailored_output",
     "role_resume",
     "tailor_request",
+    "chat_turn",
     "eval_label",
     "job_email",
     "job_email_candidate",
@@ -126,6 +129,7 @@ class People:
             users = {u.name: u.id for u in s.scalars(select(User))}
             self.profiles = {p.slug: p.id for p in s.scalars(select(Profile))}
             self.jobs = {p.title: p.id for p in s.scalars(select(Posting))}
+            self.turn = s.scalar(select(func.max(ChatTurn.id))) or 1
             self.emails = {e.subject: e.id for e in s.scalars(select(JobEmail))}
         self.asha, self.bela = users["owner"], users["bela"]
         self.as_asha = engine_for(system, self.asha)
@@ -217,6 +221,7 @@ def fill(p: People) -> None:
                     extras={"warnings": [MARK], "match_report": {}},
                 ),
                 TailorRequest(**by, role="sre", state="waiting", requested_at=NOW),
+                ChatTurn(**by, asked=MARK, state="waiting", asked_at=NOW),
                 EvalResult(
                     profile_id=asha,
                     labelled=1,
@@ -289,6 +294,8 @@ def every_request(p: People) -> list[tuple[str, str]]:
         "action": ["save", "skip", "applied", "undo", "retract"],
         "name": ["owner"],
         "request_id": ["1"],
+        "turn_id": [str(p.turn)],
+        "choice": ["apply", "discard"],
     }
     app = FastAPI()
     app.include_router(jobs_router(p.system))
@@ -421,6 +428,8 @@ def test_a_helper_takes_only_its_owners_requests(people: People) -> None:
     assert take(people.as_bela, NOW) is None
     task = take(people.as_asha, NOW)
     assert task is not None and task.profile == "asha"
+    assert resume_chat.take(people.as_bela, NOW) is None
+    assert resume_chat.take(people.as_asha, NOW) is not None
 
 
 # --- the code, without the database's rules ---------------------------------------------

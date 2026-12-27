@@ -58,6 +58,7 @@ from jobops.settings import get_settings
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
 from jobops.web.agent import agent_router, helper_command
+from jobops.web.chat import chat_part, chat_router
 from jobops.web.companies import company_tone
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.password import password_router
@@ -713,6 +714,7 @@ def jobs_router(
                 ),
                 "tailored": find_tailored(me.engine, profile.id, card.job.posting_id),
                 "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
+                **chat_part(me.engine, profile, card.job.posting_id, clock()),
                 "role_resume": find_role_resume(me.engine, profile.id, card.job.posting_id),
                 "role_pdf_url": address(
                     f"/jobs/{card.job.posting_id}/role-resume.pdf", profile, {}, 1
@@ -831,6 +833,7 @@ def jobs_router(
     router.include_router(agent_router(system, templates, clock))
     router.include_router(start_router(system, templates, clock))
     router.include_router(tailor_router(system, templates, clock))
+    router.include_router(chat_router(system, templates, clock))
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])
     def act(request: Request, posting_id: str, action: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]

@@ -1440,3 +1440,25 @@ summary::marker { color: var(--muted); }
 .card-box > :last-child { margin-bottom: 0; }
 .card-box .secret { display: block; padding: var(--space-3); overflow-wrap: anywhere; user-select: all; font-size: 1rem; }
 .record { display: grid; gap: var(--space-2); list-style: none; font-size: var(--step--1); }
+
+/* --- the chat about a resume ------------------------------------------------------------ */
+.talk { display: grid; gap: var(--space-3); margin: var(--space-4) 0 !important; padding: 0 !important; list-style: none; }
+.talk > li { max-width: 46rem; margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.talk > .mine { justify-self: end; border-color: var(--tint-line); background: var(--tint); }
+.talk > .theirs { justify-self: stretch; }
+.talk .who { display: block; color: var(--muted); font-size: var(--step--1); font-weight: 600; }
+.talk p { margin: var(--space-1) 0 0; white-space: pre-line; }
+.talk .busy { color: var(--accent-strong); font-weight: 600; }
+.talk .busy::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: var(--space-2); border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite alternate; }
+.talk .problem { color: var(--error); }
+.talk .change { margin-top: var(--space-3); }
+.talk dl, .talk dd { margin: 0; }
+.talk dt { margin-top: var(--space-3); font-size: var(--step--1); font-weight: 600; }
+.talk dd { margin-top: var(--space-1); padding: var(--space-1) var(--space-3); border-left: 3px solid var(--line); }
+.talk dd.old { border-color: var(--error); color: var(--muted); }
+.talk dd.new { border-color: var(--accent); background: var(--tint); }
+.talk ins { text-decoration: none; }
+.talk .choose { align-items: center; margin-top: var(--space-3); }
+.say label { display: block; font-weight: 600; }
+.say textarea { display: block; width: 100%; margin: var(--space-1) 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--control); border-radius: var(--radius-small); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+@media (prefers-reduced-motion: reduce) { .talk .busy::before { animation: none; } }
