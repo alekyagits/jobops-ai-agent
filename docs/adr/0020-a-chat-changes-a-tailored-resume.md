@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-27
-- **Jira:** JOB-143
+- **Jira:** JOB-143, JOB-144
 
 ## Context
 
@@ -22,6 +22,11 @@ leaving JobOps for an agent session and explaining the job and the resume there 
   tailored resume. A refused answer goes back once.
 - The result is a proposal. The page shows every line that differs, and the resume changes only
   when the person applies it. A message sent before that continues from the open proposal.
+- What the person says about their own work can become a fact: a skill, or a point of a job or
+  project they have. JobOps refuses a skill or number that is not in the person's own messages,
+  so a job description cannot add one. Applying the change saves the fact to the experience
+  bank, and to the draft of My details, which would delete it otherwise. The jobs are then
+  scored again.
 - One message at a time for each job, answered within five minutes or marked as failed.
 
 ## Consequences
@@ -29,8 +34,10 @@ leaving JobOps for an agent session and explaining the job and the resume there 
 - An answer takes one step of the agent, about ten seconds in a trial.
 - Nothing answers while the helper is not running. The page says so after 20 seconds.
 - The checks know numbers and skills, not meaning. The person still has to read the change.
-- A new fact cannot come in through the chat yet: it has to be in the person's data first
-  (JOB-144).
+- JobOps cannot know whether a fact is true. The page says to apply only what is.
+- `make profiles` keeps the facts of a profile that lives in a file, although the file does not
+  have them. They go away under My details.
+- A new job, project, degree or certificate still goes under My details.
 - Only `jobops.tailor_helper` knows how the agent is started. A model API can take that place
   later without changing the chat.
 

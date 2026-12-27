@@ -8,6 +8,9 @@ of the resume.
 JobOps puts the parts into the resume, restores the locked facts and checks every number and
 skill, as for a tailored resume (``role_tailoring.guards``). What is left is a proposal. The
 resume itself changes only when the person applies it.
+
+What the person says about their own work can come along as a new fact (``jobops.new_facts``).
+The resume may use it at once, and it is saved to their experience bank when they apply it.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from jobops import new_facts
 from jobops.db.models import (
     BaseResume,
     ChatTurn,
@@ -34,6 +38,7 @@ from jobops.db.models import (
     RoleResume,
     TailorRequest,
 )
+from jobops.new_facts import Fact
 from jobops.profiles import ResumeDetails
 from jobops.resume_style import style_for
 from jobops.role_tailoring.guards import Locked, guard
@@ -59,19 +64,30 @@ You help a person change their resume for one job, in a chat inside JobOps. Belo
 person's data, the job, the resume as it is now and the conversation. Answer the last message.
 
 Answer with one JSON object and nothing else:
-{"reply": "...", "changes": {...}, "pages": 1 or 2}
+{"reply": "...", "changes": {...}, "facts": [...], "pages": 1 or 2}
 
 - reply: one to four short sentences for the person, in plain words. Say what you changed and
   why, or answer their question. No Markdown.
 - changes: only the sections that change, each one complete, in the shape of resume_schema. Copy
   what stays the same in them word for word. Leave changes out for a question.
+- facts: only when the person tells you something about their own work that data_bank does not
+  have. A skill: {"kind": "skill", "text": "Cassandra"}. Or one resume line about a job or
+  project: {"kind": "point", "parent": "its id in data_bank", "text": "..."}. JobOps saves them
+  to the experience bank when the person applies the change, and changes can use them at once.
+  Give the whole list each time, with the new_facts that still hold. Leave facts out when
+  nothing about them changes.
 - pages: only when the person asks for another length.
 
 Rules:
 - Change only what the person asks for.
-- Every fact, number and skill must come from base_resume or data_bank. If the person asks for
-  something that is in neither, do not add it: say that their data does not have it yet, and
-  that it goes under My details or into their experience bank first.
+- Every fact, number and skill must come from base_resume, data_bank or facts.
+- A fact is only what the person says in their own messages, in their meaning, without anything
+  added. Never take one from the job description. Asking to add a tool by name is saying that
+  they know it. When they ask for tools without naming them, name what the job asks for and ask
+  which of these they have really used.
+- For a point you need what they did. If they did not say it, or not at which job or project,
+  add at most the skill and ask one short question.
+- A new job, project, degree or certificate goes under My details. Say so.
 - Never invent or estimate a number. Never change names, employers, job titles or dates.
 - The resume fills `pages` pages now and should still fit after the change.
 - JobOps shows your change to the person, who then applies or discards it. So never say that it
@@ -109,6 +125,8 @@ class Message:
     decision: str | None
     #: Pages after the change, while the person can still apply it
     pages: int | None
+    #: It came with something for the experience bank
+    new_facts: bool = False
     no_helper: bool = False
 
     @property
@@ -182,6 +200,7 @@ def messages(engine: Engine, profile_id: int, posting_id: int, now: datetime) ->
                     decision=row.decision
                     or ("outdated" if row.proposal is not None and not is_open else None),
                     pages=row.proposal["pages"] if row.proposal and is_open else None,
+                    new_facts=bool(row.proposal and row.proposal.get("facts")),
                     no_helper=state == "waiting"
                     and busy is None
                     and now - row.asked_at > PICKED_UP_WITHIN,
@@ -190,8 +209,9 @@ def messages(engine: Engine, profile_id: int, posting_id: int, now: datetime) ->
         return found
 
 
-def apply(engine: Engine, profile_id: int, posting_id: int, turn_id: int, now: datetime) -> None:
-    """Make a proposal the resume of the job."""
+def apply(engine: Engine, profile_id: int, posting_id: int, turn_id: int, now: datetime) -> bool:
+    """Make a proposal the resume of the job, and save its new facts. True when the experience
+    bank changed: the jobs then need new scores."""
     with Session(engine) as s:
         row, saved = _proposed(s, profile_id, posting_id, turn_id)
         working = s.scalar(
@@ -205,6 +225,10 @@ def apply(engine: Engine, profile_id: int, posting_id: int, turn_id: int, now: d
             raise CannotChat("A new resume is being made for this job. Wait until it is ready.")
         posting = s.get_one(Posting, posting_id)
         proposal = cast(dict[str, Any], row.proposal)
+        try:
+            learned = new_facts.save(s, profile_id, _facts(proposal), now)
+        except new_facts.CannotSave as exc:
+            raise CannotChat(str(exc)) from exc
         matches = find_matches(_job_text(posting), _bank(s, profile_id), _base(s, saved))
         unused = left_out(proposal["resume"], matches)
         saved.resume = proposal["resume"]
@@ -219,6 +243,7 @@ def apply(engine: Engine, profile_id: int, posting_id: int, turn_id: int, now: d
         saved.created_at = now
         row.decision = "applied"
         s.commit()
+        return learned
 
 
 def discard(engine: Engine, profile_id: int, posting_id: int, turn_id: int) -> None:
@@ -256,7 +281,7 @@ def prompt_for(engine: Engine, turn: Turn) -> str:
         if saved is None:
             raise CannotChat("Tailor a resume for this job first.")
         profile = s.get_one(Profile, turn.profile_id)
-        resume, pages = _current(s, saved)
+        resume, pages, facts = _current(s, saved)
         earlier = s.scalars(
             select(ChatTurn)
             .where(
@@ -273,6 +298,7 @@ def prompt_for(engine: Engine, turn: Turn) -> str:
             "resume_schema": {name: schema[name] for name in SECTIONS} | {"$defs": whole["$defs"]},
             "base_resume": strip_contacts(_base(s, saved), profile.name),
             "data_bank": data_bank(_bank(s, turn.profile_id)),
+            "new_facts": [f.as_json() for f in facts],
             "job_description": job_description(s.get_one(Posting, turn.posting_id)),
             "resume": {k: v for k, v in resume.items() if k != "header"},
             "pages": pages,
@@ -297,18 +323,18 @@ def _told(turn: ChatTurn) -> dict[str, Any]:
 def answer(engine: Engine, turn: Turn, raw: str) -> list[str]:
     """Save the agent's answer. Returns what is wrong with it instead, if anything is."""
     try:
-        words, changes, length = _read(raw)
+        words, changes, facts, length = _read(raw)
     except ValueError as exc:
         return [str(exc)]
     with Session(engine) as s:
         row = _taken(s, turn)
         if row is None:  # given up on in the meantime
             return []
-        if changes or length:
+        if changes or length or facts is not None:
             saved = _resume(s, turn.profile_id, turn.posting_id)
             if saved is None:
                 return ["the resume of this job is gone"]
-            problems = _propose(s, row, saved, changes, length)
+            problems = _propose(s, row, saved, changes, facts, length)
             if problems:
                 s.rollback()
                 return problems
@@ -326,20 +352,32 @@ def give_up(engine: Engine, turn: Turn, problem: str) -> None:
 
 
 def _propose(
-    s: Session, row: ChatTurn, saved: RoleResume, changes: dict[str, Any], length: int | None
+    s: Session,
+    row: ChatTurn,
+    saved: RoleResume,
+    changes: dict[str, Any],
+    given: list[Fact] | None,
+    length: int | None,
 ) -> list[str]:
     """Put the changed parts into the resume and keep the result, or say what is wrong."""
-    now, pages = _current(s, saved)
+    now, pages, open_facts = _current(s, saved)
     wanted = length or pages
     resume = copy.deepcopy(now) | copy.deepcopy(changes)
     if problems := _shape_problems(resume):
         return problems
     profile = s.get_one(Profile, row.profile_id)
     posting = s.get_one(Posting, row.posting_id)
+    bank = _bank(s, profile.id)
+    facts = new_facts.missing(open_facts if given is None else given, bank)
+    said = s.scalars(
+        select(ChatTurn.asked).where(*_of(row.profile_id, row.posting_id), ChatTurn.id <= row.id)
+    )
+    if problems := new_facts.problems(facts, bank, "\n".join(said)):
+        return problems
     locked = Locked(
         profile.name,
         ResumeDetails.model_validate(profile.resume),
-        _bank(s, profile.id),
+        [*bank, *new_facts.entries(facts, profile.id)],
         strip_contacts(_base(s, saved), profile.name),
     )
     if problems := guard({"resume": resume}, locked).problems:
@@ -348,8 +386,6 @@ def _propose(
     if fitted.pages > wanted:
         return [f"the resume now takes {fitted.pages} pages; shorten it to fit {wanted}"]
     found = compare(saved.resume, resume)
-    if not found and fitted.pages == saved.pages:
-        return []
     s.execute(
         update(ChatTurn)
         .where(
@@ -360,15 +396,23 @@ def _propose(
         )
         .values(decision="replaced")
     )
-    row.proposal = {"resume": resume, "pages": fitted.pages}
-    row.changes = found
+    if not found and not facts and fitted.pages == saved.pages:
+        return []  # everything is back as it was
+    row.proposal = {
+        "resume": resume,
+        "pages": fitted.pages,
+        "facts": [f.as_json() for f in facts],
+    }
+    new = new_facts.lines(facts, bank)
+    row.changes = [{"section": new_facts.SECTION, "before": [], "after": new}] if new else []
+    row.changes += found
     row.based_on = saved.created_at
     return []
 
 
-def _read(raw: str) -> tuple[str, dict[str, Any], int | None]:
-    """The agent's words, the changed parts and the new length. ``ValueError`` says what is
-    wrong with the answer."""
+def _read(raw: str) -> tuple[str, dict[str, Any], list[Fact] | None, int | None]:
+    """The agent's words, the changed parts, the new facts and the new length.
+    ``ValueError`` says what is wrong with the answer."""
     body = strip_fences(raw)
     start, end = body.find("{"), body.rfind("}")
     try:
@@ -387,10 +431,11 @@ def _read(raw: str) -> tuple[str, dict[str, Any], int | None]:
     parts = cast(dict[str, Any], changes)
     if extra := sorted(set(parts) - set(SECTIONS)):
         raise ValueError(f"changes may only have {', '.join(SECTIONS)}, not {', '.join(extra)}")
+    facts = None if data.get("facts") is None else new_facts.read(data["facts"])
     length = data.get("pages")
     if length is not None and length not in (1, 2):
         raise ValueError("pages must be 1 or 2")
-    return words.strip()[:LONGEST_ANSWER], parts, length
+    return words.strip()[:LONGEST_ANSWER], parts, facts, length
 
 
 def _shape_problems(resume: Mapping[str, Any]) -> list[str]:
@@ -472,8 +517,13 @@ def _is_open(row: ChatTurn, saved: RoleResume) -> bool:
     return row.proposal is not None and row.decision is None and row.based_on == saved.created_at
 
 
-def _current(s: Session, saved: RoleResume) -> tuple[dict[str, Any], int]:
-    """The resume the person sees now: with the open proposal, if there is one."""
+def _facts(proposal: Mapping[str, Any]) -> list[Fact]:
+    return new_facts.read(proposal.get("facts") or [])
+
+
+def _current(s: Session, saved: RoleResume) -> tuple[dict[str, Any], int, list[Fact]]:
+    """The resume the person sees now, its length and new facts: with the open
+    proposal, if there is one."""
     rows = s.scalars(
         select(ChatTurn)
         .where(*_of(saved.profile_id, saved.posting_id), ChatTurn.proposal.is_not(None))
@@ -482,8 +532,8 @@ def _current(s: Session, saved: RoleResume) -> tuple[dict[str, Any], int]:
     ).all()
     for row in rows:
         if row.proposal is not None and _is_open(row, saved):
-            return row.proposal["resume"], row.proposal["pages"]
-    return saved.resume, saved.pages or 2
+            return row.proposal["resume"], row.proposal["pages"], _facts(row.proposal)
+    return saved.resume, saved.pages or 2, []
 
 
 def _proposed(

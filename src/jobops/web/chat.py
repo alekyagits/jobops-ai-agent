@@ -6,6 +6,7 @@ asks for itself again every two seconds. A change is saved when the person appli
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
+from starlette.background import BackgroundTask
 
 from jobops.resume_chat import (
     LONGEST_MESSAGE,
@@ -25,9 +27,12 @@ from jobops.resume_chat import (
     messages,
 )
 from jobops.scoring.card import job_card
+from jobops.scoring.prescore import score_stale
 from jobops.scoring.ranking import ProfileChoice
 from jobops.web.guards import HEADERS, local_only, own_page_only
 from jobops.web.visit import Visit, visits
+
+log = logging.getLogger(__name__)
 
 
 def chat_part(
@@ -75,12 +80,18 @@ def chat_router(
         }
         return templates.TemplateResponse(http, "_chat_log.html", context, headers=HEADERS)
 
+    def score_again(slug: str) -> None:
+        try:
+            score_stale(system, [slug], now=clock())
+        except Exception:  # the facts are saved; the next run scores with them
+            log.exception("the jobs could not be scored now")
+
     def back(me: Visit, job: int) -> Response:
         slug = urlencode({"profile": me.chosen.slug})
         return RedirectResponse(f"/jobs/{job}?{slug}#chat", 303, HEADERS)
 
     @router.get("/jobs/{posting_id}/chat")
-    def log(http: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
+    def conversation(http: Request, posting_id: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
         job = find_job(me, posting_id)
         if not messages(me.engine, me.chosen.id, job, clock()):
             raise HTTPException(404)
@@ -111,9 +122,10 @@ def chat_router(
         http: Request, posting_id: str, turn_id: str, choice: str, me: Visit = Depends(visit)
     ) -> Response:
         job, turn, problem = find_job(me, posting_id), number(turn_id), ""
+        learned = False
         try:
             if choice == "apply":
-                apply(me.engine, me.chosen.id, job, turn, clock())
+                learned = apply(me.engine, me.chosen.id, job, turn, clock())
             elif choice == "discard":
                 discard(me.engine, me.chosen.id, job, turn)
             else:
@@ -123,8 +135,11 @@ def chat_router(
         if http.headers.get("HX-Request") != "true":
             if problem:
                 raise HTTPException(409, problem)
-            return back(me, job)
-        answer = part(http, me, job, problem)
+            answer = back(me, job)
+        else:
+            answer = part(http, me, job, problem)
+        if learned:  # after the answer: it takes some seconds
+            answer.background = BackgroundTask(score_again, me.chosen.slug)
         if choice == "apply" and not problem:  # the page shows the resume's length and tools
             answer.headers["HX-Refresh"] = "true"
         return answer
