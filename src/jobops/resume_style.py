@@ -1,9 +1,10 @@
-"""How a resume looks in the country of the job (JOB-112).
+"""How a resume looks in a country (JOB-112, JOB-141).
 
-The page size, contact line and spelling follow the job, not the person: a resume for a job
-in the United States is on Letter paper, one for India on A4. Everything here happens when
-the PDF is made, by fixed rules. The saved resume stays as it was written, and no number,
-skill, employer or date is touched. "Jan 2025" is how both countries write a month.
+The page size, layout, contact line and spelling follow the country the person was looking at
+when they asked for the resume. Without that choice they follow the job, not the person: a
+resume for a job in the United States is on Letter paper, one for India on A4. Everything here
+happens when the PDF is made, by fixed rules. The saved resume stays as it was written, and no
+number, skill, employer or date is touched. "Jan 2025" is how both countries write a month.
 """
 
 from __future__ import annotations
@@ -24,6 +25,10 @@ class Style:
     #: City and state only, US phone numbers and spelling, and no notice period or personal
     #: details such as a date of birth.
     american: bool = False
+    #: The layout of a role-tailored resume, in jobops.data
+    template: str = "role_resume.typ"
+    #: What people call it
+    label: str = "Indian format"
 
     def location(self, text: str) -> str:
         return city_and_state(text) if self.american else text
@@ -48,16 +53,24 @@ class Style:
 
 
 A4 = Style()
-STYLES = {"india": A4, "us": Style("us-letter", american=True)}
+STYLES = {"india": A4, "us": Style("us-letter", True, "role_resume_us.typ", "US format")}
 
 
-def style_for(job: Iterable[str], person: Iterable[Mapping[str, Any]]) -> Style:
-    """The style for a job's location labels. A job in several countries, or in none that is
-    known ("Remote, Anywhere"), takes the person's own country, from their profile's places."""
+def format_region(job: Iterable[str], person: Iterable[Mapping[str, Any]]) -> str:
+    """The country a resume is for, from the job's location labels. A job in several countries,
+    or in none that is known ("Remote, Anywhere"), takes the person's own country, from their
+    profile's places."""
     theirs = [region.name for region in regions_of(job)]
     own = own_regions(person)
     both = [name for name in own if name in theirs]
-    return STYLES[(both or theirs or list(own) or ["india"])[0]]
+    return (both or theirs or list(own) or ["india"])[0]
+
+
+def style_for(
+    job: Iterable[str], person: Iterable[Mapping[str, Any]], region: str | None = None
+) -> Style:
+    """The style of a chosen country, or else the one ``format_region`` finds."""
+    return STYLES[region if region in STYLES else format_region(job, person)]
 
 
 # --- contact line -----------------------------------------------------------------------

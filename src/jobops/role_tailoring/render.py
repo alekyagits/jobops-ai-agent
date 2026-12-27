@@ -12,7 +12,9 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from functools import cache
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 import typst
@@ -20,6 +22,8 @@ import typst
 from jobops.resume import Contact, bare_url, grade, page_count
 from jobops.resume_style import A4, Style
 
+#: Open Sans, for the US layout; Typst itself brings the font of the other one.
+FONTS = Path(__file__).parents[1] / "data" / "fonts"
 #: Spacing steps from tight to roomy; the template turns them into sizes and margins.
 STEPS = 32
 #: A last page filled less than this looks unfinished.
@@ -55,8 +59,10 @@ class Layout:
     skills: tuple[Group, ...]
     sections: tuple[Section, ...]
     achievements: tuple[str, ...]
-    certifications: tuple[Item, ...]  # always last
+    certifications: tuple[Item, ...]  # last, or right before the education
     paper: str = A4.paper
+    #: The latest job title, never the one of the posting: only the US layout prints it
+    headline: str = ""
 
 
 @dataclass(frozen=True)
@@ -138,6 +144,7 @@ def layout(resume: dict[str, Any], style: Style = A4) -> Layout:
         achievements=style.lines(resume["achievements"]),
         certifications=certifications,
         paper=style.paper,
+        headline=resume["experience"][0]["title"] if resume["experience"] else "",
     )
 
 
@@ -151,7 +158,7 @@ def fit(resume: dict[str, Any], pages: int, style: Style = A4) -> Fitted:
 
     Text size and margins come first. Changing them moves words to new lines, so the end can
     jump; line spacing then moves it smoothly down to the foot of the page."""
-    data = json.dumps(asdict(layout(resume, style)))
+    data = _Source(json.dumps(asdict(layout(resume, style))), style.template)
     size = _roomiest(lambda step: _end(data, step, 0)[0] <= pages)
     air = _roomiest(lambda step: _end(data, size, step)[0] <= pages)
     last, used = _end(data, size, air)
@@ -178,15 +185,27 @@ def _roomiest(fits: Callable[[int], bool]) -> int:
     return low
 
 
-def _compiler(data: str, size: int, air: int) -> typst.Compiler:
+@dataclass(frozen=True)
+class _Source:
+    resume: str  # JSON
+    template: str
+
+
+@cache
+def _fonts() -> typst.Fonts:
+    """Never the fonts of the computer: a resume must look the same everywhere."""
+    return typst.Fonts(include_system_fonts=False, font_paths=[FONTS])
+
+
+def _compiler(data: _Source, size: int, air: int) -> typst.Compiler:
     return typst.Compiler(
-        files("jobops.data").joinpath("role_resume.typ").read_bytes(),
-        ignore_system_fonts=True,
-        sys_inputs={"resume": data, "size": str(size / STEPS), "air": str(air / STEPS)},
+        files("jobops.data").joinpath(data.template).read_bytes(),
+        font_paths=_fonts(),
+        sys_inputs={"resume": data.resume, "size": str(size / STEPS), "air": str(air / STEPS)},
     )
 
 
-def _end(data: str, size: int, air: int) -> tuple[int, float]:
+def _end(data: _Source, size: int, air: int) -> tuple[int, float]:
     """The page the resume ends on, and how far down that page it ends (0 to 1).
 
     Each query has its own compiler: one that has answered a query cannot make a PDF."""

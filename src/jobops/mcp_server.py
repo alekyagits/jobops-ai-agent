@@ -61,6 +61,7 @@ from jobops import __version__
 from jobops.db.models import AgentScore, Posting
 from jobops.limits import KEY_TRIES, KEY_WITHIN, Limiter, client_of
 from jobops.llm import Author, LLMBackend, ResultRejected, UnknownTask, make_backend
+from jobops.regions import REGIONS
 from jobops.resume import page_count, render
 from jobops.role_tailoring.job import RoleTailorJob, task_key
 from jobops.role_tailoring.prompts import LABELS, Role, UnknownRole, guess_role, role_of
@@ -157,6 +158,25 @@ Then show the user: the PDF address, the questions_for_candidate, the knockout_w
 the change_log. Ask them to read the whole resume before they send it. If JobOps says it is
 switched off or to another agent, stop and tell the user.
 """
+
+#: The role's instructions are written for India; these come after ``ROLE_SESSION``.
+COUNTRY_RULES = {
+    "india": """
+This resume is for India: follow the India rules in system_prompt.
+""",
+    "us": """
+This resume is for the United States. These rules come before everything system_prompt says
+about India or the Indian market:
+- Leave notice_period empty. No photo, date of birth, marital status, nationality, religion,
+  languages, salary or declaration.
+- Use American spelling and the words American recruiters search for, and write dates like
+  "Jan 2025".
+- JobOps prints Experience right after the summary, then Projects and Skills. So the first
+  bullets of the latest job carry the strongest proof for this job, with their numbers.
+- Say nothing about visas or work authorization in the resume. If the job asks for something
+  that may rule the person out, put it in knockout_warnings.
+""",
+}
 
 #: The caller sent ``JOBOPS_MCP_TOKEN``, or needs no token here: they work for ``JOBOPS_USER``.
 OWNER = 0
@@ -414,7 +434,8 @@ def create_server(
             "part": 1,
             "parts": parts,
             "pages": task.context["pages"],
-            "how_to_work": ROLE_SESSION,
+            "country": REGIONS[task.context["region"]].country,
+            "how_to_work": ROLE_SESSION + COUNTRY_RULES[task.context["region"]],
             "system_prompt": task.instructions,
             "output_schema": task.result_schema,
         }

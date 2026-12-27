@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session
 
 from jobops import tailor_helper
@@ -27,8 +27,9 @@ from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import sync_profiles
 from jobops.retention import purge
+from jobops.role_tailoring.job import RoleTailorJob
 from jobops.scoring.prescore import score_stale
-from jobops.settings import LOCAL_URL
+from jobops.settings import LOCAL_URL, get_settings
 from jobops.tailor_helper import (
     NotReady,
     clean_environment,
@@ -363,6 +364,38 @@ def test_a_click_is_followed_until_the_resume_is_there(
     assert "hx-trigger" not in done.text and "HX-Refresh" not in done.headers
     # the job's page shows the resume itself, so it loads again
     assert client.get(f"{url}&view=card").headers["HX-Refresh"] == "true"
+
+
+def test_the_country_button_decides_the_format(
+    db: Engine, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JOBOPS_REGIONS", '["india","us"]')
+    get_settings.cache_clear()
+    with Session(db) as s:  # one job in both countries
+        both = ["Hyderabad, India", "Austin, TX, United States"]
+        s.execute(update(Posting).values(locations=both))
+        s.commit()
+    job = ids(db)[1]
+    url = f"/jobs/{job}/tailor?profile=example"
+    for view in ("/?region=us", f"/jobs/{job}?region=us", f"/jobs/{job}/drawer?region=us"):
+        assert f"{url}&amp;view=" in client.get(view).text
+        assert "&amp;region=us" in client.get(view).text.split(f"{url}&amp;view=")[1][:40]
+
+    def made_for() -> str:
+        return RoleTailorJob(db, "example").context(f"{job}:devops")["region"]
+
+    assert made_for() == "india"  # nobody chose yet: the person's own country
+    for region in ("us", "india"):
+        shown = client.post(f"{url}&view=row&region={region}", headers=HTMX).text
+        assert f"region={region}" in shown  # and it stays while the page asks again
+        assert made_for() == region
+        page = client.get("/resumes?profile=example").text
+        assert f"region={region}" in page.split("Not made yet")[1]
+        task = take(db, NOW)
+        assert task is not None
+        finish(db, task, None)
+    client.post(f"{url}&view=row&region=mars", headers=HTMX)
+    assert made_for() == "india"
 
 
 def test_a_refused_click_says_why(db: Engine, client: TestClient) -> None:

@@ -42,7 +42,7 @@
   {% set x = role_resume.extras %}
   <h2 id="role-resume-heading">{{ role_resume.role }} resume</h2>
   {% if role_resume.ok %}
-  <p><a class="open" href="{{ role_pdf_url }}" target="_blank" rel="noopener">Open the PDF</a> <span class="meta">{{ role_resume.pages }} page{{ "s" if role_resume.pages != 1 }}, keyword coverage {{ x.match_report.keyword_coverage_percent }}%{% if role_resume.style.american %}, US format on Letter paper{% endif %}</span></p>
+  <p><a class="open" href="{{ role_pdf_url }}" target="_blank" rel="noopener">Open the PDF</a> <span class="meta">{{ role_resume.pages }} page{{ "s" if role_resume.pages != 1 }}, keyword coverage {{ x.match_report.keyword_coverage_percent }}%, {{ role_resume.style.label }}</span></p>
   {% else %}
   <p class="notice">The model made no resume for this job. See its warnings below.</p>
   {% endif %}

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from jobops.db.models import BaseResume, Posting, Profile, RoleResume, TailoredOutput, TailorRequest
 from jobops.llm import UnknownTask
+from jobops.resume_style import style_for
 from jobops.role_tailoring.job import RoleTailorJob, task_key
 from jobops.role_tailoring.prompts import LABELS, Role, guess_role, role_of
 from jobops.scoring.agent import find_open_posting
@@ -76,8 +77,11 @@ def pick_role(s: Session, profile_id: int, title: str) -> Role:
     return role
 
 
-def request(engine: Engine, profile_id: int, posting_id: int, now: datetime) -> None:
-    """Ask for a resume. A second click while one is under way changes nothing."""
+def request(
+    engine: Engine, profile_id: int, posting_id: int, now: datetime, region: str | None = None
+) -> None:
+    """Ask for a resume in the format of ``region``, or of the job's country without one.
+    A second click while one is under way changes nothing."""
     with Session(engine) as s:
         slug = s.scalars(select(Profile.slug).where(Profile.id == profile_id)).one()
         try:
@@ -93,6 +97,7 @@ def request(engine: Engine, profile_id: int, posting_id: int, now: datetime) -> 
             posting_id=posting_id,
             role=role,
             state="waiting",
+            region=region,
             requested_at=now,
         )
         s.execute(
@@ -102,6 +107,7 @@ def request(engine: Engine, profile_id: int, posting_id: int, now: datetime) -> 
                     "role": row.excluded.role,
                     "state": "waiting",
                     "problem": None,
+                    "region": row.excluded.region,
                     "requested_at": row.excluded.requested_at,
                     "started_at": None,
                 },
@@ -213,6 +219,7 @@ class SavedResume:
     ok: bool
     pages: int | None
     made_at: datetime
+    format: str = ""  # such as "US format"
 
 
 def saved_resumes(engine: Engine, profile_id: int) -> list[SavedResume]:
@@ -226,8 +233,12 @@ def saved_resumes(engine: Engine, profile_id: int) -> list[SavedResume]:
                 RoleResume.status.label("outcome"),
                 RoleResume.pages,
                 RoleResume.created_at,
+                RoleResume.region,
+                Posting.locations,
+                Profile.locations.label("own"),
             )
             .join(RoleResume, RoleResume.posting_id == Posting.id)
+            .join(Profile, Profile.id == RoleResume.profile_id)
             .where(RoleResume.profile_id == profile_id)
         ).all()
         by_bank: Sequence[Any] = s.execute(
@@ -246,6 +257,7 @@ def saved_resumes(engine: Engine, profile_id: int) -> list[SavedResume]:
             r.outcome == "ok",
             r.pages,
             r.created_at,
+            style_for(r.locations, r.own, r.region).label,
         )
         for r in by_role
     ] + [
@@ -265,13 +277,14 @@ def saved_resumes(engine: Engine, profile_id: int) -> list[SavedResume]:
     return sorted(found, key=lambda r: r.made_at, reverse=True)
 
 
-def open_requests(engine: Engine, profile_id: int) -> list[tuple[int, str, str]]:
-    """Id, title and company of the jobs whose resume is not made yet, oldest click first."""
+def open_requests(engine: Engine, profile_id: int) -> list[tuple[int, str, str, str | None]]:
+    """Id, title, company and chosen country of the jobs whose resume is not made yet, oldest
+    click first."""
     with Session(engine) as s:
         return [
-            (r.id, r.title, r.company_name)
+            (r.id, r.title, r.company_name, r.region)
             for r in s.execute(
-                select(Posting.id, Posting.title, Posting.company_name)
+                select(Posting.id, Posting.title, Posting.company_name, TailorRequest.region)
                 .join(TailorRequest, TailorRequest.posting_id == Posting.id)
                 .where(TailorRequest.profile_id == profile_id, TailorRequest.state != "done")
                 .order_by(TailorRequest.requested_at)

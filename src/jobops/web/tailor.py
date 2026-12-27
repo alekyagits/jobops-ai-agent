@@ -6,7 +6,7 @@ of the page asks for its state every few seconds until the resume is there or ha
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlencode
@@ -18,6 +18,7 @@ from sqlalchemy import Engine
 
 from jobops.scoring.card import job_card
 from jobops.scoring.ranking import ProfileChoice
+from jobops.settings import get_settings
 from jobops.tailor_requests import (
     CannotTailor,
     Progress,
@@ -40,16 +41,30 @@ class Asked:
     posting_id: int
     title: str
     company: str
+    region: str | None = None  # the country that was chosen
     closed: bool = False
 
 
-def tailor_links(
-    engine: Engine, profile: ProfileChoice, posting_ids: Sequence[int], now: datetime
-) -> dict[str, object]:
-    """What ``_tailor.html`` needs for these jobs."""
+def clicked_region(params: Mapping[str, str]) -> str | None:
+    """The country button the person clicked; ``None`` when the address names none."""
+    region = params.get("region")
+    return region if region in {r.name for r in get_settings().regions} else None
 
-    def tailor_url(posting_id: int, view: str) -> str:
-        return f"/jobs/{posting_id}/tailor?" + urlencode({"profile": profile.slug, "view": view})
+
+def tailor_links(
+    engine: Engine,
+    profile: ProfileChoice,
+    posting_ids: Sequence[int],
+    now: datetime,
+    region: str | None = None,
+) -> dict[str, object]:
+    """What ``_tailor.html`` needs for these jobs. The resume gets the format of ``region``,
+    the country the person is looking at; a job can bring its own."""
+
+    def tailor_url(posting_id: int, view: str, own: str | None = None) -> str:
+        chosen = own or region
+        query = {"profile": profile.slug, "view": view} | ({"region": chosen} if chosen else {})
+        return f"/jobs/{posting_id}/tailor?" + urlencode(query)
 
     return {
         "profile": profile,
@@ -83,7 +98,8 @@ def tailor_router(
         card = job_card(me.engine, profile.id, key)
         if card is None:
             raise HTTPException(404)
-        context = tailor_links(me.engine, profile, [key], clock())
+        region = clicked_region(http.query_params)
+        context = tailor_links(me.engine, profile, [key], clock(), region)
         if problem:
             context["tailor"] = {key: Progress("failed", problem)}
         return templates.TemplateResponse(
@@ -97,7 +113,7 @@ def tailor_router(
             raise HTTPException(404)
         problem = None
         try:
-            request(me.engine, profile.id, key, clock())
+            request(me.engine, profile.id, key, clock(), clicked_region(http.query_params))
         except CannotTailor as exc:
             problem = str(exc)
         if http.headers.get("HX-Request") != "true":  # no JavaScript

@@ -757,6 +757,8 @@ class RoleResume(Base):
     resume: Mapped[dict[str, Any]] = mapped_column(JSONB)
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB)
     pages: Mapped[int | None] = mapped_column(Integer)
+    #: The country whose format it has; empty when it was made before JOB-141
+    region: Mapped[str | None] = mapped_column(String(20))
     agent: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -788,6 +790,8 @@ class TailorRequest(Base):
     role: Mapped[str] = mapped_column(Text)
     state: Mapped[str] = mapped_column(String(16))
     problem: Mapped[str | None] = mapped_column(Text)
+    #: The country the person was looking at; empty when they chose none
+    region: Mapped[str | None] = mapped_column(String(20))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

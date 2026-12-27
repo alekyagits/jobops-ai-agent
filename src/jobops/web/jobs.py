@@ -64,7 +64,7 @@ from jobops.web.password import password_router
 from jobops.web.second_step import second_step_router
 from jobops.web.sign_in import sign_in_router
 from jobops.web.start import start_router
-from jobops.web.tailor import tailor_links, tailor_router
+from jobops.web.tailor import clicked_region, tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
 from jobops.web.users import users_router
 from jobops.web.visit import Visit, visits
@@ -633,6 +633,7 @@ def jobs_router(
                     [j.posting_id for j in result.jobs]
                     + ([opened.job.posting_id] if opened else []),
                     now,
+                    values.get("region"),
                 ),
                 "now": now,
             },
@@ -698,7 +699,13 @@ def jobs_router(
             {
                 **helpers,
                 **page,
-                **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
+                **tailor_links(
+                    me.engine,
+                    profile,
+                    [card.job.posting_id],
+                    clock(),
+                    clicked_region(request.query_params),
+                ),
                 "card": card,
                 "job": card.job,
                 "work_rules": rules_of_jobs(
@@ -734,7 +741,13 @@ def jobs_router(
                 "work_rules": rules_of_jobs(
                     me.engine, {*profile.regions, values.get("region", "")}, [card.job.posting_id]
                 ),
-                **tailor_links(me.engine, profile, [card.job.posting_id], clock()),
+                **tailor_links(
+                    me.engine,
+                    profile,
+                    [card.job.posting_id],
+                    clock(),
+                    clicked_region(request.query_params),
+                ),
                 "now": clock(),
             },
             headers=HEADERS,
@@ -856,7 +869,7 @@ def jobs_router(
             {
                 **helpers,
                 **links(profile, values, number),
-                **tailor_links(me.engine, profile, [key], now),
+                **tailor_links(me.engine, profile, [key], now, clicked_region(params)),
                 "job": card.job,
                 "parts": {key: card.parts},
                 "fits": job_fits(me.engine, profile.id, [key]),
