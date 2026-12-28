@@ -14,5 +14,6 @@ Step-by-step fixes for known problems. Start from [`template.md`](template.md).
 | Back up the database, or restore it after a loss | [backup](backup.md) |
 | Connect the job mailbox, or it is not read | [job-mailbox](job-mailbox.md) |
 | Switch on sign-in, or someone cannot sign in | [sign-in](sign-in.md) |
+| Run the tailor helper on a server, or replace its token | [helper-on-server](helper-on-server.md) |
 | The scoring backlog is growing | [scoring-backlog](scoring-backlog.md) |
 | Find out what JobOps did: dashboard, alerts, traces, logs | [telemetry](telemetry.md) |

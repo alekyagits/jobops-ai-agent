@@ -1,17 +1,18 @@
 """The helper that answers clicks on "Tailor resume" (JOB-79): ``make tailor-helper``.
 
-It runs on the person's computer, not in a container, because that is where their agent is
-installed and signed in. It looks for a request every few seconds and, one at a time, starts
-``JOBOPS_TAILOR_COMMAND`` with the task on standard input. The agent gets the job and saves
-the resume through the MCP server.
+It runs where the person's agent is installed and signed in: on their computer, or on the server
+in containers of its own (JOB-146, ``compose.helper.yaml``). It looks for a request every few
+seconds and, one at a time, starts ``JOBOPS_TAILOR_COMMAND`` with the task on standard input. The
+agent gets the job and saves the resume through the MCP server.
 
 A job description is untrusted text that the agent reads, so the agent gets little to misuse:
-an empty working folder, a config that names only the JobOps server, and no ``*_API_KEY``
+an empty working folder, a config that names only the JobOps server, and no ``*_API_KEY`` or JobOps
 variables. The command itself must switch off the agent's other tools.
 
 It works for one person: ``JOBOPS_USER``, or with ``--key`` the one whose agent key is typed in
-(JOB-102). The key is asked for, not passed, so it stays out of the command history. It is
-looked up before every request, so a cancelled key stops the helper.
+(JOB-102). The key is asked for, or read from a file with ``--key-file``, but never passed, so it
+stays out of the command history and the process list. It is looked up before every request, so a
+cancelled key stops the helper.
 
 It also answers the chat about a finished resume (JOB-143), beside the resume it may be making.
 There the agent gets no tools at all: everything it needs is in the task, and its printed answer
@@ -24,7 +25,9 @@ import argparse
 import json
 import logging
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -53,6 +56,10 @@ log = logging.getLogger(__name__)
 LOOK_EVERY = 3.0
 CHAT_LOOK_EVERY = 1.0
 PROBLEM_LIMIT = 300
+
+#: What an agent prints when it cannot work at all, and what that means for the person.
+NOT_SIGNED_IN = re.compile(r"not logged in|failed to authenticate|please run /login", re.I)
+OUT_OF_USAGE = re.compile(r"(usage|session|hourly|weekly|hour|your) limit|limit reached", re.I)
 
 PROMPT = """\
 Use the jobops MCP tools to tailor one resume. Call get_role_tailoring_task with profile
@@ -98,8 +105,14 @@ def mcp_config(agent: str, app_url: str, token: str = "") -> dict[str, object]:
 
 
 def clean_environment(env: Mapping[str, str]) -> dict[str, str]:
-    """Without API keys: the agent's own sign-in is used, and nothing is billed by the call."""
-    return {k: v for k, v in env.items() if not k.upper().endswith("_API_KEY")}
+    """Without API keys: the agent's own sign-in is used, and nothing is billed by the call.
+    Without JobOps' own settings too: on a server they hold the password of the database."""
+    ours = ("JOBOPS_", "POSTGRES_", "DATABASE_URL")
+    return {
+        k: v
+        for k, v in env.items()
+        if not k.upper().endswith("_API_KEY") and not k.upper().startswith(ours)
+    }
 
 
 def _start(
@@ -129,6 +142,28 @@ def _start(
             return f"The agent could not start: {exc}"
 
 
+def what_it_said(done: subprocess.CompletedProcess[str]) -> str:
+    """The agent's own words, shortened."""
+    return textwrap.shorten(
+        done.stdout.strip() or done.stderr.strip(), PROBLEM_LIMIT, placeholder=" ..."
+    )
+
+
+def cannot_work(done: subprocess.CompletedProcess[str]) -> str | None:
+    """Why the agent did not even begin, if that is what happened."""
+    if not done.returncode:
+        return None  # it worked, and may well have written about limits
+    said = what_it_said(done)
+    if NOT_SIGNED_IN.search(said):
+        return (
+            "The agent is not signed in, or its sign-in has ended. Sign it in again where the "
+            "helper runs, then ask again."
+        )
+    if OUT_OF_USAGE.search(said):
+        return f"The agent has reached its usage limit. Ask again later. It said: {said}"
+    return None
+
+
 def run_agent(
     command: Sequence[str], agent: str, task: Task, app_url: str = LOCAL_URL, token: str = ""
 ) -> str | None:
@@ -137,10 +172,10 @@ def run_agent(
     done = _start(command, mcp_config(agent, app_url, token), words, TIME_LIMIT)
     if isinstance(done, str):
         return done
-    said = textwrap.shorten(
-        done.stdout.strip() or done.stderr.strip(), PROBLEM_LIMIT, placeholder=" ..."
-    )
+    said = what_it_said(done)
     log.info("agent ended with code %d: %s", done.returncode, said)
+    if problem := cannot_work(done):
+        return problem
     return f"The agent saved no resume. It said: {said}" if said else None
 
 
@@ -171,11 +206,10 @@ def run_chat(command: Sequence[str], words: str) -> str:
     done = _start(command, {"mcpServers": {}}, words, resume_chat.TIME_LIMIT / 2)
     if isinstance(done, str):
         raise NoAnswer(done)
+    if problem := cannot_work(done):
+        raise NoAnswer(problem)
     if done.returncode or not done.stdout.strip():
-        said = textwrap.shorten(
-            done.stdout.strip() or done.stderr.strip(), PROBLEM_LIMIT, placeholder=" ..."
-        )
-        raise NoAnswer(f"The agent gave no answer. It said: {said or 'nothing'}")
+        raise NoAnswer(f"The agent gave no answer. It said: {what_it_said(done) or 'nothing'}")
     return done.stdout
 
 
@@ -230,21 +264,40 @@ def whose(engine: Engine, key: str) -> Person:
     return person_of(engine, user_id)
 
 
+def read_key(file: Path) -> str:
+    """The agent key in ``file``, which only the helper should be able to read."""
+    try:
+        key = file.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise NotReady(f"the key file {file} cannot be read ({type(exc).__name__})") from exc
+    if not key:
+        raise NotReady(f"the key file {file} is empty")
+    return key
+
+
+def _stop(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m jobops.tailor_helper")
-    parser.add_argument("--key", action="store_true", help="ask for an agent key")
-    ask = parser.parse_args(argv).key
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--key", action="store_true", help="ask for an agent key")
+    source.add_argument("--key-file", type=Path, help="read the agent key from this file")
+    args = parser.parse_args(argv)
     configure_logging()
+    # A container is stopped with SIGTERM: end like Ctrl+C, so an unfinished resume is marked
+    signal.signal(signal.SIGTERM, _stop)
     settings = get_settings()
     agent, app_url = settings.jobops_agent, settings.jobops_app_url
     token = settings.jobops_mcp_token.get_secret_value()
     try:
         command = find_command(settings.jobops_tailor_command, agent)
+        key = read_key(args.key_file) if args.key_file else ""
     except NotReady as exc:
         sys.exit(f"The helper cannot start: {exc}.")
     engine = make_engine()
-    key = ""
-    if ask:
+    if args.key:
         key = getpass("Agent key (it stays hidden while you paste it): ").strip()
         if not key:
             sys.exit("The helper cannot start: no key was typed.")

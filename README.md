@@ -474,6 +474,10 @@ make tailor-helper
 It works for the user in `JOBOPS_USER`. Another user makes a key under **Agent access** in the
 account menu and starts a helper with `make tailor-helper KEY=1`, which asks for that key.
 
+On a server the helper can run beside the app, so no computer has to be on:
+[helper-on-server](docs/runbooks/helper-on-server.md) sets it up
+([ADR 0021](docs/adr/0021-the-helper-runs-on-the-server.md)).
+
 It makes one resume at a time. A job whose role has no base resume uses the one of a close role
 (Developer and Software Engineer, DevOps and SRE); without that, the button says what is missing.
 
