@@ -6,6 +6,7 @@ import logging
 import re
 import sys
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine
@@ -114,8 +115,13 @@ def test_the_helper_works_for_the_user_of_its_key(site: Site) -> None:
     invite(site.engine, "bela", BELA)
 
 
+@pytest.mark.parametrize("source", ["typed", "file"])
 def test_the_helper_hands_on_the_key_and_stops_when_it_is_cancelled(
-    site: Site, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    source: str,
+    site: Site,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     key = new_key(site.engine, "bela")
     monkeypatch.setenv("JOBOPS_AGENT", "test-agent")
@@ -134,17 +140,47 @@ def test_the_helper_hands_on_the_key_and_stops_when_it_is_cancelled(
         return True
 
     def typed(prompt: str) -> str:
+        assert source == "typed"
         return f" {key}\n"
 
+    file = tmp_path / "key"
+    file.write_text(f"{key}\n", encoding="utf-8")
     monkeypatch.setattr(tailor_helper, "make_engine", lambda: site.engine)
     monkeypatch.setattr(tailor_helper, "configure_logging", lambda: None)
     monkeypatch.setattr(tailor_helper, "getpass", typed)
     monkeypatch.setattr(tailor_helper, "run_agent", run)
     monkeypatch.setattr(tailor_helper, "work_once", once)
     with pytest.raises(SystemExit, match="cancelled"):
-        tailor_helper.main(["--key"])
+        tailor_helper.main(["--key"] if source == "typed" else ["--key-file", str(file)])
     assert sent == [key]
     options = seen[0].get_execution_options()
     assert options["jobops_user_id"] == user(site.engine, "bela").id
     out = capsys.readouterr().out
     assert "Working for bela." in out and key not in out
+
+
+def test_the_helper_does_not_start_without_a_good_key_file(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It must never work for ``JOBOPS_USER`` instead."""
+    monkeypatch.setenv("JOBOPS_AGENT", "test-agent")
+    monkeypatch.setenv("JOBOPS_TAILOR_COMMAND", f'["{sys.executable.replace(chr(92), "/")}"]')
+    get_settings.cache_clear()
+    monkeypatch.setattr(tailor_helper, "make_engine", lambda: site.engine)
+    monkeypatch.setattr(tailor_helper, "configure_logging", lambda: None)
+    file = tmp_path / "key"
+    start = ["--key-file", str(file)]
+    with pytest.raises(SystemExit, match="cannot be read"):
+        tailor_helper.main(start)
+    file.write_text(" \n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="is empty"):
+        tailor_helper.main(start)
+    file.write_text("made-up", encoding="utf-8")
+    with pytest.raises(SystemExit, match="wrong or was cancelled"):
+        tailor_helper.main(start)
+    key = new_key(site.engine, "bela")
+    cancel_key(site.engine, "bela")
+    file.write_text(key, encoding="utf-8")
+    with pytest.raises(SystemExit, match="wrong or was cancelled") as stopped:
+        tailor_helper.main(start)
+    assert key not in str(stopped.value)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -31,11 +32,13 @@ from jobops.role_tailoring.job import RoleTailorJob
 from jobops.scoring.prescore import score_stale
 from jobops.settings import LOCAL_URL, get_settings
 from jobops.tailor_helper import (
+    NoAnswer,
     NotReady,
     clean_environment,
     find_command,
     mcp_config,
     run_agent,
+    run_chat,
     work_once,
 )
 from jobops.tailor_requests import (
@@ -327,7 +330,33 @@ def test_the_helper_says_what_is_missing() -> None:
     with pytest.raises(NotReady, match="not installed"):
         find_command(["no-such-program"], "test-agent")
     assert find_command([sys.executable, "-x"], "test-agent")[1:] == ["-x"]
-    assert clean_environment({"PATH": "x", "Other_Api_Key": "y"}) == {"PATH": "x"}
+    env = {"PATH": "x", "Other_Api_Key": "y", "POSTGRES_PASSWORD": "y", "JOBOPS_MCP_TOKEN": "y"}
+    assert clean_environment(env | {"DATABASE_URL": "y"}) == {"PATH": "x"}
+
+
+@pytest.mark.parametrize(
+    ("printed", "said"),
+    [
+        ("Not logged in · Please run /login", "is not signed in"),
+        ("Failed to authenticate. API Error: 401 OAuth access token is invalid.", "not signed in"),
+        ("You've hit your session limit · resets 3pm", "usage limit.*resets 3pm"),
+    ],
+)
+def test_the_page_says_why_the_agent_cannot_work(printed: str, said: str) -> None:
+    fails = [
+        sys.executable,
+        "-c",
+        f"import sys; sys.stdout.buffer.write({printed.encode()!r}); sys.exit(1)",
+    ]
+    assert re.search(said, run_agent(fails, "test-agent", TASK) or "")
+    with pytest.raises(NoAnswer, match=said):
+        run_chat(fails, "x")
+
+
+def test_an_agent_that_worked_may_write_about_limits() -> None:
+    works = [sys.executable, "-c", "print('Your limit of two pages was reached')"]
+    assert "saved no resume" in (run_agent(works, "test-agent", TASK) or "")
+    assert "two pages" in run_chat(works, "x")
 
 
 # --- the pages --------------------------------------------------------------------------

@@ -1,0 +1,91 @@
+# The tailor helper on a server (JOB-146), on top of compose.yaml and compose.prod.yaml.
+#
+# It answers Tailor resume and the resume chat without anyone's computer. Set it up with
+# docs/runbooks/helper-on-server.md first: it needs the agent's program, a sign-in token and a
+# key in /etc/jobops-helper. Then, in .env on the server:
+#
+#   COMPOSE_FILE=compose.yaml:compose.prod.yaml:compose.helper.yaml
+#
+# Each helper works for one account. The sign-in belongs to one person, so only that person's own
+# accounts may have a helper here.
+
+x-helper: &helper
+  image: ${JOBOPS_IMAGE:-ghcr.io/alekyagits/jobops-ai-agent:develop}
+  # Puts the token where the agent looks for it. It is in no other container and in no setting
+  # that `docker inspect` shows. Without the file the helper still starts, and the page says that
+  # the agent is not signed in.
+  entrypoint:
+    - sh
+    - -c
+    - >-
+      mkdir -p "$$HOME" &&
+      { CLAUDE_CODE_OAUTH_TOKEN="$$(cat /etc/jobops-helper/token)" || true; } &&
+      export CLAUDE_CODE_OAUTH_TOKEN &&
+      exec "$$@"
+    - helper
+  # Passes a stop on to the helper, which then marks an unfinished resume as failed
+  init: true
+  # The host's 127.0.0.1 has the database and the app, as for a helper on your own computer
+  network_mode: host
+  # The system user jobops-helper: only it and root can read /etc/jobops-helper
+  user: "10002:10002"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # In memory only: the agent's working folder, and whatever it keeps in its home
+  tmpfs: ["/tmp:mode=1777,size=256m"]
+  mem_limit: 1536m
+  pids_limit: 256
+  volumes:
+    # The whole folder, so a replaced file is seen after a restart
+    - /etc/jobops-helper:/etc/jobops-helper:ro
+    - ${JOBOPS_PROMPTS_DIR:-./prompts}:/app/prompts:ro
+  # The image's healthcheck asks the web app, which is not in this container
+  healthcheck:
+    disable: true
+  depends_on:
+    app:
+      condition: service_healthy
+  restart: always
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+x-environment: &environment
+  HOME: /tmp/home
+  DISABLE_AUTOUPDATER: "1"
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+  POSTGRES_USER: ${POSTGRES_USER:-jobops}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+  POSTGRES_DB: ${POSTGRES_DB:-jobops}
+  POSTGRES_HOST_PORT: ${POSTGRES_HOST_PORT:-5433}
+  JOBOPS_AGENT: ${JOBOPS_AGENT:-off}
+  JOBOPS_USER: ${JOBOPS_USER:-owner}
+  JOBOPS_REGIONS: ${JOBOPS_REGIONS:-["india"]}
+  JOBOPS_TARGET_LOCATIONS: ${JOBOPS_TARGET_LOCATIONS:-}
+  JOBOPS_TIMEZONE: ${JOBOPS_TIMEZONE:-Asia/Kolkata}
+  JOBOPS_MAX_POSTING_AGE_DAYS: ${JOBOPS_MAX_POSTING_AGE_DAYS:-60}
+  # No built-in tools, and only the two that read a tailoring task and save its result
+  JOBOPS_TAILOR_COMMAND: >-
+    ["/etc/jobops-helper/bin/claude", "-p", "--model", "${JOBOPS_HELPER_MODEL:-opus}",
+    "--no-session-persistence", "--mcp-config", "{mcp}", "--strict-mcp-config", "--tools", "",
+    "--allowedTools",
+    "mcp__jobops__get_role_tailoring_task,mcp__jobops__submit_role_tailored_output"]
+
+services:
+  # For JOBOPS_USER
+  helper-owner:
+    <<: *helper
+    command: ["python", "-m", "jobops.tailor_helper"]
+    environment:
+      <<: *environment
+      JOBOPS_MCP_TOKEN: ${JOBOPS_MCP_TOKEN:-}
+
+  # For the account whose agent key is in this file
+  helper-usa:
+    <<: *helper
+    command: ["python", "-m", "jobops.tailor_helper", "--key-file", "/etc/jobops-helper/key-usa"]
+    environment:
+      <<: *environment
