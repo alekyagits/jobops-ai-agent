@@ -46,6 +46,15 @@ def test_each_helper_works_for_its_own_account() -> None:
     assert "JOBOPS_MCP_TOKEN" not in usa["environment"]  # it opens the owner's data
 
 
+def test_grafana_shows_which_helper_wrote_a_line() -> None:
+    names = [services()[name]["environment"]["OTEL_SERVICE_NAME"] for name in HELPERS]
+    assert names == ["jobops-helper-owner", "jobops-helper-usa"]
+    dashboard = json.loads((ROOT / "grafana/dashboards/jobops.json").read_text(encoding="utf-8"))
+    logs = [t["expr"] for p in dashboard["panels"] for t in p.get("targets", []) if "expr" in t]
+    pattern = next(m[1] for e in logs if (m := re.search(r'service_name=~"([^"]+)"', e)))
+    assert all(re.fullmatch(pattern, name) for name in names)
+
+
 def test_the_token_is_in_no_setting() -> None:
     for service in services().values():
         tokens = {name for name in service["environment"] if "TOKEN" in name}

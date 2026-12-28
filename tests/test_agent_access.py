@@ -160,7 +160,7 @@ def test_the_helper_hands_on_the_key_and_stops_when_it_is_cancelled(
 
 
 def test_the_helper_does_not_start_without_a_good_key_file(
-    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """It must never work for ``JOBOPS_USER`` instead."""
     monkeypatch.setenv("JOBOPS_AGENT", "test-agent")
@@ -175,6 +175,7 @@ def test_the_helper_does_not_start_without_a_good_key_file(
     file.write_text(" \n", encoding="utf-8")
     with pytest.raises(SystemExit, match="is empty"):
         tailor_helper.main(start)
+    assert "is empty" in caplog.text  # on a server nobody sees the window
     file.write_text("made-up", encoding="utf-8")
     with pytest.raises(SystemExit, match="wrong or was cancelled"):
         tailor_helper.main(start)

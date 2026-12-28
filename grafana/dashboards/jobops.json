@@ -1255,7 +1255,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service_name=~\"jobops|jobops-worker\"} | detected_level=~\"warn|error|critical|fatal\"",
+          "expr": "{service_name=~\"jobops|jobops-worker|jobops-helper-.+\"} | detected_level=~\"warn|error|critical|fatal\"",
           "queryType": "range",
           "maxLines": 100
         }

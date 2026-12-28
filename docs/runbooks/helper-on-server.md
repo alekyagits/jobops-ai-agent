@@ -63,6 +63,9 @@ docker compose ps
 docker compose logs --tail 50 helper-owner helper-usa
 ```
 
+Grafana has the same lines, also from before an update: see [telemetry](telemetry.md). A resume or
+chat answer that failed is an error there and in the dashboard's list of warnings and errors.
+
 | You see | Meaning |
 | --- | --- |
 | `Working for usa.` | The key is right and it waits for clicks |

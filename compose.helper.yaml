@@ -61,6 +61,10 @@ x-environment: &environment
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
   POSTGRES_DB: ${POSTGRES_DB:-jobops}
   POSTGRES_HOST_PORT: ${POSTGRES_HOST_PORT:-5433}
+  # Logs to Grafana, through the port that compose.yaml opens on the server's own 127.0.0.1
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
   JOBOPS_AGENT: ${JOBOPS_AGENT:-off}
   JOBOPS_USER: ${JOBOPS_USER:-owner}
   JOBOPS_REGIONS: ${JOBOPS_REGIONS:-["india"]}
@@ -81,6 +85,7 @@ services:
     command: ["python", "-m", "jobops.tailor_helper"]
     environment:
       <<: *environment
+      OTEL_SERVICE_NAME: jobops-helper-owner
       JOBOPS_MCP_TOKEN: ${JOBOPS_MCP_TOKEN:-}
 
   # For the account whose agent key is in this file
@@ -89,3 +94,4 @@ services:
     command: ["python", "-m", "jobops.tailor_helper", "--key-file", "/etc/jobops-helper/key-usa"]
     environment:
       <<: *environment
+      OTEL_SERVICE_NAME: jobops-helper-usa
