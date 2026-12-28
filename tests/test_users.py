@@ -103,6 +103,7 @@ SYSTEM_ONLY = {
     "discovered_company",
     "user_session",
     "agent_key",
+    "connected_mailbox",
     "user_password",
     "email_link",
     "sign_in_try",

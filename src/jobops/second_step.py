@@ -21,14 +21,14 @@ import secrets
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
-from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.credentials import count_try, forget_tries
 from jobops.db.models import Authenticator, BackupCode, PendingSignIn, User
-from jobops.settings import get_settings
+from jobops.secret_box import Unreadable as Unreadable  # raised here, for the pages
+from jobops.secret_box import seal, unseal
 
 PENDING_LASTS = timedelta(minutes=10)
 STEP_S = 30
@@ -38,23 +38,8 @@ BACKUP_CODES = 10
 _LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"  # none that look alike
 
 
-class Unreadable(Exception):
-    """The secret was encrypted with another ``JOBOPS_SECRET_KEY``."""
-
-
 def _hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def _box() -> Fernet:
-    return Fernet(get_settings().jobops_secret_key.get_secret_value())
-
-
-def _open(encrypted: str) -> str:
-    try:
-        return _box().decrypt(encrypted.encode()).decode()
-    except InvalidToken as exc:
-        raise Unreadable from exc
 
 
 # --- codes ------------------------------------------------------------------------------
@@ -101,8 +86,7 @@ def begin(engine: Engine, user_id: int, now: datetime) -> str:
         s.execute(delete(PendingSignIn).where(PendingSignIn.created_at <= now - PENDING_LASTS))
         new_secret = None
         if s.get(Authenticator, user_id) is None:
-            plain = base64.b32encode(secrets.token_bytes(20))
-            new_secret = _box().encrypt(plain).decode()
+            new_secret = seal(base64.b32encode(secrets.token_bytes(20)).decode())
         s.add(
             PendingSignIn(
                 token_hash=_hash(token), user_id=user_id, new_secret=new_secret, created_at=now
@@ -131,7 +115,7 @@ def look(engine: Engine, token: str, now: datetime) -> tuple[str, str] | None:
         if pending is None:
             return None
         user = s.get_one(User, pending.user_id)
-        return user.email or user.name, _open(pending.new_secret) if pending.new_secret else ""
+        return user.email or user.name, unseal(pending.new_secret) if pending.new_secret else ""
 
 
 def connect(engine: Engine, token: str, code: str, now: datetime) -> tuple[int, list[str]] | None:
@@ -140,7 +124,7 @@ def connect(engine: Engine, token: str, code: str, now: datetime) -> tuple[int, 
         pending = _find(s, token, now)
         if pending is None or pending.new_secret is None:
             return None
-        step = _matching_step(_open(pending.new_secret), _plain(code), now, 0)
+        step = _matching_step(unseal(pending.new_secret), _plain(code), now, 0)
         if step is None:
             return None
         user_id = pending.user_id
@@ -169,7 +153,7 @@ def _use_code(s: Session, user_id: int, code: str, now: datetime) -> tuple[bool,
         return False, None
     code = _plain(code)
     if re.fullmatch(r"[0-9]{6}", code):
-        step = _matching_step(_open(app.secret), code, now, app.last_step)
+        step = _matching_step(unseal(app.secret), code, now, app.last_step)
         if step is None:
             return False, None
         app.last_step = step

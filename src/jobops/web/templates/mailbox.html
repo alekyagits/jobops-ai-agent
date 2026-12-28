@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Job mailbox - JobOps{% endblock %}
+{% macro at(when) %}{{ when.astimezone(zone).strftime("%d %b %Y, %H:%M") }}{% endmacro %}
+{% macro form() %}
+<p id="which">{% if on_resume %}Your resume says <strong>{{ on_resume }}</strong>. Change it below if you apply with another one.{% else %}Use the address you give to companies.{% endif %} It has to be Gmail, or a company address that Google runs.</p>
+<form method="post" action="/mailbox">
+  <label>Email for job applications
+    <input type="email" name="address" value="{{ address }}" aria-describedby="which" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" required>
+  </label>
+  <label>App password
+    <input type="password" name="password" maxlength="40" autocomplete="off" aria-describedby="how" required>
+  </label>
+  <button class="primary" type="submit">Connect</button>
+</form>
+{% endmacro %}
+{% block main %}
+<div class="people">
+<h1>Job mailbox</h1>
+{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+<p>Connect the email address you use for job applications, usually the one on your resume. It can be another address than you sign in to JobOps with. Every hour JobOps looks for replies to your applications, and your tracker suggests the next stage. Nothing moves until you click <strong>Accept</strong>.</p>
+
+<section aria-labelledby="yours">
+  <h2 id="yours">Your mailbox</h2>
+  <div class="card-box">
+    {% if box %}
+    <h3>{{ box.address }}</h3>
+    {% if box.problem == "refused" %}
+    <p><strong>Not read: Google refused the sign-in.</strong> Make a new app password and connect again.</p>
+    {% elif box.problem == "unreachable" %}
+    <p><strong>Not read: Gmail did not answer properly.</strong> JobOps tries again within the hour.</p>
+    {% elif box.problem == "unreadable" %}
+    <p><strong>Not read: the stored app password cannot be opened any more.</strong> Connect again.</p>
+    {% endif %}
+    <p class="meta">{% if box.checked_at %}Last read on {{ at(box.checked_at) }}.{% else %}Connected on {{ at(box.connected_at) }}, not read yet.{% endif %}</p>
+    <div class="does">
+      <details{% if problem %} open{% endif %}>
+        <summary>Connect again, or another one</summary>
+        {{ form() }}
+      </details>
+      <form method="post" action="/mailbox/disconnect"><button type="submit">Disconnect</button></form>
+    </div>
+    {% else %}
+    <p>No mailbox is connected here.{% if from_settings %} If the server's settings name one for you, that one is read. A mailbox you connect here is read instead.{% endif %}</p>
+    <div class="does"><div>{{ form() }}</div></div>
+    {% endif %}
+  </div>
+</section>
+
+<section aria-labelledby="how-title">
+  <h2 id="how-title">Get an app password</h2>
+  <div class="card-box" id="how">
+    <p>It is a separate password only for JobOps, of 16 letters. <strong>Do not use the password of your Google account.</strong> Sign in to Google with the address you use for job applications first.</p>
+    <ol>
+      <li>Turn on <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener noreferrer">2-Step Verification</a> for your Google account.</li>
+      <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">App passwords</a>, type the name JobOps and press <strong>Create</strong>.</li>
+      <li>Copy the 16 letters into the form above.</li>
+    </ol>
+  </div>
+</section>
+
+<section aria-labelledby="keeps">
+  <h2 id="keeps">What JobOps does with it</h2>
+  <div class="card-box">
+    <ul>
+      <li>An app password can open the whole mailbox. JobOps only reads: it never sends, moves or deletes an email, and unread ones stay unread.</li>
+      <li>Of job emails it keeps the sender, subject, date and message id. Of all others it keeps nothing.</li>
+      <li>Other users never see your emails. The app password is stored encrypted, but the person who runs the server holds the key to it.</li>
+      <li>If you do not want that, make a second Gmail account for job emails, and forward them there.</li>
+    </ul>
+  </div>
+</section>
+</div>
+{% endblock %}

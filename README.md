@@ -560,7 +560,9 @@ sent since Monday (in `JOBOPS_TIMEZONE`), also when the answer was a rejection. 
 saved does not count, and one that a company reopens is not counted again.
 
 JobOps can also read the replies companies send, from your mailbox. It is off
-until you set it up ([runbook](docs/runbooks/job-mailbox.md)), it never changes the mailbox, and it
+until you set it up ([runbook](docs/runbooks/job-mailbox.md)): with sign-in, each user connects
+their own Gmail account on the page **Job mailbox**
+([ADR 0022](docs/adr/0022-people-connect-their-own-mailbox.md)). It never changes the mailbox, and it
 stores only the sender, subject, date and message id. It works out which of your applications each
 one is about (`jobops/mail_matching.py`), or which ones it could be, and what it means (`jobops/mail_meaning.py`). The tracker then suggests the next stage, and
 nothing changes until you click Accept.

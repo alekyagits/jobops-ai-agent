@@ -122,21 +122,13 @@ async def catch_up_retention() -> int:
     return await scheduled_retention(0)
 
 
+@app.periodic(cron=MAIL_CRON, periodic_id="mail", tzinfo=ZONE)
 @app.task(name="mail.check", queueing_lock="mail")
 async def check_mail(timestamp: int = 0) -> int:
-    """Store new messages of the job mailbox. Returns how many were new."""
-    from jobops.mailbox import MailboxError, check
+    """Store new job emails of every mailbox. Returns how many were new."""
+    from jobops.own_mailbox import check_all
 
-    try:
-        report = await asyncio.to_thread(check, engine())
-    except MailboxError as exc:
-        log.warning("the job mailbox was not read, trying again within the hour: %s", exc)
-        return 0
-    return report.new
-
-
-if get_settings().jobops_mail_enabled:  # a switched-off mailbox leaves no jobs in the queue
-    app.periodic(cron=MAIL_CRON, periodic_id="mail", tzinfo=ZONE)(check_mail)
+    return await asyncio.to_thread(check_all, engine())
 
 
 def last_slot(now: datetime) -> datetime:
@@ -247,9 +239,7 @@ async def maybe_clean_up(now: datetime | None = None) -> bool:
 
 
 async def maybe_check_mail() -> bool:
-    """Queue one mailbox check if the mailbox is switched on. Returns True if queued."""
-    if not get_settings().jobops_mail_enabled:
-        return False
+    """Queue one check of the mailboxes. Returns True if queued."""
     from procrastinate.exceptions import AlreadyEnqueued
 
     try:

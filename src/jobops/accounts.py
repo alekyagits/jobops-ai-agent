@@ -43,6 +43,7 @@ from jobops.db.models import (
     AgentKey,
     Authenticator,
     BackupCode,
+    ConnectedMailbox,
     EmailLink,
     Onboarding,
     PendingSignIn,
@@ -230,8 +231,8 @@ def note(s: Session, by: str, action: str, subject: str, now: datetime | None = 
 
 
 def _lock(s: Session, user_id: int) -> None:
-    """End their sessions, password, links and authenticator."""
-    for table in (UserPassword, EmailLink):
+    """End their sessions, password, links, authenticator and connected mailbox."""
+    for table in (UserPassword, EmailLink, ConnectedMailbox):
         s.execute(delete(table).where(table.user_id == user_id))
     _forget_app(s, user_id)
 

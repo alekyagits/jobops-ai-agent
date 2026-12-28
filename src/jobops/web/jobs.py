@@ -61,6 +61,7 @@ from jobops.web.agent import agent_router, helper_command
 from jobops.web.chat import chat_part, chat_router
 from jobops.web.companies import company_tone
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.mailbox import mailbox_router
 from jobops.web.password import password_router
 from jobops.web.second_step import second_step_router
 from jobops.web.sign_in import sign_in_router
@@ -832,6 +833,7 @@ def jobs_router(
     router.include_router(second_step_router(system, templates, clock), dependencies=knocking)
     router.include_router(users_router(system, templates, clock, post))
     router.include_router(agent_router(system, templates, clock))
+    router.include_router(mailbox_router(system, templates, clock))
     router.include_router(start_router(system, templates, clock))
     router.include_router(tailor_router(system, templates, clock))
     router.include_router(chat_router(system, templates, clock))

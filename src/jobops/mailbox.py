@@ -19,7 +19,9 @@ it means (``jobops.mail_meaning``, JOB-119). That needs its text, which is read 
 and never stored or logged. An unmatched message is tried again after an application was added
 or changed: the company's email often comes before the person marks the job as applied.
 
-Off until ``JOBOPS_MAIL_ENABLED=true``. Then the worker checks when it starts and every hour.
+The worker checks when it starts and every hour: the mailbox in ``.env`` once
+``JOBOPS_MAIL_ENABLED=true``, and those that users connected themselves
+(``jobops.own_mailbox``, JOB-147).
 
     python -m jobops.mailbox check    # one check now: tries the settings in .env
 """
@@ -35,7 +37,7 @@ import ssl
 import sys
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.errors import HeaderParseError
 from email.header import decode_header, make_header
@@ -100,6 +102,21 @@ class MailboxError(Exception):
     """The mailbox could not be read. The message says why and never holds the password."""
 
 
+class SignInRefused(MailboxError):
+    """The mail server did not accept the address and the password."""
+
+
+@dataclass(frozen=True)
+class Account:
+    """Where a mailbox is, and how to open it."""
+
+    host: str
+    port: int
+    user: str
+    password: str = field(repr=False)
+    folder: str
+
+
 @dataclass(frozen=True)
 class Envelope:
     """What is kept of one message."""
@@ -121,7 +138,7 @@ class MailReport:
 
 
 def check(engine: Engine, settings: Settings | None = None) -> MailReport:
-    """Store the job emails that are not stored yet, and match them. Raises ``MailboxError``."""
+    """``read`` the mailbox in ``.env``, for ``JOBOPS_USER``. Raises ``MailboxError``."""
     settings = settings or get_settings()
     missing = missing_settings(settings)
     if missing:
@@ -130,9 +147,32 @@ def check(engine: Engine, settings: Settings | None = None) -> MailReport:
         person = current_person(engine)
     except UnknownUser as exc:
         raise MailboxError(str(exc)) from exc
-    engine = person.engine  # from here on only this person's emails and applications
-    folder = f"{settings.jobops_mail_user.lower()}/{settings.jobops_mail_folder}"
-    with tracer.start_as_current_span("mailbox check") as span, _open(settings) as box:
+    account = Account(
+        host=settings.jobops_mail_host,
+        port=settings.jobops_mail_port,
+        user=settings.jobops_mail_user,
+        password=settings.jobops_mail_password.get_secret_value(),
+        folder=settings.jobops_mail_folder,
+    )
+    try:
+        return read(person, account)
+    except SignInRefused as exc:
+        raise SignInRefused(
+            f"{exc}: check JOBOPS_MAIL_USER and JOBOPS_MAIL_PASSWORD (Gmail needs an app password)"
+        ) from None
+
+
+def try_out(account: Account) -> None:
+    """Sign in and open the folder, and read nothing. Raises ``MailboxError``."""
+    with _open(account):
+        pass
+
+
+def read(person: Person, account: Account) -> MailReport:
+    """Store the job emails that are not stored yet, and match them. Raises ``MailboxError``."""
+    engine = person.engine  # only this person's emails and applications
+    folder = f"{account.user.lower()}/{account.folder}"
+    with tracer.start_as_current_span("mailbox check") as span, _open(account) as box:
         validity = _uid_validity(box)
         applied = _applied(engine, person.id)
         new = known = 0
@@ -170,13 +210,13 @@ def missing_settings(settings: Settings) -> list[str]:
 
 
 @contextmanager
-def _open(settings: Settings) -> Generator[imaplib.IMAP4]:
+def _open(account: Account) -> Generator[imaplib.IMAP4]:
     """Signed in, with the folder open read-only. Every failure becomes a ``MailboxError``."""
-    host = settings.jobops_mail_host
+    host = account.host
     try:
         box = imaplib.IMAP4_SSL(
             host,
-            settings.jobops_mail_port,
+            account.port,
             # Without a context, imaplib does not check the server's certificate.
             ssl_context=ssl.create_default_context(),
             timeout=TIMEOUT_S,
@@ -184,10 +224,10 @@ def _open(settings: Settings) -> Generator[imaplib.IMAP4]:
     except (OSError, imaplib.IMAP4.error) as exc:
         raise MailboxError(f"could not reach {host}: {exc}") from exc
     try:
-        _sign_in(box, settings)
-        status, _ = box.select(f'"{settings.jobops_mail_folder}"', readonly=True)
+        _sign_in(box, account)
+        status, _ = box.select(f'"{account.folder}"', readonly=True)
         if status != "OK":
-            raise MailboxError(f"the mailbox has no folder {settings.jobops_mail_folder!r}")
+            raise MailboxError(f"the mailbox has no folder {account.folder!r}")
         yield box
     except (OSError, imaplib.IMAP4.error) as exc:
         raise MailboxError(f"{host} stopped answering properly: {exc}") from exc
@@ -198,17 +238,14 @@ def _open(settings: Settings) -> Generator[imaplib.IMAP4]:
             log.debug("the mailbox connection was already closed")
 
 
-def _sign_in(box: imaplib.IMAP4, settings: Settings) -> None:
+def _sign_in(box: imaplib.IMAP4, account: Account) -> None:
     try:
-        box.login(settings.jobops_mail_user, settings.jobops_mail_password.get_secret_value())
+        box.login(account.user, account.password)
     except imaplib.IMAP4.abort:
         raise
     except (imaplib.IMAP4.error, UnicodeError):
         # Without the cause: what a server or codec says here can repeat what was sent.
-        raise MailboxError(
-            f"{settings.jobops_mail_host} refused the sign-in: check JOBOPS_MAIL_USER and "
-            "JOBOPS_MAIL_PASSWORD (Gmail needs an app password)"
-        ) from None
+        raise SignInRefused(f"{account.host} refused the sign-in") from None
 
 
 def _uid_validity(box: imaplib.IMAP4) -> int:
