@@ -1,0 +1,9 @@
+{# Where someone is in the three steps to a profile. ``reached`` is the last step they can open. #}
+{% macro steps(now, reached) %}
+<ol class="steps" aria-label="Steps">
+  {% for name, address in (("Country and places", "/start"), ("Resume", "/start/resume"), ("Check and confirm", "/start/check")) %}
+  {% set n = loop.index %}
+  <li{% if n == now %} aria-current="step"{% endif %}><span class="n">{{ n }}</span>{% if n != now and n <= reached %}<a href="{{ address }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</li>
+  {% endfor %}
+</ol>
+{% endmacro %}

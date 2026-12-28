@@ -254,7 +254,7 @@ def test_from_the_first_page_to_the_resume(new: Newcomers, monkeypatch: pytest.M
     assert saved is not None and (saved.region, saved.locations) == ("india", SAVED)
 
     done = upload(client, docx())
-    assert (done.status_code, done.headers["location"]) == (303, "/start/resume")
+    assert (done.status_code, done.headers["location"]) == (303, "/start/check?uploaded=1")
     assert LINES[2] in client.get("/start/resume").text
     # Another place later keeps the resume; another file replaces it
     client.post("/start", data=PLACES | {"place-india": ["Bengaluru"]})

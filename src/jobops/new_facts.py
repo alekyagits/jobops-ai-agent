@@ -15,7 +15,6 @@ import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, cast
 
 from sqlalchemy import select
@@ -139,7 +138,7 @@ def lines(facts: Sequence[Fact], bank: Sequence[ExperienceEntry]) -> list[str]:
     ]
 
 
-def save(s: Session, profile_id: int, facts: Sequence[Fact], now: datetime) -> bool:
+def save(s: Session, profile_id: int, facts: Sequence[Fact]) -> bool:
     """Put the facts into the bank and into the draft of My details. False when the bank has
     them all. The caller commits."""
     profile = s.get_one(Profile, profile_id)
@@ -159,8 +158,8 @@ def save(s: Session, profile_id: int, facts: Sequence[Fact], now: datetime) -> b
         raise CannotSave("The job or project of a new point is no longer in your details.")
     mine = editable(s.scalars(select(Profile).where(Profile.user_id == profile.user_id)))
     if saved is not None and saved.draft is not None and mine is not None and mine.id == profile_id:
+        # Not a new ``updated_at``: this is in use already, so there is nothing to confirm
         saved.draft = _with(saved.draft, new, by_id)
-        saved.updated_at = now
     added = entries(new, profile_id)
     s.add_all(added)
     # Scores are made again when this changes

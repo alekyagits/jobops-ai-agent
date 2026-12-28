@@ -608,6 +608,7 @@ def jobs_router(
                 "tiles": tiles(me, profile, values, now),
                 **picks(me, profile, values, result.page, now),
                 "greeting": greeting(now),
+                "confirmed": "confirmed" in params,
                 "partial": partial,
                 "clear_url": address(
                     "/", profile, {k: v for k, v in values.items() if k in ("region", "sort")}, 1

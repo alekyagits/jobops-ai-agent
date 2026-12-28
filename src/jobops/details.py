@@ -13,18 +13,24 @@ profile holds. Confirming moves its home to the web, and ``make profiles`` then 
 alone. What the page does not show, such as an entry's id or the issuer of a certificate, stays
 with the entry it belongs to.
 
+A new resume for a profile that is there already adds to it (JOB-145). What the file does not
+mention stays, because confirming makes the bank equal to the page: a project that is missing on
+the page would be deleted.
+
 Everything goes through the engine of one person.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Any
+from difflib import SequenceMatcher
+from typing import Any, cast
 
 from pydantic import ValidationError
 from sqlalchemy import Engine, select, update
@@ -34,7 +40,7 @@ from sqlalchemy.orm import Session
 from jobops import onboarding
 from jobops.db.models import BaseResume, ExperienceEntry, Onboarding, Profile, User
 from jobops.postings.area import own_regions
-from jobops.postings.skills import extract_skills
+from jobops.postings.skills import canonical_skill, extract_skills
 from jobops.profiles import (
     WEB,
     Bullet,
@@ -65,7 +71,7 @@ MOST = {
     "jobs": 20,
     "projects": 20,
     "education": 10,
-    "points": 30,
+    "points": 60,
     "links": 10,
     "skills": 150,
     "other_roles": 10,
@@ -437,6 +443,122 @@ def _kept(new: Checked, profile: Profile, entries: Iterable[ExperienceEntry]) ->
     )
 
 
+# --- a new resume for a profile that is there already -----------------------------------
+
+#: What a person looks for. A resume does not say it, so a new one does not change it.
+WANTED = ("name", "roles", "other_roles", "sponsorship", "years_from", "years_to")
+#: From here on two points are the same one, written slightly differently
+ALIKE = 0.9
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", text.casefold())
+
+
+def _more(new: list[str], old: Iterable[str]) -> list[str]:
+    """The old lines that no new line says."""
+    said = [_plain(x) for x in new]
+
+    def is_said(line: str) -> bool:
+        match = SequenceMatcher(None, "", _plain(line), autojunk=False)
+        for other in said:
+            match.set_seq1(other)
+            if match.real_quick_ratio() >= ALIKE and match.ratio() >= ALIKE:
+                return True
+        return False
+
+    return [x for x in old if not is_said(x)]
+
+
+def _same_job(new: Draft, old: Draft) -> bool:
+    a, b = _plain(new["company"]), _plain(old["company"])
+    if not a or not b or (a not in b and b not in a):
+        return False
+    return new["start"] in ("", old["start"]) or _plain(new["title"]) == _plain(old["title"])
+
+
+def _same(new: str, old: str) -> bool:
+    a, b = _plain(new), _plain(old)
+    return bool(a and b) and (a in b or b in a)
+
+
+def with_profile(new: Draft, old: Draft) -> tuple[Draft, list[str]]:
+    """The details of a new resume, together with what only the profile has; and what that is,
+    in words for the person."""
+    draft = copy.deepcopy(new) | {k: copy.deepcopy(old[k]) for k in WANTED}
+    for name in ("email", "phone", "location", "summary"):
+        draft[name] = new[name] or old[name]
+    kept: dict[str, int] = {}
+
+    def keep(what: str, count: int) -> None:
+        kept[what] = kept.get(what, 0) + count
+
+    names = {_plain(canonical_skill(x) or x) for x in new["skills"]}
+    skills = [x for x in old["skills"] if _plain(canonical_skill(x) or x) not in names]
+    addresses = {re.sub(r"^https?://(www\.)?|/$", "", x.casefold()) for x in new["links"]}
+    links = [
+        x
+        for x in old["links"]
+        if re.sub(r"^https?://(www\.)?|/$", "", x.casefold()) not in addresses
+    ]
+    papers = [
+        x for x in old["certifications"] if not any(_same(y, x) for y in new["certifications"])
+    ]
+    for name, what, rows in (
+        ("skills", "skill", skills),
+        ("links", "link", links),
+        ("certifications", "certificate", papers),
+    ):
+        draft[name] = (new[name] + rows)[: MOST[name]]
+        keep(what, len(draft[name]) - len(new[name]))
+
+    for block, what in (("jobs", "job"), ("projects", "project")):
+        left = list(draft[block])
+        for was in old[block]:
+            for row in left:
+                if _same_job(row, was) if block == "jobs" else _same(row["name"], was["name"]):
+                    break
+            else:
+                draft[block].append(copy.deepcopy(was))
+                keep(what, 1)
+                continue
+            left.remove(row)
+            points = _more(row["points"], was["points"])
+            points = points[: max(0, MOST["points"] - len(row["points"]))]
+            row["points"] = row["points"] + points
+            keep("point of your work", len(points))
+            # As the person confirmed it, unless the file says something else
+            for key in ("company", "start", "title", "name", "url"):
+                if key in was and (key in ("company", "name") or not row[key]):
+                    row[key] = was[key]
+        draft[block] = draft[block][: MOST[block]]
+
+    schools = [
+        x
+        for x in old["education"]
+        if not any(_same(y["school"], x["school"]) for y in new["education"])
+    ]
+    keep("school", len(schools))
+    known = [
+        next(
+            (
+                x
+                for x in old["education"]
+                if _same(y["school"], x["school"]) and _same(y["degree"], x["degree"])
+            ),
+            y,
+        )
+        for y in new["education"]
+    ]
+    draft["education"] = copy.deepcopy(known + schools)[: MOST["education"]]
+    return draft, [_count(n, what) for what, n in kept.items() if n]
+
+
+def _count(n: int, what: str) -> str:
+    first, _, rest = what.partition(" ")
+    return f"{n} {first}{'s' if n != 1 else ''}{' ' + rest if rest else ''}"
+
+
 # --- storage ----------------------------------------------------------------------------
 
 
@@ -470,9 +592,25 @@ def begun(engine: Engine, user_id: int) -> Onboarding | None:
         )
 
 
-def draft_of(saved: Onboarding, today: date) -> Draft:
-    """What the person saved last, or a first draft from their resume."""
-    return saved.draft or read_details(saved.resume_text or "", today)
+def draft_of(engine: Engine, saved: Onboarding, today: date) -> tuple[Draft, list[str]]:
+    """What the person saved last, or a first draft from their resume; and what that draft
+    kept of their profile."""
+    if saved.draft:
+        return saved.draft, []
+    new = read_details(saved.resume_text or "", today)
+    with Session(engine) as s:
+        profile = _own(s, saved.user_id)
+        if profile is None:
+            return new, []
+        return with_profile(new, from_profile(profile, _entries(s, profile)))
+
+
+def waiting(engine: Engine, saved: Onboarding) -> bool:
+    """Whether something changed here since the person confirmed their profile."""
+    with Session(engine) as s:
+        profile = _own(s, saved.user_id)
+        changed = cast("datetime | None", saved.updated_at)  # none when nothing is stored yet
+        return profile is not None and changed is not None and changed > profile.synced_at
 
 
 def save_draft(engine: Engine, saved: Onboarding, draft: Draft, now: datetime) -> None:
