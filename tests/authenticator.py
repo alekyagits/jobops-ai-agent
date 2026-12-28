@@ -11,7 +11,8 @@ from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Authenticator
-from jobops.second_step import _open, code_at, step_of  # pyright: ignore[reportPrivateUsage]
+from jobops.second_step import code_at, step_of
+from jobops.secret_box import unseal
 
 #: Not a secret: only for tests
 SECRET_KEY = "dGVzdC1vbmx5LXRlc3Qtb25seS10ZXN0LW9ubHktMTI="  # noqa: S105 # gitleaks:allow
@@ -41,7 +42,7 @@ def second_step(client: TestClient, engine: Engine, now: datetime | None = None)
             update(Authenticator).values(last_step=0).returning(Authenticator.user_id)
         ).all()
         s.commit()
-        secrets = [_open(s.get_one(Authenticator, row[0]).secret) for row in user_id]
+        secrets = [unseal(s.get_one(Authenticator, row[0]).secret) for row in user_id]
     for secret in secrets:
         done = client.post(CODE_PAGE, data={"code": code_at(secret, step_of(now))})
         if done.status_code == 303:

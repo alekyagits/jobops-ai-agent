@@ -41,14 +41,11 @@ def helper_command(name: str | None) -> str:
     return "make tailor-helper" if own else "make tailor-helper KEY=1"
 
 
-def agent_router(
-    system: Engine, templates: Jinja2Templates, clock: Callable[[], datetime]
-) -> APIRouter:
-    router = APIRouter(tags=["agent"], dependencies=[Depends(local_only)])
-    posted = [Depends(own_page_only)]
+def signed_in_user(system: Engine) -> Callable[[Request], Me]:
+    """For pages about a user's own access: who opens them. Without sign-in there are none."""
 
     def signed_in(request: Request) -> Me:
-        if not get_settings().sign_in_on:  # nobody to make a key for
+        if not get_settings().sign_in_on:
             raise HTTPException(404)
         session = session_of(system, request)
         if session is None:
@@ -57,6 +54,16 @@ def agent_router(
         request.state.signed_in = name
         request.state.waiting = waiting_for(system, user_id)
         return Me(user_id, name)
+
+    return signed_in
+
+
+def agent_router(
+    system: Engine, templates: Jinja2Templates, clock: Callable[[], datetime]
+) -> APIRouter:
+    router = APIRouter(tags=["agent"], dependencies=[Depends(local_only)])
+    posted = [Depends(own_page_only)]
+    signed_in = signed_in_user(system)
 
     def page(
         request: Request,

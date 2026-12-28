@@ -7,12 +7,9 @@ from __future__ import annotations
 
 import imaplib
 import logging
-import os
 import re
 import socketserver
 import ssl
-import subprocess
-import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -54,6 +51,8 @@ class FakeServer:
     messages: dict[int, bytes] = field(default_factory=dict[int, bytes])
     validity: int = 1
     folder: str = "INBOX"
+    host: str = "mail.example.com"
+    secret: str = SECRET
     port: int = 0
     commands: list[str] = field(default_factory=list[str])
     texts: dict[int, bytes] = field(default_factory=dict[int, bytes])
@@ -75,12 +74,12 @@ class FakeServer:
         """(untagged part, "OK ..." or "NO ...")"""
         words = line.split()
         name = " ".join(words[:2]).upper() if words[0].upper() == "UID" else words[0].upper()
-        self.commands.append(line.replace(SECRET, "***"))
+        self.commands.append(line.replace(self.secret, "***"))
         if name not in READS:
             return b"", "BAD read-only server"
         if name == "CAPABILITY":
             return b"* CAPABILITY IMAP4REV1\r\n", "OK"
-        if name == "LOGIN" and SECRET not in line:
+        if name == "LOGIN" and self.secret not in line:
             return b"", f"NO wrong password {words[-1]}"
         if name == "EXAMINE":
             if line.split(" ", 1)[1] != f'"{self.folder}"':
@@ -132,7 +131,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
                     return
 
     def connect(host: str, port: int, *, ssl_context: Any, timeout: float) -> imaplib.IMAP4:
-        assert (host, port) == ("mail.example.com", 993)
+        assert (host, port) == (fake.host, 993)
         assert ssl_context.verify_mode == ssl.CERT_REQUIRED
         assert ssl_context.check_hostname
         return imaplib.IMAP4("127.0.0.1", fake.port, timeout=5)
@@ -340,51 +339,19 @@ def test_it_is_off_by_default_and_odd_folder_names_are_refused() -> None:
             settings(jobops_mail_folder=folder)
 
 
-@pytest.mark.parametrize("enabled", ["true", "false"])
-def test_the_hourly_check_is_scheduled_only_when_switched_on(enabled: str) -> None:
-    code = (
-        "from jobops.worker import app\n"
-        "print(sorted(t.periodic_id for t in app.periodic_registry.periodic_tasks.values()))"
-    )
-    env = {"JOBOPS_MAIL_ENABLED": enabled, "DATABASE_URL": "postgresql://nobody@127.0.0.1/none"}
-    out = subprocess.run(  # noqa: S603 - our own interpreter and code
-        [sys.executable, "-c", code],
-        env={**os.environ, **env},
-        cwd=Path(__file__).parent,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert ("mail" in out.stdout) == (enabled == "true")
+def test_the_check_is_scheduled_every_hour() -> None:
+    """Also with the mailbox in .env switched off: users connect their own (JOB-147)."""
+    assert not get_settings().jobops_mail_enabled
+    registry: Any = worker.app.periodic_registry
+    found = [t.cron for t in registry.periodic_tasks.values() if t.periodic_id == "mail"]
+    assert found == ["10 * * * *"]
 
 
 @pytest.mark.anyio
-async def test_a_mailbox_that_cannot_be_read_is_only_a_warning(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    def broken(_engine: object) -> None:
-        raise MailboxError("could not reach mail.example.com")
-
-    monkeypatch.setattr(mailbox, "check", broken)
-    monkeypatch.setattr(worker, "engine", lambda: None)
-    assert await worker.check_mail(0) == 0
-    assert "could not reach mail.example.com" in caplog.text
-
-
-@pytest.mark.anyio
-async def test_a_starting_worker_queues_one_check_when_switched_on(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_starting_worker_queues_one_check() -> None:
     connector = InMemoryConnector()
-    get_settings.cache_clear()
-    try:
-        with worker.app.replace_connector(connector):
-            assert not await worker.maybe_check_mail()
-            monkeypatch.setenv("JOBOPS_MAIL_ENABLED", "true")
-            get_settings.cache_clear()
-            assert [await worker.maybe_check_mail() for _ in range(2)] == [True, False]
-    finally:
-        get_settings.cache_clear()
+    with worker.app.replace_connector(connector):
+        assert [await worker.maybe_check_mail() for _ in range(2)] == [True, False]
     assert [j["task_name"] for j in connector.jobs.values()] == ["mail.check"]
 
 

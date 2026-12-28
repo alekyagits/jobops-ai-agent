@@ -1,13 +1,23 @@
 # Runbook: Connect the job mailbox, or it is not read
 
-- **Applies to:** `jobops.mailbox`, the worker's hourly check, `make mail-check`
-- **Last checked:** 2026-12-25 (JOB-121)
+- **Applies to:** `jobops.mailbox`, `jobops.own_mailbox`, the page **Job mailbox**, the worker's
+  hourly check, `make mail-check`
+- **Last checked:** 2026-12-28 (JOB-147)
 
 ## Symptoms
 
 - You want JobOps to read the replies companies send you.
-- The worker logs `the job mailbox was not read`.
+- The worker logs `the job mailbox was not read` or `a connected mailbox was not read`.
+- The page **Job mailbox** says "Not read".
 - A company's email is in the mailbox but not in JobOps.
+
+## Two ways to connect one
+
+- **On the page, for everyone who signs in** ([ADR 0022](../adr/0022-people-connect-their-own-mailbox.md)):
+  open the account menu, then **Job mailbox**. Use the address you apply for jobs with, not
+  necessarily the one you sign in to JobOps with. The page explains the app password. Gmail only.
+- **In `.env`, for `JOBOPS_USER`**, also without sign-in and with other providers: see "Set it up
+  with Gmail". It is not read once that user connects a mailbox on the page.
 
 ## What JobOps does with the mailbox
 
@@ -91,11 +101,20 @@ docker compose logs worker | grep -i mailbox     # what the worker did
 | `unmatched` for a company you applied to | The job is not marked as applied, or the sender is unusual | Mark it as applied; it is tried again within the hour |
 | `0 new` but an email is missing | It is in another folder or older than 30 days, or nothing in it looks like a job email | Look in the spam folder; mark the job as applied; or forward the email to yourself |
 
+For a mailbox connected on the page, `make mail-check` does nothing. The page says when it was last
+read, and the log names the user's id with one of these:
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| `refused` | The app password was deleted, or the Google password was changed | The user makes a new app password and connects again |
+| `unreachable` | Gmail did not answer, or IMAP is switched off for a company's address | Wait an hour. For a company's address, its Google admin has to allow IMAP |
+| `unreadable` | `JOBOPS_SECRET_KEY` changed, or the worker does not have it | Put the old key back, or the user connects again |
+
 ## Fix
 
 ### Set it up with Gmail
 
-Any provider with IMAP over TLS works. These steps are for Gmail.
+This is the mailbox in `.env`. Any provider with IMAP over TLS works. These steps are for Gmail.
 
 1. Use the Google account companies write to. It needs **2-Step Verification**.
 2. At https://myaccount.google.com/apppasswords create an app password named JobOps. It opens the
@@ -115,11 +134,12 @@ them there with a filter in your main one.
 
 ### Switch it off
 
-Set `JOBOPS_MAIL_ENABLED=false` and run `make up`. To take the access away for good, delete the app
+A mailbox connected on the page: press **Disconnect** there. The one in `.env`: set
+`JOBOPS_MAIL_ENABLED=false` and run `make up`. To take the access away for good, delete the app
 password in the Google account. What was stored stays until you delete it:
 
 ```sh
-docker compose exec db psql -U jobops -d jobops -c "DELETE FROM job_email"
+docker compose exec db psql -U jobops -d jobops -c "DELETE FROM job_email WHERE user_id = (SELECT id FROM app_user WHERE name = 'owner')"
 ```
 
 While the messages are still in the mailbox and the check is on, those of the last 30 days are
@@ -134,5 +154,5 @@ still unread in the mailbox. After `make up` the worker logs `mailbox checked`.
 
 - [Catch-up](catch-up.md): the worker's other schedules.
 - [Back up and restore](backup.md)
-- Code: `src/jobops/mailbox.py`, `src/jobops/mail_matching.py`,
+- Code: `src/jobops/mailbox.py`, `src/jobops/own_mailbox.py`, `src/jobops/mail_matching.py`,
   `src/jobops/mail_meaning.py`, `src/jobops/worker.py`.

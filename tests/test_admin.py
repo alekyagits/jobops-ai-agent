@@ -35,7 +35,8 @@ from jobops.db.models import (
     UserPassword,
 )
 from jobops.retention import KEPT_FOR, REQUEST_LASTS, purge
-from jobops.second_step import _open, code_at, step_of  # pyright: ignore[reportPrivateUsage]
+from jobops.second_step import code_at, step_of
+from jobops.secret_box import unseal
 from jobops.settings import get_settings
 from jobops.users import UnknownUser, admin_engine, engine_for, find_user_id
 from test_password_sign_in import ASHA, BELA, GOOD, HOME, OTHER, SMTP, TOKEN, Site, in_, refused
@@ -88,7 +89,7 @@ def enter(site: Site, email: str) -> TestClient:
 def code_of(site: Site, name: str) -> str:
     with Session(site.engine) as s:
         app = s.scalars(select(Authenticator).join(User).where(User.name == name)).one()
-        return code_at(_open(app.secret), step_of(site.now))
+        return code_at(unseal(app.secret), step_of(site.now))
 
 
 def ask(site: Site, email: str = CARA, password: str = GOOD) -> Any:

@@ -249,6 +249,26 @@ class AgentKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+MAILBOX_PROBLEMS = ("refused", "unreachable", "unreadable")
+
+
+class ConnectedMailbox(Base):
+    """The mailbox a user connected (``jobops.own_mailbox``, JOB-147). ``password`` is an app
+    password, encrypted. ``problem`` says why the latest check failed."""
+
+    __tablename__ = "connected_mailbox"
+    __table_args__ = (CheckConstraint(_in("problem", MAILBOX_PROBLEMS), name="problem"),)
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    address: Mapped[str] = mapped_column(String(254))
+    password: Mapped[str] = mapped_column(String(200))
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None] = mapped_column(String(16))
+
+
 class Company(Base):
     """A company we collect postings from; shared across profiles."""
 
