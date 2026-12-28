@@ -1,7 +1,8 @@
 # Runbook: find out what JobOps did
 
 Grafana is at http://127.0.0.1:3000, under **Explore**. The app reports as service `jobops`,
-the scheduler as `jobops-worker`. Everything stays on this computer.
+the scheduler as `jobops-worker`, and the tailor helpers of a server as `jobops-helper-owner` and
+`jobops-helper-usa`. Everything stays on this computer.
 
 ## Dashboard
 
@@ -78,6 +79,7 @@ trace. Lines written during a run also have `run_id`, and lines about one postin
 ```
 {service_name="jobops-worker"} | run_id="42"
 {service_name=~"jobops.*"} | posting_id="123"
+{service_name=~"jobops-helper-.+"} | detected_level="error"
 ```
 
 A posting has no id until it is stored. Until then its lines have `source` and `external_id`.

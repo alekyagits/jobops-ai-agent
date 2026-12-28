@@ -35,6 +35,11 @@ belongs to one person's subscription.
 - The token has to be replaced every year. `helper.sh check` fails in its last 30 days.
 - **Only the owner's own accounts may have a helper here.** A subscription is for one person.
   Anyone else needs a helper with their own sign-in.
+- The helpers are separate in what they work for, not in what they could reach. Each takes only
+  its own account's requests, the database hides the other account's rows from it
+  ([ADR 0011](0011-keep-people-apart-in-the-database.md)), and its agent's key opens only that
+  account. But both have the database password and can read the files in `/etc/jobops-helper`.
+  The agents get neither. That is enough for two accounts of one person.
 - Someone with root on the server can read the token. Cancel it in the account's settings if the
   server is lost.
 - The helpers use the server's own network, because the database and the app listen only on its

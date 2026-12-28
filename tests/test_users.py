@@ -18,10 +18,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, delete, func, select, text, update
-from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, NoResultFound, ProgrammingError
 from sqlalchemy.orm import Session
 
 from jobops import resume_chat
+from jobops.accounts import find_key, new_key
 from jobops.db.models import (
     AgentScore,
     Base,
@@ -52,6 +53,7 @@ from jobops.profiles import ProfileError, sync_profiles
 from jobops.scoring.prescore import score_stale
 from jobops.scoring.ranking import list_profiles
 from jobops.settings import Settings, get_settings
+from jobops.tailor_helper import mcp_config, whose
 from jobops.tailor_requests import take
 from jobops.tracker import move
 from jobops.users import UnknownUser, current_person, engine_for
@@ -430,6 +432,49 @@ def test_a_helper_takes_only_its_owners_requests(people: People) -> None:
     assert task is not None and task.profile == "asha"
     assert resume_chat.take(people.as_bela, NOW) is None
     assert resume_chat.take(people.as_asha, NOW) is not None
+
+
+def test_the_agent_of_a_key_is_given_only_that_accounts_data(people: People) -> None:
+    """Both ask for a resume for the same job, and Bela's helper has it made with her key."""
+    bela, job = people.profiles["bela"], people.jobs[SHARED]
+    with Session(people.system) as s:
+        s.get_one(Profile, bela).name = "Bela"
+        by: dict[str, Any] = {"profile_id": bela, "role": "sre"}
+        text_ = {"text": "only-for-bela", "source_file": "x", "content_sha256": "1" * 64}
+        s.add(BaseResume(**by, **text_))
+        s.add(TailorRequest(**by, posting_id=job, state="waiting", requested_at=NOW))
+        s.commit()
+    key = new_key(people.system, "bela")
+    task = take(whose(people.system, key).engine, NOW)
+    assert task is not None and (task.profile, task.posting_id) == ("bela", job)
+
+    app = http_app(
+        create_server(people.system, "test-agent"),
+        token="t" * 40,
+        find_key=lambda sent: find_key(people.system, sent),
+    )
+    config: Any = mcp_config("test-agent", "http://127.0.0.1:8000", key)
+    headers = config["mcpServers"]["jobops"]["headers"] | {
+        "Accept": "application/json, text/event-stream"
+    }
+
+    def given(client: TestClient, profile: str, part: int) -> str:
+        arguments = {"profile": profile, "posting_id": job, "role": "sre", "part": part}
+        params = {"name": "get_role_tailoring_task", "arguments": arguments}
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+        return client.post("/mcp", json=call, headers=headers).text
+
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        hers = given(client, "bela", 1) + given(client, "bela", 2)
+        refused = given(client, "asha", 2)
+    assert "only-for-bela" in hers and "Run Kubernetes" in hers and MARK not in hers
+    assert "no such profile" in refused and MARK not in refused
+
+    # The chat has no tools: what it is given is written by the helper itself
+    ashas = resume_chat.take(people.as_asha, NOW)
+    assert ashas is not None
+    with pytest.raises(NoResultFound):
+        resume_chat.prompt_for(whose(people.system, key).engine, ashas)
 
 
 # --- the code, without the database's rules ---------------------------------------------

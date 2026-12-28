@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from getpass import getpass
 from pathlib import Path
+from typing import NoReturn
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
@@ -49,7 +50,7 @@ from jobops.db import make_engine
 from jobops.mcp_server import AGENT_HEADER
 from jobops.settings import LOCAL_URL, get_settings
 from jobops.tailor_requests import STOPPED, TIME_LIMIT, Task, finish, take
-from jobops.telemetry import configure_logging
+from jobops.telemetry import configure_logging, log_context, setup_telemetry
 from jobops.users import Person, UnknownUser, current_person, person_of
 
 log = logging.getLogger(__name__)
@@ -107,7 +108,7 @@ def mcp_config(agent: str, app_url: str, token: str = "") -> dict[str, object]:
 def clean_environment(env: Mapping[str, str]) -> dict[str, str]:
     """Without API keys: the agent's own sign-in is used, and nothing is billed by the call.
     Without JobOps' own settings too: on a server they hold the password of the database."""
-    ours = ("JOBOPS_", "POSTGRES_", "DATABASE_URL")
+    ours = ("JOBOPS_", "POSTGRES_", "DATABASE_URL", "OTEL_")
     return {
         k: v
         for k, v in env.items()
@@ -173,7 +174,7 @@ def run_agent(
     if isinstance(done, str):
         return done
     said = what_it_said(done)
-    log.info("agent ended with code %d: %s", done.returncode, said)
+    log.info("agent ended with code %d", done.returncode)
     if problem := cannot_work(done):
         return problem
     return f"The agent saved no resume. It said: {said}" if said else None
@@ -186,13 +187,17 @@ def work_once(
     task = take(engine, now())
     if task is None:
         return False
-    log.info("tailoring for job %d as %s", task.posting_id, task.role)
-    problem: str | None = STOPPED
-    try:
-        problem = run(task)
-    finally:  # also when the person stops the helper
-        saved = finish(engine, task, problem)
-    log.info("job %d: %s", task.posting_id, "resume saved" if saved else problem)
+    with log_context(posting_id=task.posting_id):
+        log.info("tailoring for job %d as %s", task.posting_id, task.role)
+        problem: str | None = STOPPED
+        try:
+            problem = run(task)
+        finally:  # also when the person stops the helper
+            saved = finish(engine, task, problem)
+            if saved:
+                log.info("job %d: resume saved", task.posting_id)
+            else:
+                log.error("job %d: no resume: %s", task.posting_id, problem or "no reason given")
     return True
 
 
@@ -234,7 +239,9 @@ def chat_once(engine: Engine, run: Callable[[str], str], now: Callable[[], datet
     finally:  # also when the person stops the helper
         if problem:
             resume_chat.give_up(engine, turn, problem)
-    log.info("job %d: %s", turn.posting_id, problem or "message answered")
+            log.error("job %d: message not answered: %s", turn.posting_id, problem)
+    if not problem:
+        log.info("job %d: message answered", turn.posting_id)
     return True
 
 
@@ -279,6 +286,12 @@ def _stop(signum: int, frame: object) -> None:
     raise KeyboardInterrupt
 
 
+def _give_up(words: str) -> NoReturn:
+    """End with a reason, in the log too: on a server nobody sees the window."""
+    log.error(words)
+    sys.exit(words)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m jobops.tailor_helper")
     source = parser.add_mutually_exclusive_group()
@@ -286,6 +299,7 @@ def main(argv: list[str] | None = None) -> None:
     source.add_argument("--key-file", type=Path, help="read the agent key from this file")
     args = parser.parse_args(argv)
     configure_logging()
+    setup_telemetry()  # only when OTEL_EXPORTER_OTLP_ENDPOINT is set, as on a server
     # A container is stopped with SIGTERM: end like Ctrl+C, so an unfinished resume is marked
     signal.signal(signal.SIGTERM, _stop)
     settings = get_settings()
@@ -295,16 +309,16 @@ def main(argv: list[str] | None = None) -> None:
         command = find_command(settings.jobops_tailor_command, agent)
         key = read_key(args.key_file) if args.key_file else ""
     except NotReady as exc:
-        sys.exit(f"The helper cannot start: {exc}.")
+        _give_up(f"The helper cannot start: {exc}.")
     engine = make_engine()
     if args.key:
         key = getpass("Agent key (it stays hidden while you paste it): ").strip()
         if not key:
-            sys.exit("The helper cannot start: no key was typed.")
+            _give_up("The helper cannot start: no key was typed.")
     try:
         print(f"Working for {whose(engine, key).name}.")
     except UnknownUser as exc:
-        sys.exit(f"The helper cannot start: {exc}.")
+        _give_up(f"The helper cannot start: {exc}.")
     except OperationalError:
         pass  # said below, where it tries again
     threading.Thread(
@@ -325,7 +339,7 @@ def main(argv: list[str] | None = None) -> None:
                     lambda: datetime.now(UTC),
                 )
             except UnknownUser as exc:
-                sys.exit(f"The helper stops: {exc}.")
+                _give_up(f"The helper stops: {exc}.")
             except OperationalError:
                 log.warning("the database does not answer; is the stack up? Trying again")
                 busy = False

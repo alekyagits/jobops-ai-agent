@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sys
 from collections.abc import Iterator
@@ -270,6 +271,15 @@ def test_the_helper_does_one_request_at_a_time(db: Engine) -> None:
     assert state(db) == Progress("done")
 
 
+def test_a_failure_is_logged_as_an_error(db: Engine, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    request(db, *ids(db), NOW)
+    assert work_once(db, lambda _: "It broke.", lambda: NOW)
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR] == [
+        f"job {ids(db)[1]}: no resume: It broke."
+    ]
+
+
 def test_stopping_the_helper_fails_the_request(db: Engine) -> None:
     request(db, *ids(db), NOW)
 
@@ -331,7 +341,8 @@ def test_the_helper_says_what_is_missing() -> None:
         find_command(["no-such-program"], "test-agent")
     assert find_command([sys.executable, "-x"], "test-agent")[1:] == ["-x"]
     env = {"PATH": "x", "Other_Api_Key": "y", "POSTGRES_PASSWORD": "y", "JOBOPS_MCP_TOKEN": "y"}
-    assert clean_environment(env | {"DATABASE_URL": "y"}) == {"PATH": "x"}
+    env |= {"DATABASE_URL": "y", "OTEL_SERVICE_NAME": "y"}
+    assert clean_environment(env) == {"PATH": "x"}
 
 
 @pytest.mark.parametrize(
