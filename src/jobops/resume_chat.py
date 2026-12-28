@@ -226,7 +226,7 @@ def apply(engine: Engine, profile_id: int, posting_id: int, turn_id: int, now: d
         posting = s.get_one(Posting, posting_id)
         proposal = cast(dict[str, Any], row.proposal)
         try:
-            learned = new_facts.save(s, profile_id, _facts(proposal), now)
+            learned = new_facts.save(s, profile_id, _facts(proposal))
         except new_facts.CannotSave as exc:
             raise CannotChat(str(exc)) from exc
         matches = find_matches(_job_text(posting), _bank(s, profile_id), _base(s, saved))

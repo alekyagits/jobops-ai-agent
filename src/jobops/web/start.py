@@ -116,6 +116,7 @@ def start_router(
         places: set[str],
         modes: set[str],
         problem: str = "",
+        reached: int = 1,
     ) -> HTMLResponse:
         return page(
             request,
@@ -128,6 +129,7 @@ def start_router(
             modes=modes,
             work_modes=WORK_MODES,
             problem=problem,
+            reached=reached,
         )
 
     @router.get(START)
@@ -139,7 +141,8 @@ def start_router(
             return places_page(request, me, first, set(), set(WORK_MODES))
         places = {str(place["city"]) for place in saved.locations}
         modes = {str(mode) for place in saved.locations for mode in place["work_modes"]}
-        return places_page(request, me, saved.region, places, modes)
+        reached = 3 if to_check(saved) else 2
+        return places_page(request, me, saved.region, places, modes, reached=reached)
 
     @router.post(START, dependencies=posted)
     async def save_places(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -162,7 +165,10 @@ def start_router(
         saved = details.begun(me.engine, me.user_id)
         if saved is None:
             return go(START)
-        return page(request, me, "start_resume.html", status, saved=saved, problem=problem)
+        reached = 3 if to_check(saved) else 2
+        return page(
+            request, me, "start_resume.html", status, saved=saved, problem=problem, reached=reached
+        )
 
     @router.get(RESUME)
     def resume_form(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -182,7 +188,7 @@ def start_router(
             return await run_in_threadpool(resume_page, request, me, str(exc.detail), 413)
         await run_in_threadpool(onboarding.save_resume, me.engine, saved, text, clock())
         log.info("a resume was uploaded", extra={"user_id": me.user_id, "characters": len(text)})
-        return go(RESUME)
+        return go(f"{CHECK}?uploaded=1")
 
     @router.post("/start/forget", dependencies=posted)
     def forget(me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -198,8 +204,9 @@ def start_router(
         draft: Draft,
         saved: Onboarding,
         problems: dict[str, str] | None = None,
-        saved_now: bool = False,
+        kept: list[str] | None = None,
     ) -> HTMLResponse:
+        asked = set(request.query_params) if request.method == "GET" else set[str]()
         return page(
             request,
             me,
@@ -210,7 +217,11 @@ def start_router(
             from_resume=bool(saved.resume_text),
             problems=problems or {},
             families=families(),
-            saved_now=saved_now,
+            saved_now="saved" in asked,
+            uploaded="uploaded" in asked and bool(saved.resume_text),
+            kept=kept or [],
+            waiting=details.waiting(me.engine, saved),
+            reached=3,
         )
 
     @router.get(CHECK)
@@ -218,8 +229,8 @@ def start_router(
         saved = details.begun(me.engine, me.user_id)
         if saved is None or not to_check(saved):
             return go(START if saved is None else RESUME)
-        draft = details.draft_of(saved, clock().date())
-        return check_page(request, me, draft, saved, saved_now="saved" in request.query_params)
+        draft, kept = details.draft_of(me.engine, saved, clock().date())
+        return check_page(request, me, draft, saved, kept=kept)
 
     @router.post(CHECK, dependencies=posted)
     async def check(request: Request, me: Visit = Depends(newcomer)) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -255,6 +266,6 @@ def start_router(
             score_stale(system, [slug], now=now)
         except Exception:  # the profile is there; the next run scores for it
             log.exception("the jobs could not be scored now", extra={"user_id": me.user_id})
-        return go("/?" + urlencode({"profile": slug}))
+        return go("/?" + urlencode({"profile": slug, "confirmed": 1}))
 
     return router

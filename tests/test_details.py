@@ -17,7 +17,7 @@ import yaml
 from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops import details, onboarding
@@ -30,7 +30,7 @@ from jobops.db.models import (
     Profile,
     User,
 )
-from jobops.details import NotReady, check, from_form
+from jobops.details import NotReady, check, from_form, with_profile
 from jobops.postings import NormalizedPosting
 from jobops.postings.dedupe import store_postings
 from jobops.profiles import WEB, ExperienceBank, ProfileError, sync_profiles
@@ -292,7 +292,7 @@ def test_a_form_has_limits() -> None:
     form |= {"jobs-0-points": ["\n".join(f"point {n}" for n in range(500))], "name": ["A\0\x1bB"]}
     form |= {"roles": ["DevOps/SRE", "Invented"], "unknown": ["x"], "jobs-1-other": ["x"]}
     draft = from_form(form)
-    assert len(draft["jobs"]) == 20 and len(draft["jobs"][0]["points"]) == 30
+    assert len(draft["jobs"]) == 20 and len(draft["jobs"][0]["points"]) == 60
     assert len(draft["jobs"][0]["title"]) == 300 and draft["name"] == "A B"
     assert draft["roles"] == ["DevOps/SRE"]
     assert "unknown" not in draft and "other" not in draft["jobs"][1]
@@ -399,7 +399,7 @@ def test_from_the_resume_to_scored_jobs(people: People) -> None:
     form = fields(page)
     form["jobs-0-points"] = ["Looked after a cluster.\r\n• Wrote runbooks."]
     done = client.post("/start/check", data=form | {"do": "confirm"})
-    assert (done.status_code, done.headers["location"]) == (303, "/?profile=asha")
+    assert (done.status_code, done.headers["location"]) == (303, "/?profile=asha&confirmed=1")
     made = people.profile("asha")
     assert made is not None and (made.source_file, made.name) == (WEB, "Asha Example")
     assert (made.experience_min, made.experience_max) == (2, 6)
@@ -496,7 +496,7 @@ def test_nobody_reaches_the_details_of_another(people: People) -> None:
     page = bela.get("/start/check").text
     assert "Asha" not in page
     done = bela.post("/start/check", data=fields(page) | {"do": "confirm"})
-    assert done.headers["location"] == "/?profile=bela-b"
+    assert done.headers["location"] == "/?profile=bela-b&confirmed=1"
     assert people.bank("asha") == before and "Garden" not in before.values()
     # Past the pages, the database refuses too
     asha_id = people.ids["asha"]
@@ -523,7 +523,10 @@ def test_files_and_the_web_leave_each_other_alone(people: People, tmp_path: Path
     client = people.uploaded("asha")
     form = fields(client.get("/start/check").text) | {"do": ["confirm"]}
     slug = f"asha-{people.ids['asha']}"
-    assert client.post("/start/check", data=form).headers["location"] == f"/?profile={slug}"
+    assert (
+        client.post("/start/check", data=form).headers["location"]
+        == f"/?profile={slug}&confirmed=1"
+    )
     # A file does not replace the details of a profile on the web
     file = file.rename(tmp_path / f"{slug}.yaml")
     file.write_text(source.replace("id: example", f"id: {slug}", 1), encoding="utf-8")
@@ -605,7 +608,7 @@ def test_confirming_a_profile_from_a_file_loses_nothing(people: People, tmp_path
     for _ in range(2):  # the second time it is a profile of the web
         form = fields(client.get("/start/check").text)
         done = client.post("/start/check", data=form | {"do": "confirm"})
-        assert (done.status_code, done.headers["location"]) == (303, "/?profile=asha")
+        assert (done.status_code, done.headers["location"]) == (303, "/?profile=asha&confirmed=1")
         assert everything(people, "asha") == before
         made = people.profile("asha")
         assert made is not None and made.source_file == WEB
@@ -664,7 +667,7 @@ def test_places_and_a_resume_can_be_changed_too(people: People, tmp_path: Path) 
     assert after == before | {"locations": places_now}
 
 
-def test_a_resume_can_replace_the_draft_of_a_file(people: People, tmp_path: Path) -> None:
+def test_a_new_resume_adds_to_the_profile(people: People, tmp_path: Path) -> None:
     sync_profiles(people.engine, [own_file(tmp_path)], "asha")
     client = people.browser("asha")
     document = Document()
@@ -672,9 +675,82 @@ def test_a_resume_can_replace_the_draft_of_a_file(people: People, tmp_path: Path
         document.add_paragraph(line)
     document.save(str(tmp_path / "new.docx"))
     file = {"resume": ("new.docx", (tmp_path / "new.docx").read_bytes())}
-    assert client.post("/start/resume", files=file).headers["location"] == "/start/resume"
+    with Session(people.engine) as s:  # synced before today, on the clock of the app
+        s.execute(update(Profile).values(synced_at=datetime(2026, 1, 1, tzinfo=UTC)))
+        s.commit()
+    before = everything(people, "asha")
+    done = client.post("/start/resume", files=file)
+    assert done.headers["location"] == "/start/check?uploaded=1"
+    page = client.get("/start/check?uploaded=1").text
+    assert "Your resume is uploaded." in page and "Step 3 of 3" in page
+    assert "Not in use yet." in page and everything(people, "asha") == before
+    assert "so that stayed: " in page and "3 points of your work" in page
+    assert "Your resume is uploaded." not in client.get("/start/check").text
+
+    done = client.post("/start/check", data=fields(page) | {"do": "confirm"})
+    assert "Your details are saved." in client.get(done.headers["location"]).text
     page = client.get("/start/check").text
-    assert "Example Corp" in page and "Acme Widgets (fictional)" not in page
+    assert "Not in use yet." not in page and "Step 3 of 3" not in page
+    after = everything(people, "asha")
+    # What the person looks for is as it was, and nothing of their work is gone
+    same = ("target_roles", "experience_min", "experience_max", "visa_sponsorship_needed")
+    assert all(after[k] == before[k] for k in same)
+    texts = {e[2] for e in after["bank"].values()}
+    assert {e[2] for e in before["bank"].values()} <= texts
+    assert "Built a FastAPI service on PostgreSQL." in texts and "DevOps Engineer" in texts
+
+
+def test_a_new_resume_and_the_profile_are_put_together() -> None:
+    def job(company: str, start: str, *points: str) -> dict[str, Any]:
+        more = {"title": "Engineer", "end": "", "said": ""}
+        return more | {"company": company, "start": start, "points": list(points)}
+
+    old: dict[str, Any] = from_form({}) | {
+        "name": "Asha Example",
+        "roles": ["Data Engineer"],
+        "sponsorship": True,
+        "years_to": "4",
+        "email": "asha@example.com",
+        "links": ["https://github.com/example/"],
+        "skills": ["Kubernetes", "Redis"],
+        "jobs": [
+            job(
+                "Example Corp (Brand)",
+                "2024-01",
+                "Cut a build from 14 to 6 minutes.",
+                "Led a team.",
+            ),
+            job("Acme Widgets", "2020-01", "Built a service."),
+        ],
+        "projects": [{"name": "Homelab", "url": "https://example.com", "points": ["Runs k3s."]}],
+    }
+    new: dict[str, Any] = from_form({}) | {
+        "name": "ASHA",
+        "roles": ["DevOps/SRE"],
+        "years_to": "9",
+        "summary": "New words.",
+        "links": ["http://www.github.com/example"],
+        "skills": ["k8s", "Go"],
+        "jobs": [
+            job("Example Corp", "2024-01", "Cut a build from 14 to 6 minutes", "Moved a shop.")
+        ],
+    }
+    draft, kept = with_profile(new, old)
+    assert kept == ["1 skill", "1 point of your work", "1 job", "1 project"]
+    assert (draft["name"], draft["roles"], draft["years_to"]) == (
+        "Asha Example",
+        ["Data Engineer"],
+        "4",
+    )
+    assert draft["sponsorship"] is True and draft["summary"] == "New words."
+    assert (draft["email"], draft["links"]) == ("asha@example.com", new["links"])
+    assert draft["skills"] == ["k8s", "Go", "Redis"]
+    first, second = draft["jobs"]
+    assert first["company"] == "Example Corp (Brand)"
+    assert first["points"] == ["Cut a build from 14 to 6 minutes", "Moved a shop.", "Led a team."]
+    assert (second, draft["projects"]) == (old["jobs"][1], old["projects"])
+    assert with_profile(old, old) == (old, [])  # and the originals were not changed
+    assert len(new["jobs"]) == 1
 
 
 def test_only_a_clear_choice_opens(people: People, tmp_path: Path) -> None:

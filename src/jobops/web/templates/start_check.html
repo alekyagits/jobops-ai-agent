@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_steps.html" import steps %}
 {% block title %}Check your details - JobOps{% endblock %}
 {% macro error(at) %}{% if problems[at] %}<span class="error" id="{{ at }}-error">{{ problems[at] }}</span>{% endif %}{% endmacro %}
 {% macro invalid(at) %}{% if problems[at] %} aria-invalid="true" aria-describedby="{{ at }}-error"{% endif %}{% endmacro %}
@@ -25,10 +26,14 @@
 <div><button name="do" value="remove-{{ block }}-{{ n }}">Remove this {{ what }}</button></div>
 {% endmacro %}
 {% block main %}
+{% if not profile or waiting %}{{ steps(3, reached) }}{% endif %}
 <h1>{% if profile %}Your details{% else %}Check your details{% endif %}</h1>
-<p class="intro">{% if not profile %}Step 3 of 3. {% endif %}{% if from_resume %}JobOps filled this in from your resume and may have misread parts. Your scores and resumes are built only from what you confirm here.{% else %}Your scores and resumes use these details. Nothing changes until you confirm.{% endif %}</p>
+<p class="intro">{% if not profile or waiting %}Step 3 of 3. {% endif %}{% if from_resume %}JobOps filled this in from your resume and may have misread parts. Your scores and resumes are built only from what you confirm here.{% else %}Your scores and resumes use these details. Nothing changes until you confirm.{% endif %}</p>
 {% if profile and not profile.on_web %}<p class="notice">These details come from your profile file. Once you confirm, JobOps keeps them here and no longer reads them from the file. Your own resumes for each role stay as they are.</p>{% endif %}
-{% if saved_now %}<p class="notice" role="status">Saved. {% if profile %}Your jobs use it once you confirm.{% else %}You can go on later.{% endif %}</p>{% endif %}
+{% if uploaded %}<p class="notice" role="status"><strong>Your resume is uploaded.</strong> Check what JobOps read below, then confirm at the end of this page. <a href="/start/resume">See the text it read</a></p>{% endif %}
+{% if saved_now %}<p class="notice" role="status">Saved. {% if not profile %}You can go on later.{% endif %}</p>{% endif %}
+{% if waiting %}<p class="notice waits"><strong>Not in use yet.</strong> Your jobs and new resumes still use the details you confirmed before. <a href="#finish">Go to Confirm</a></p>{% endif %}
+{% if kept %}<p class="notice">Your profile has more than this file, so that stayed: {{ kept | join(", ") }}. Remove what you no longer want. The roles, years and other things you look for did not change.</p>{% endif %}
 {% if problems %}<p class="notice" role="alert">{{ problems.form or "Not ready yet: see the notes marked below." }}</p>{% endif %}
 <form class="start check" method="post" action="/start/check" autocomplete="off" novalidate>
   {# Enter in a field presses the first button of a form: this one, not a "Remove" #}
@@ -120,7 +125,7 @@
     {{ lines("certifications", "One per line (optional)", draft.certifications, 2) }}
   </section>
 
-  <div class="finish">
+  <div class="finish" id="finish">
     <button class="primary" name="do" value="confirm">{% if profile %}Confirm the changes{% else %}Confirm and find jobs{% endif %}</button>
     <button name="do" value="save">Save for later</button>
   </div>

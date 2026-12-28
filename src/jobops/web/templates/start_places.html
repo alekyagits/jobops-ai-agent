@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% from "_steps.html" import steps %}
 {% block title %}Where do you want to work? - JobOps{% endblock %}
 {% block main %}
+{{ steps(1, reached) }}
 <h1>Where do you want to work?</h1>
 <p class="intro">Step 1 of 3. You can change this later.</p>
 {% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}

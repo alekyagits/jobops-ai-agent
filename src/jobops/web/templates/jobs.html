@@ -10,6 +10,7 @@
   <h1>{{ greeting }}{% if profile.name.strip() %}, {{ profile.name.split() | first }}{% endif %}</h1>
   <p>Jobs for {{ profile.slug }}</p>
 </header>
+{% if confirmed %}<p class="notice" role="status"><strong>Your details are saved.</strong> Your jobs and new resumes use them from now on.</p>{% endif %}
 {% include "_stats.html" %}
 <div class="columns">
   <aside aria-label="Filters">

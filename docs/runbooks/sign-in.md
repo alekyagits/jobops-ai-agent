@@ -132,6 +132,10 @@ brings along.
 The third page shows what JobOps read from the resume. The user corrects it and presses **Confirm**;
 that makes their profile and scores the stored jobs. Later they change it under **My details**.
 
+A new resume can be uploaded there at any time. It is not in use until they press **Confirm** on the
+same page. It adds to the profile: skills, points, jobs and projects that the new file does not
+mention stay, and so do the roles, years and visa answer. The page says what stayed.
+
 Someone whose only profile comes from a file has **My details** as well, filled in from it. When they
 confirm, the details are kept on the web: later edits to the file do not count, and `make profiles`
 reads only its `base_resumes`. To go back to the file, which drops what was changed on the web, run

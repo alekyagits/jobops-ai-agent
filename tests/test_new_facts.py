@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from jobops import new_facts
 from jobops.db.models import ExperienceEntry, Onboarding, Posting, Prescore, Profile
-from jobops.details import confirm, from_profile
+from jobops.details import confirm, from_profile, waiting
 from jobops.new_facts import Fact, read
 from jobops.profiles import WEB, sync_profiles
 from jobops.resume_chat import CannotChat, apply, messages
@@ -151,10 +151,12 @@ def _draft(engine: Engine) -> dict[str, Any]:
 
 
 def test_confirming_my_details_later_keeps_the_facts(db: Engine) -> None:
-    _on_the_web(db)
+    confirm(db, _profile(db).user_id, _on_the_web(db), NOW)
     words = "I use Snowflake: at Acme I moved 12 reports to it"
     got = say(db, words, Agent(told(facts=[SKILL, POINT])))
-    apply(db, *ids(db), got.id, NOW)
+    apply(db, *ids(db), got.id, NOW + timedelta(hours=1))
+    with Session(db) as s:  # in use at once, so My details asks for nothing
+        assert not waiting(db, s.scalars(select(Onboarding)).one())
     draft = _draft(db)
     assert "Snowflake" in draft["skills"] and POINT["text"] in draft["jobs"][0]["points"]
     before = {k: e.entry_id for k, e in bank(db).items()}
