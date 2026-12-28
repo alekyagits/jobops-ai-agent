@@ -88,6 +88,7 @@ class Period:
 
 def read_details(text: str, today: date) -> Draft:
     """The draft the check page starts with (``jobops.details.blank`` has the same fields)."""
+    text = re.sub(r"\S{500,}", " ", text)  # no word; searching it would take minutes
     top, sections = _sections(text)
     jobs = _jobs(sections.get("jobs", []))
     head = [line for line in top if line][:8]
@@ -242,8 +243,9 @@ def _parts(text: str) -> list[str]:
     parts = [_trim(p) for p in _BETWEEN.split(text)]
     parts = [p for p in parts if p]
     if len(parts) == 1 and "," in text:
-        first, _, rest = parts[0].partition(",")
-        parts = [first.strip(), rest.strip()]
+        # Not at a comma in brackets: "Engineer (Lead, web platform)"
+        cut = re.split(r",(?![^()]{0,200}\))", parts[0], maxsplit=1)
+        parts = [p.strip() for p in cut]
     return parts
 
 
@@ -310,20 +312,46 @@ def _jobs(lines: list[str]) -> list[Draft]:
     return jobs
 
 
+def _join(text: str, more: str) -> str:
+    """``load-`` and ``balancer`` are one word that the edge of the page has cut."""
+    cut = text[-1:] == "-" and text[-2:-1].isalpha() and more[:1].islower()
+    return f"{text}{'' if cut else ' '}{more}"
+
+
+def _full(line: str, lines: Sequence[str]) -> bool:
+    """Whether a line reaches the edge of the page, so that the next one can go on with it."""
+    return len(line) >= 0.75 * max(map(len, lines))
+
+
 def _points(lines: list[str]) -> list[str]:
     """One text per point. Lines of a PDF are cut at the edge of the page, so a line can go on
-    with the one before it."""
+    with the one before it. Some PDFs also lose the marks of their points. The full stops then
+    say where a point ends, if the resume uses them."""
     marked = any(_MARK.match(line) for line in lines)
+    # A third of the lines is enough: a line that goes on has no full stop at its end either
+    stops = 3 * sum(line.endswith((".", "!", "?")) for line in lines) >= len(lines)
     points: list[str] = []
-    for line in lines:
+    for i, line in enumerate(lines):
         text = _plain(line)
+        if not text:
+            continue
+        after = lines[i + 1] if i + 1 < len(lines) else ""
+        begins = bool(_MARK.match(line)) if marked else not text[0].islower()
+        done = not points or points[-1][-1] in ".!?"
         if marked:
-            goes_on = not _MARK.match(line)
+            goes_on = not begins
         else:
-            goes_on = text[:1].islower() and points[-1:] != [] and points[-1][-1] not in ".!?"
+            goes_on = not done and (
+                not begins or text[0] == "(" or (stops and _full(lines[i - 1], lines))
+            )
+        # "Cost and security", over the points about that
+        starts_next = bool(_MARK.match(after)) if marked else after[:1].isupper()
+        short = len(text) <= 50 and len(text.split()) <= 6 and text[-1] not in ".!?,;"
+        if stops and done and short and starts_next and not _MARK.match(line):
+            continue
         if points and goes_on:
-            points[-1] += f" {text}"
-        elif text:
+            points[-1] = _join(points[-1], text)
+        else:
             points.append(text)
     return points
 
@@ -406,13 +434,53 @@ def _education(lines: list[str]) -> list[Draft]:
     return found
 
 
+#: "Cloud: AWS, Docker"
+_LABEL = re.compile(r"[^:,(]{1,40}:(?:\s+|$)")
+
+
+def _whole(lines: list[str]) -> list[str]:
+    """The lines of the skills, each with the rest of it that the edge of the page has cut."""
+    labels = any(_LABEL.match(_plain(line)) for line in lines)
+    whole: list[str] = []
+    for i, line in enumerate(lines):
+        text = _plain(line)
+        last = whole[-1] if whole else ""
+        cut = last.count("(") > last.count(")") or last.endswith((",", "-"))
+        cut = cut or (labels and i > 0 and _full(lines[i - 1], lines))
+        if last and cut and not _MARK.match(line) and not _LABEL.match(text):
+            whole[-1] = _join(last, text)
+        else:
+            whole.append(text)
+    return whole
+
+
+def _listed(line: str) -> Iterable[str]:
+    """What a line lists: ``Datadog (APM, monitors)`` gives Datadog and APM. A short form stays
+    with its name: ``Model Context Protocol (MCP)``."""
+    line = _LABEL.sub("", line, count=1) if _LABEL.match(line) else line
+    for part in re.split(r"[,;|•·]\s*(?![^()]{0,200}\))|\s+/\s+", line):
+        name, _, inside = part.partition("(")
+        inside, _, rest = inside.partition(")")
+        initials = "".join(word[0] for word in name.split())
+        if inside and inside.strip().casefold() == initials.casefold():
+            yield f"{name.strip()} ({inside.strip()})"
+            continue
+        yield name
+        for more in re.split(r"[,;|•·]", inside):
+            # One plain word says something about the skill and is none itself
+            if canonical_skill(more.strip()) or not re.fullmatch(r"\s*[a-z]+\s*", more):
+                yield more
+        yield rest
+
+
 def _skills(text: str, lines: list[str]) -> list[str]:
     """Known skills from anywhere, and what the skills section lists besides them."""
     found = {name.casefold(): name for name in extract_skills(text)}
-    for line in lines:
-        listed = re.sub(r"^[^:,]{1,40}:\s*", "", _plain(line))
-        for part in re.split(r"[,;|•·]|\s+/\s+", re.sub(r"[()]", ",", listed)):
-            name = part.strip(" .")
+    for line in _whole(lines):
+        for part in _listed(line):
+            name = part.strip(" .()")
+            if part.endswith(")") and "(" in name:
+                name += ")"
             if 1 < len(name) <= 40 and len(name.split()) <= 4:
                 name = canonical_skill(name) or name
                 found.setdefault(name.casefold(), name)

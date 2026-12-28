@@ -110,6 +110,65 @@ def test_a_resume_is_read() -> None:
     assert found["certifications"] == ["Example Cloud Associate"]
 
 
+#: As a PDF gives it whose points have lost their marks
+NO_MARKS = """Asha Example
+Professional Experience
+Example Corp (Brand) | May 2023 - Present
+DevOps Engineer (DevOps Lead, web platform)
+Platform and reliability
+Moved the web shop of the company to a new cluster without any time offline
+(Mar 2026).
+Changed the releases so that the second cluster is ready before the load-
+balancer switches.
+Moved a portal for customers to the shared platform with no change to public
+URLs; wrote the plan.
+Ran 112 releases in 12 months.
+Cost and security
+Own the costs of two accounts; built the plan for the next year from Cost
+Explorer and presented it.
+Technical Skills
+Cloud: AWS (EC2, ALB, Example Queue), Docker, Terraform, Kubernetes, CloudFront,
+Lambda
+Delivery: Example Pipeline (components, runners, dry runs), Jenkins, Model Context
+Protocol (MCP), Example Tool
+Languages: Python, Bash
+"""
+
+
+def test_a_pdf_that_lost_the_marks_of_its_points() -> None:
+    draft = read_details(NO_MARKS, TODAY)
+    [job] = draft["jobs"]
+    assert job["title"] == "DevOps Engineer (DevOps Lead, web platform)"
+    assert job["company"] == "Example Corp (Brand)"
+    assert job["points"] == [
+        "Moved the web shop of the company to a new cluster without any time offline (Mar 2026).",
+        "Changed the releases so that the second cluster is ready before the "
+        "load-balancer switches.",
+        "Moved a portal for customers to the shared platform with no change to public URLs; "
+        "wrote the plan.",
+        "Ran 112 releases in 12 months.",
+        "Own the costs of two accounts; built the plan for the next year from Cost Explorer and "
+        "presented it.",
+    ]
+    skills = set(draft["skills"])
+    assert {"ALB", "Example Queue", "Example Pipeline", "dry runs", "Example Tool"} <= skills
+    assert "Model Context Protocol (MCP)" in skills
+    assert not skills & {"components", "runners", "Model Context", "Protocol", "MCP"}
+
+
+def test_points_without_full_stops_stay_apart() -> None:
+    lines = ["Built a service that is used by three teams", "Wrote runbooks", "Led two people"]
+    text = "\n".join(["Experience", "Engineer | Example Corp | Jan 2025 - Present", *lines])
+    assert read_details(text, TODAY)["jobs"][0]["points"] == lines
+
+
+def test_a_heading_between_marked_points_is_no_point() -> None:
+    lines = ["• Built a service.", "Cost and security", "• Cut the costs of", "two accounts."]
+    text = "\n".join(["Experience", "Engineer | Example Corp | Jan 2025 - Present", *lines])
+    points = read_details(text, TODAY)["jobs"][0]["points"]
+    assert points == ["Built a service.", "Cut the costs of two accounts."]
+
+
 def test_a_year_alone_does_not_name_a_month() -> None:
     text = "Experience\nEngineer, Example Corp, 2023 - 2025\nJan - May 2023 Tutor, Example School"
     first, second = read_details(text, TODAY)["jobs"]
@@ -198,7 +257,7 @@ def test_a_line_with_dates_starts_a_job(line: str) -> None:
     "text",
     ["", "\n\n", "one line", "Experience", "Experience\n2020 - 2021", "Skills\n,,;|", "•" * 5000,
      "Education\n2019 - 2023", "a " * 30_000, "Projects\n•\n•",
-     "Jan - Present\nExperience\nJan - "],
+     "Jan - Present\nExperience\nJan - ", "Skills\n" + "(" * 58_000, "Skills\n" + "a,\n" * 9_000],
 )  # fmt: skip
 def test_odd_text_gives_a_draft(text: str) -> None:
     draft = read_details(text, TODAY)
@@ -745,6 +804,10 @@ def test_a_new_resume_and_the_profile_are_put_together() -> None:
     assert draft["sponsorship"] is True and draft["summary"] == "New words."
     assert (draft["email"], draft["links"]) == ("asha@example.com", new["links"])
     assert draft["skills"] == ["k8s", "Go", "Redis"]
+    papers = [{"certifications": [x]} for x in ("Example Associate, Org", "Org Example Associate")]
+    assert with_profile(new | papers[0], old | papers[1])[0]["certifications"] == [
+        "Example Associate, Org"
+    ]
     first, second = draft["jobs"]
     assert first["company"] == "Example Corp (Brand)"
     assert first["points"] == ["Cut a build from 14 to 6 minutes", "Moved a shop.", "Led a team."]
