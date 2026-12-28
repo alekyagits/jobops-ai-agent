@@ -482,6 +482,12 @@ def _same(new: str, old: str) -> bool:
     return bool(a and b) and (a in b or b in a)
 
 
+def _same_paper(new: str, old: str) -> bool:
+    """``Terraform Associate, HashiCorp`` is also ``HashiCorp Terraform Associate``."""
+    a, b = (set(re.findall(r"\w+", x.casefold())) for x in (new, old))
+    return _same(new, old) or (bool(a) and a == b)
+
+
 def with_profile(new: Draft, old: Draft) -> tuple[Draft, list[str]]:
     """The details of a new resume, together with what only the profile has; and what that is,
     in words for the person."""
@@ -502,7 +508,9 @@ def with_profile(new: Draft, old: Draft) -> tuple[Draft, list[str]]:
         if re.sub(r"^https?://(www\.)?|/$", "", x.casefold()) not in addresses
     ]
     papers = [
-        x for x in old["certifications"] if not any(_same(y, x) for y in new["certifications"])
+        x
+        for x in old["certifications"]
+        if not any(_same_paper(y, x) for y in new["certifications"])
     ]
     for name, what, rows in (
         ("skills", "skill", skills),
