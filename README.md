@@ -1,11 +1,48 @@
 # JobOps
 
-Job pipeline agent, Phase 1: finds junior-to-mid Software, DevOps/SRE and Automation roles in
-Hyderabad, Bangalore and remote India, ranks them per profile with explained scores, tracks
-applications and drafts tailored resumes. Runs locally; LLM work happens in an agent session
-over MCP.
+JobOps finds junior-to-mid Software, DevOps/SRE, Automation, AI and database jobs in India and the
+United States, scores each one against your profile and says why, tracks your applications, and
+tailors your resume to a job. It runs on your own computer or on a small server, for one person or
+several.
 
-> Work in progress. Architecture, setup and screenshots land with M6.
+- **Collects** jobs three times a day from company career sites, and from Adzuna if you switch it on.
+- **Scores** every job from 0 to 100 by rules, and the best ones again with a language model.
+- **Tracks** each application through six stages, with follow-up reminders and a weekly goal. It can
+  read company replies from your mailbox and suggest the next stage.
+- **Tailors** your resume from facts you confirmed, as an Indian or US PDF, and changes it in a chat.
+- **Keeps people apart:** with sign-in on, each person sees only their own data.
+
+No model is built in. Your own agent does the language-model work over MCP, and everything else
+works without one.
+
+**Contents:** [Development](#development) · [Running the stack](#running-the-stack) ·
+[Profiles](#profiles) · [Pre-score](#pre-score) · [Agent score](#agent-score) ·
+[Job list](#job-list) · [Tracker](#tracker) · [Job mailbox](#job-mailbox) ·
+[Import roles](#import-roles-from-a-board-check) · [Add a job](#add-a-job-yourself) ·
+[Eval set](#eval-set) · [Project docs](#project-docs)
+
+## How it works
+
+```mermaid
+flowchart LR
+    sources[Career sites and Adzuna] --> worker[Worker]
+    mailbox[Job mailbox] --> worker
+    inbox[Board-check inbox] --> worker
+    worker --> db[(PostgreSQL)]
+    db <--> app[Web app and MCP server]
+    browser[Your browser] <--> app
+    agent[Your agent] <--> app
+    helper[Tailor helper] <--> db
+    helper --> agent
+```
+
+The worker collects, cleans and pre-scores jobs on a schedule. The web app shows them and serves the
+MCP server that an agent uses. The tailor helper starts your agent when you press a button. The app,
+the worker and the helper send traces, metrics or logs to Grafana.
+
+It is written in Python 3.12 with FastAPI, HTMX, SQLAlchemy and Procrastinate, on PostgreSQL 17.
+Resumes are made with Typst. The reasons behind the main choices are in the
+[architecture decisions](docs/adr/).
 
 ## Development
 
@@ -69,9 +106,11 @@ uv run python -m jobops.db revision -m "add x"     # new migration from model ch
 
 [`src/jobops/data/watchlist.yaml`](src/jobops/data/watchlist.yaml) lists the companies
 to collect from, grouped by ATS (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
-Keka, Eightfold, Oracle Recruiting, or a career site with a sitemap). Each entry has a `name` and `board_slug`, and can be switched off with
-`enabled: false`. An entry with `regions: [us]` is fetched only when that region is on in
-`JOBOPS_REGIONS`; without `regions` it is always fetched. `make up` syncs it into the `company` table; after editing, run:
+Keka, Eightfold, Oracle Recruiting, or a career site with a sitemap). SmartRecruiters companies are
+listed but switched off, because its `robots.txt` does not allow reading its API. Each entry has a
+`name` and `board_slug`, and can be switched off with `enabled: false`. An entry with
+`regions: [us]` is fetched only when that region is on in `JOBOPS_REGIONS`; without `regions` it is
+always fetched. `make up` syncs it into the `company` table; after editing, run:
 
 ```sh
 make watchlist                               # sync now
@@ -109,8 +148,9 @@ Greenhouse, Lever, Ashby, Keka, Workable, Eightfold and Oracle Recruiting need n
 and Oracle list jobs without descriptions, so JobOps reads each description once, at most 150 per
 company and run. A career site with none of these is read from its **sitemap**, as a search
 engine does: JobOps opens the jobs whose title is one of the roles in `src/jobops/data/roles.yaml`,
-each once and at most 60 per company and run, and keeps those in the company's `regions`. All but the first three are undocumented, so every response is checked against a contract; when the shape changes, that company is skipped
-with an `ALERT source contract` error and the run carries on
+each once and at most 60 per company and run, and keeps those in the company's `regions`. All but
+the first three are undocumented, so every response is checked against a contract; when the shape
+changes, that company is skipped with an `ALERT source contract` error and the run carries on
 ([runbook](docs/runbooks/source-contract.md)). **Adzuna** (keyword search, one search per
 profile role and city) is off by default, because every call is metered: the free key
 has only 25 test calls in total, and the API Access plan allows 500 a day and 5,000 a
@@ -139,11 +179,19 @@ off in the watchlist close at once. Each run's counts include `closed`.
 
 The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
 periodic task). These are India times on any server, even one whose clock is in UTC; set
-`JOBOPS_TIMEZONE` (for example `Europe/London`) for another time zone. When it starts after a missed slot (the laptop was off), it queues exactly
-one catch-up run. A running worker also checks the clock every minute, so a slot missed
-while the laptop slept is caught up soon after it wakes. If the worker was killed during a
+`JOBOPS_TIMEZONE` (for example `Europe/London`) for another time zone. When it starts after a missed
+slot (the computer was off), it queues exactly one catch-up run. A running worker also checks the clock every minute, so a slot missed
+while the computer slept is caught up soon after it wakes. If the worker was killed during a
 run, it marks that run failed at its next start and catches up, with at most 3 runs per
 slot. Each run is one trace in Grafana: see [Telemetry](docs/runbooks/telemetry.md).
+
+The worker has three more tasks. The last two are off until you set them up:
+
+| When | Task |
+| --- | --- |
+| Every day at 03:00 | [Retention](#retention) |
+| Every hour, at 10 past | Reads the [job mailbox](#job-mailbox) |
+| Every hour, at 45 past (US Central time) | [Imports roles from a board check](#import-roles-from-a-board-check) |
 
 ```sh
 docker compose logs -f worker      # watch runs
@@ -164,7 +212,8 @@ make replay RUN=9 SOURCE=lever     # one run, one source
 
 Only postings with a location in the target area are stored: by default
 **Bengaluru, Hyderabad and remote within India**. `JOBOPS_REGIONS` switches whole countries
-on, as a JSON list: `["india"]` is the default, and `["india", "us"]` adds the United States. For other places, set
+on, as a JSON list: `["india"]` is the default, and `["india", "us"]` adds the United States. For
+other places, set
 `JOBOPS_TARGET_LOCATIONS`, a JSON list of location labels such as
 `["Bengaluru, India", "Remote, India"]`; it replaces the places of the regions. A posting listed in
 several places is kept if any one of them is in the area. Everything else is dropped
@@ -229,8 +278,9 @@ Every day at **03:00 IST** the worker deletes postings closed more than 14 days 
 (with their listings) and raw responses fetched more than 14 days ago
 (`JOBOPS_RETENTION_DAYS`). Raw responses take most of the database and are only needed to
 replay a recent run, so they can go sooner: set `JOBOPS_RAW_RETENTION_DAYS` (for example 7).
-Try it with a dry run first; it says how many rows and megabytes would go and how many stay. Open postings and run history are kept. A posting that any
-other table points at (saved, applied to or tracked, from M4/M5 on) is never deleted;
+Try it with a dry run first; it says how many rows and megabytes would go and how many stay. Open
+postings and run history are kept. A posting that any other table points at (saved, applied to,
+tracked or with a note) is never deleted;
 those tables are found in the database catalog, so new ones are covered automatically.
 
 ```sh
@@ -257,7 +307,28 @@ and `prompts/` are not in a backup. See [docs/runbooks/backup.md](docs/runbooks/
 ## Profiles
 
 A profile holds one job seeker's target roles, experience band, locations, scoring weights
-and experience bank. Real profiles go in `profiles/` and are git-ignored; only
+and experience bank, the facts about their work that every resume is built from. There are two ways
+to make one: on the web, or in a file.
+
+### On the web
+
+Someone who signs in without a profile sees **Get started**, with three steps:
+
+1. Choose a country, places and ways to work.
+2. Upload a resume, Word (.docx) or PDF, up to 5 MB. JobOps keeps only its text
+   ([ADR 0015](docs/adr/0015-uploaded-resumes-are-read-in-a-process-of-their-own.md)).
+3. Check what JobOps read from it, correct it, and press **Confirm**. That makes the profile and
+   scores the stored jobs. Rules read the resume, not a model
+   ([ADR 0016](docs/adr/0016-people-can-make-their-profile-on-the-web.md)).
+
+Later, change it under **My details** in the account menu, or upload another resume there. A new
+resume adds to the profile and removes nothing that it does not mention. Points that seem to say the
+same in other words are shown side by side, and you pick which to keep. Nothing is in use until you
+confirm.
+
+### In a file
+
+Real profiles go in `profiles/` and are git-ignored; only
 [`profiles/example.yaml`](profiles/example.yaml), with fake data, is committed.
 
 To add one, copy `example.yaml` to `profiles/<id>.yaml` (the file name must match
@@ -266,8 +337,8 @@ lists all problems at once (weights must add up to 100, bank ids must be unique,
 use the same spelling as postings), then syncs the profiles and their experience-bank
 entries to the database. The YAML file is the source of truth: entries removed from the
 file are removed from the database. That ends when you confirm your details on the My details
-page: they are then kept there, and only `base_resumes` is still read from the file. A location is a city (`Hyderabad`, `Austin, TX`), a US state,
-or a country (`India`, `United States`), which means anywhere in it. Its country must be on in
+page: they are then kept there, and only `base_resumes` is still read from the file. A location is a
+city (`Hyderabad`, `Austin, TX`), a US state, or a country (`India`, `United States`), which means anywhere in it. Its country must be on in
 `JOBOPS_REGIONS`. Validate without writing with
 `uv run python -m jobops.profiles check`.
 
@@ -414,7 +485,9 @@ Put your instructions in `prompts/`, one Markdown file per role: `sre.md`, `devo
 git-ignored and not in the image, so keep your own backup. The app reads a file each time it
 needs it, so an edit counts at once. Another folder can be set with `JOBOPS_PROMPTS_DIR`.
 
-Name your base resume (.docx) for each role you apply for in your profile file, next to it:
+A profile made on the web needs nothing more: its base resume, for every role, is written from the
+details you confirmed. For a profile from a file, name your base resume (.docx) for each role you
+apply for in that file, and keep it in the same folder:
 
 ```yaml
 base_resumes:
@@ -455,8 +528,8 @@ questions for you and the change log are on the job's card, never in the PDF.
 
 ### The Tailor resume button
 
-Every open job you have not skipped has a **Tailor resume** button, in the list and on its own page. It makes a
-resume for a role, as above, without a chat. The page follows it, waiting, working, then a
+Every open job you have not skipped has a **Tailor resume** button, in the list and on its own page.
+It makes a resume for a role, as above, without a chat. The page follows it, waiting, working, then a
 link to the PDF, and **Resumes** at the top lists every resume with its job id.
 
 The web app cannot start an agent, so a small helper on your computer does
@@ -508,12 +581,12 @@ one of a job's locations must be there; a job in both countries is in both lists
 hand, and decided ones in neither country, are in every list. The Tracker shows all countries.
 Only jobs in your countries wait for an agent score. Role matches the job title against one of your target roles, with
 the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
-between them in the account menu, the round button at the top right. My details, Users, dark mode
-and Sign out are there too.
+between them in the account menu, the round button at the top right. My details, Job mailbox, Agent
+access, Users (for an admin), dark mode and Sign out are there too.
 
 Search by tool or service in the bar above the list: type, then choose with the mouse or the arrow
-keys and Enter. Backspace in the empty bar removes the last skill. The search is in the address too: `/?skills=Terraform,Kubernetes` lists the
-jobs that name both. `&match=any` lists those that name at least one, most matches first. It works
+keys and Enter. Backspace in the empty bar removes the last skill. The search is in the address too:
+`/?skills=Terraform,Kubernetes` lists the jobs that name both. `&match=any` lists those that name at least one, most matches first. It works
 together with the filters. `/skills/suggest?q=ter` returns the skills that fit what is typed, with the
 number of jobs in the list that have each.
 
@@ -525,7 +598,8 @@ file: jobs that are closed to you then score lower, but stay in the list.
 
 A job's title opens its card: the score of each part with its reason, the skills you have and
 the ones your profile does not show, where it is listed, and the description. With an agent
-score it also says why, and what the pre-score was.
+score it also says why, and what the pre-score was. A click elsewhere on a job opens a short version
+beside the list, where you can also write your own **notes**. JobOps never deletes a job with a note.
 
 In the list, the ring around the score fills up with it. The badge beside the title compares the years
 a job asks for with those in your profile: green fits you, amber asks for more, grey is not stated.
@@ -543,13 +617,23 @@ Every job has three more buttons, a heart, a tick and a cross in the list:
 undone. Undo also removes the label. After a click in the list, a message with **Undo** stays for
 a few seconds; for 10 minutes it can also take back an applied that was the first thing you did.
 
+Postings older than 60 days are left out of the list, in `make top` and in scoring sessions, since
+many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
+`.env` and run `make up` to change the limit.
+
+The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript build step.
+HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. Without
+[sign-in](docs/runbooks/sign-in.md) the app answers only on this computer.
+
+## Tracker
+
 A tracked job is at one of six stages: saved, applied, interviewing, offer, rejected or
-withdrawn. `jobops/tracker.py` says which moves are allowed and writes a dated event for each
-one. **Tracker** at the top lists them, with a tab per stage, and **Board** shows them in a column per
-stage. On the board, drag a card to another column, or use
+withdrawn. `src/jobops/tracker.py` says which moves are allowed and writes a dated event for each
+one. **Tracker** at the top lists them, with a tab per stage, and **Board** shows them in a column
+per stage. On the board, drag a card to another column, or use
 its buttons: they do the same, also on a phone and with the keyboard. While you drag, the columns
-the job can go to are outlined. Each card keeps the job's dated history. Undo or Skip on a saved job removes it from the tracker with its history. A tracked
-posting is never deleted.
+the job can go to are outlined. Each card keeps the job's dated history. Undo or Skip on a saved job
+removes it from the tracker with its history. A tracked posting is never deleted.
 
 Jobs you applied to or interviewed for without an answer for 14 days come first, as **time to
 follow up**. **Followed up** starts the 14 days again and **No reply, close** moves the job to
@@ -559,28 +643,28 @@ Above the jobs you can set a **weekly goal**, from 1 to 99 applications. The bar
 sent since Monday (in `JOBOPS_TIMEZONE`), also when the answer was a rejection. A job moved back to
 saved does not count, and one that a company reopens is not counted again.
 
-JobOps can also read the replies companies send, from your mailbox. It is off
+## Job mailbox
+
+JobOps can also read the replies companies send, from your mailbox, once an hour. It is off
 until you set it up ([runbook](docs/runbooks/job-mailbox.md)): with sign-in, each user connects
 their own Gmail account on the page **Job mailbox**
-([ADR 0022](docs/adr/0022-people-connect-their-own-mailbox.md)). It never changes the mailbox, and it
-stores only the sender, subject, date and message id. It works out which of your applications each
-one is about (`jobops/mail_matching.py`), or which ones it could be, and what it means (`jobops/mail_meaning.py`). The tracker then suggests the next stage, and
-nothing changes until you click Accept.
+([ADR 0022](docs/adr/0022-people-connect-their-own-mailbox.md)); without it, the mailbox is set in
+`.env`. JobOps never changes the mailbox, and it stores only the sender, subject, date and message id
+of job emails. Newsletters, account notices and job alerts are left out, also those of companies you
+applied to (`src/jobops/mail_filter.py`).
 
-Postings older than 60 days are left out here, in `make top` and in scoring sessions, since
-many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
-`.env` and run `make up` to change the limit.
-
-The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript build step.
-HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. Without
-[sign-in](docs/runbooks/sign-in.md) the app answers only on this computer.
+It works out which of your applications each email is about (`src/jobops/mail_matching.py`), or which
+ones it could be, and what it means (`src/jobops/mail_meaning.py`). The tracker then suggests the next
+stage, and nothing changes until you click **Accept**.
 
 ## Import roles from a board check
 
 A board check outside JobOps can leave its roles as JSON files in a private GitHub repository. The
 worker reads new files every hour and puts the roles in the tracker as saved, with the fit and the
-reason on the job's page. An import never changes a stage, a note or a resume. It is off until you
-set it up ([runbook](docs/runbooks/inbox.md)).
+reason on the job's page under **Board check**. A file can carry the text of each job, which is then
+used for its skills and score, unless a job board lists the job too. An import never changes a stage,
+a note or a resume. It is off until you set it up ([runbook](docs/runbooks/inbox.md)); `make inbox`
+imports at once, and `make inbox DRY=1` only counts.
 
 ## Add a job yourself
 
@@ -619,7 +703,9 @@ make eval PROFILE=you                     # precision@10 now, history, worst mis
 
 - [Contributing](CONTRIBUTING.md): branches, commits, checks
 - [Security policy](SECURITY.md): how to report a vulnerability
-- [Docs](docs/): architecture decisions, runbooks, postmortems
+- [Docs](docs/): architecture decisions, runbooks, postmortems, verification records
+- [Runbooks](docs/runbooks/README.md): what to do when something does not work
+- `make help` lists every command
 
 ## License
 
