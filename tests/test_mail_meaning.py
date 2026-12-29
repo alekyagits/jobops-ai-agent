@@ -53,6 +53,32 @@ def test_bad_news_makes_good_news_doubtful() -> None:
     assert classify("Update", f"We chose someone else. {invitation}") == "unclear"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Thank you for applying! Our recruiters read every application. Next, you will have an "
+        "interview with the team, and then a final interview.",
+        "We received your application. The first step is a phone screen with a recruiter.",
+        "Thanks for applying. Interviews are held by video, and a coding test comes first.",
+    ],
+)
+def test_an_acknowledgement_that_tells_how_hiring_goes_is_no_invitation(text: str) -> None:
+    assert classify("Thank you for applying to Example Corp", text) == "received"
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("We'd like to invite you to an interview.", "interview"),
+        ("We would love to schedule a call with you. Please share your availability.", "interview"),
+        ("Please complete the coding test within 5 days.", "assessment"),
+    ],
+)
+def test_an_invitation_that_starts_with_thanks_is_still_one(text: str, kind: Kind) -> None:
+    subject = "Thank you for applying to Example Corp"
+    assert classify(subject, f"Thank you for applying. {text}") == kind
+
+
 def test_older_emails_below_a_reply_are_not_read() -> None:
     older = "On Mon, 4 Jan 2027 at 10:00, Asha <a@mail.example> wrote:\n> We have an offer for you"
     text = f"This position has been filled.\n\n{older}\nWe are pleased to offer you the role."
@@ -71,7 +97,7 @@ def test_any_text_gets_an_answer(text: str) -> None:
 
 
 def test_the_kinds_are_the_ones_the_database_allows() -> None:
-    assert set(get_args(Kind.__value__)) == set(JOB_EMAIL_KINDS)
+    assert {*get_args(Kind.__value__), "other"} == set(JOB_EMAIL_KINDS)
 
 
 @pytest.mark.parametrize(

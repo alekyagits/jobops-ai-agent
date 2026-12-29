@@ -5,7 +5,8 @@ answers. Nothing else here changes a stage, and ``accept`` does so through
 ``jobops.tracker.change_stage``, so the history stays complete and says it was an email.
 
 An answered email does not come back. One that would change nothing needs no answer: it is
-only listed with its job.
+only listed with its job. An acknowledgement that fits several jobs is listed with none of them
+(JOB-149), but with the emails that fit no job.
 """
 
 from __future__ import annotations
@@ -80,7 +81,7 @@ def overview(engine: Engine, profile_id: int, now: datetime) -> Overview:
             select(JobEmail)
             .where(
                 _own_mail(profile_id),
-                JobEmail.kind.is_not(None),
+                JobEmail.kind != "other",
                 JobEmail.answered_at.is_(None),
                 JobEmail.received_at > now - UNMATCHED_DAYS,
                 ~exists().where(JobEmailCandidate.job_email_id == JobEmail.id),
@@ -97,16 +98,21 @@ def overview(engine: Engine, profile_id: int, now: datetime) -> Overview:
 
         suggestions: list[Suggestion] = []
         by_job: dict[int, list[Mail]] = defaultdict(list)
+        loose = [_mail(e) for e in unmatched]
         for id_, found in about.items():
             email, mail = emails[id_], _mail(emails[id_])
             stages: list[Stage | None] = [_next(email, app) for app, _ in found]
-            if len(found) == 1 or mail.kind == "received":  # needs no choice
-                for _, job in found:
-                    by_job[job.posting_id].append(mail)
+            if len(found) == 1:
+                by_job[found[0][1].posting_id].append(mail)
+            elif mail.kind == "received":  # changes nothing, so there is no choice to make
+                if email.answered_at is None and email.received_at > now - UNMATCHED_DAYS:
+                    loose.append(mail)
+                continue
             if email.answered_at is None and (any(stages) or mail.kind == "unclear"):
                 to = stages[0] if len(found) == 1 else None
                 suggestions.append(Suggestion(mail, tuple(job for _, job in found), to))
-        return Overview(tuple(suggestions), tuple(_mail(e) for e in unmatched), dict(by_job))
+        loose.sort(key=lambda m: (m.received_at, m.id), reverse=True)
+        return Overview(tuple(suggestions), tuple(loose[:MAX_UNMATCHED]), dict(by_job))
 
 
 def accept(

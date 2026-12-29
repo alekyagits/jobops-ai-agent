@@ -12,7 +12,8 @@ First the company, by the strongest sign there is, and weaker ones are not looke
    own domain. Any other sender may name companies for any reason.
 
 Then the job, when there are several applications at that company: those whose title is in
-the subject, else in the text. When no title is, all of them are a choice.
+the subject, else in the text. When no title is, all of them are a choice. ``acknowledged``
+picks one for an acknowledgement, by the time.
 
 An email the person forwarded by hand has them as its sender. ``original`` reads the first
 sender and subject from the forwarded part.
@@ -23,6 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from email.utils import parseaddr
 
 from jobops.postings.dedupe import normalize_company, normalize_title
@@ -50,6 +52,11 @@ LEFT_OUT = frozenset({"ai", "hq", "io", "software", "systems", "tech"})
 SECOND_LEVEL = frozenset({"ac", "co", "com", "gov", "net", "org"})
 #: A shorter name says too little as a domain without its ending.
 MIN_CORE = 4
+#: An acknowledgement comes soon after applying, and the job is marked soon after too.
+ACKNOWLEDGED_WITHIN = timedelta(days=2)
+#: The next application must be this much further away, or it could be either.
+CLEARLY_FURTHER = 3
+AT_LEAST_FURTHER = timedelta(minutes=30)
 
 FORWARDED_SUBJECT = re.compile(r"^\s*(?:fwd?|fw)\s*:", re.I)
 _FORWARDED_START = re.compile(
@@ -75,6 +82,7 @@ class Applied:
     id: int
     company: str
     title: str
+    at: datetime | None = None  # when it was marked as applied
 
 
 def original(email: Email) -> Email:
@@ -109,9 +117,28 @@ def match(email: Email, applied: Iterable[Applied]) -> list[Applied]:
     return at_company
 
 
+def acknowledged(received_at: datetime, applied: Sequence[Applied]) -> list[Applied]:
+    """The one application whose time fits an acknowledgement, or all of them when none
+    clearly does."""
+    by_distance = sorted((abs(a.at - received_at), a.id, a) for a in applied if a.at)
+    if len(applied) < 2 or len(by_distance) < len(applied):
+        return list(applied)
+    nearest, second = by_distance[0][0], by_distance[1][0]
+    clear = second >= max(nearest * CLEARLY_FURTHER, nearest + AT_LEAST_FURTHER)
+    return [by_distance[0][2]] if nearest <= ACKNOWLEDGED_WITHIN and clear else list(applied)
+
+
 def about_applying(email: Email) -> bool:
-    """Whether it looks like an email about an application, to any company."""
-    return _host(email.sender)[1] is not None or bool(ABOUT_APPLYING.search(email.subject))
+    """Whether its sender and subject look like an email about an application, to any company."""
+    return via_job_system(email) or bool(ABOUT_APPLYING.search(email.subject))
+
+
+def via_job_system(email: Email) -> bool:
+    return _host(email.sender)[1] is not None
+
+
+def names_title(text: str, job: Applied) -> bool:
+    return bool(_titles_in(text, [job]))
 
 
 def _host(sender: str) -> tuple[str, str | None]:

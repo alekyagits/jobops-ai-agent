@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
-from jobops.mail_matching import Applied, Email, match, original
+from jobops.mail_matching import Applied, Email, acknowledged, match, original
 
 BACKEND = Applied(1, "Example Corp", "Backend Engineer")
 SENIOR = Applied(2, "Example Corp", "Senior Backend Engineer")
@@ -133,3 +135,25 @@ def test_only_a_forwarded_email_is_read_that_way() -> None:
 
 def test_nothing_applied_matches_nothing() -> None:
     assert ids("jobs@examplecorp.com", "Your application", applied=[]) == []
+
+
+NOON = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
+
+
+def picked(*hours: float | None) -> list[int]:
+    """Ids of the jobs, marked as applied this many hours from the acknowledgement."""
+    jobs = [
+        Applied(n, "Example Corp", f"Job {n}", None if h is None else NOON + timedelta(hours=h))
+        for n, h in enumerate(hours)
+    ]
+    return [a.id for a in acknowledged(NOON, jobs)]
+
+
+def test_an_acknowledgement_belongs_to_the_application_of_that_time() -> None:
+    assert picked(-72, -0.1) == [1]
+    assert picked(2, -90) == [0]  # marked as applied a little later
+    assert picked(-0.1, -0.2) == [0, 1]  # applied to both at once
+    assert picked(-72, -300) == [0, 1]  # none is close
+    assert picked(-0.1, None) == [0, 1]
+    assert picked(-300) == [0]
+    assert picked() == []
