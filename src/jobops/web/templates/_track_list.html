@@ -26,7 +26,7 @@
       <span class="initial tone-{{ company_tone(job.company) }}" aria-hidden="true">{{ job.company | trim | first | upper }}</span>
       <div class="what">
         <h3><a href="/jobs/{{ job.posting_id }}?{{ query }}">{{ job.title }}</a></h3>
-        <p class="company">{{ job.company }}{% if job.closed %} <span class="meta">The company no longer lists this job</span>{% endif %}</p>
+        <p class="company">{{ job.company }}{% if job.posting_id in fits %} <span class="meta">· {{ fits[job.posting_id] }}</span>{% endif %}{% if job.closed %} <span class="meta">The company no longer lists this job</span>{% endif %}</p>
       </div>
       <p class="at"><span class="stage">{{ stage | capitalize }}</span> <time datetime="{{ job.since.isoformat() }}" title="{{ stage | capitalize }} on {{ day(job.since) }}">{{ ago(job.since) }}</time>
         {%- if job.followed_up and job.followed_up > job.since %}<small>Followed up on {{ day(job.followed_up) }}</small>{% endif %}</p>

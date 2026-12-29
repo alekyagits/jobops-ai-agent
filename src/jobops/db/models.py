@@ -6,13 +6,14 @@ enums, so adding a value later is a one-line migration.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -53,6 +54,9 @@ ATS_VALUES = (
 RUN_STATUSES = ("running", "succeeded", "partial", "failed")
 RUN_TRIGGERS = ("scheduled", "catch_up", "manual")
 POSTING_STATUSES = ("new", "updated", "reposted", "closed")
+#: Sources of a listing that belongs to one person, who alone sees it: a job they added by hand,
+#: or one from their board-check inbox (JOB-150).
+PERSONAL_SOURCES = ("manual", "inbox")
 WORK_MODES = ("onsite", "hybrid", "remote", "unknown")
 
 
@@ -409,13 +413,16 @@ class PostingSource(Base):
     """Where a posting was seen: one row per source listing (R3.2).
 
     A job listed on Greenhouse and found again through Adzuna has one ``posting`` and
-    two ``posting_source`` rows. ``added_by`` is who added it by hand: only they see it.
+    two ``posting_source`` rows. ``added_by`` is who added it by hand, or whose inbox it came
+    from: only they see it.
     """
 
     __tablename__ = "posting_source"
     __table_args__ = (
         UniqueConstraint("source", "external_id", name="uq_posting_source_source_external_id"),
-        CheckConstraint("(source = 'manual') = (added_by IS NOT NULL)", name="added_by"),
+        CheckConstraint(
+            f"({_in('source', PERSONAL_SOURCES)}) = (added_by IS NOT NULL)", name="added_by"
+        ),
         Index("ix_posting_source_posting_id", "posting_id"),
     )
 
@@ -967,3 +974,79 @@ class DiscoveredCompany(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+INBOX_FITS = ("in_band", "stretch", "flagged", "second_tier")
+INBOX_STATUSES = ("live", "closed", "unverified")
+INBOX_SPONSORSHIPS = ("unstated", "barred", "citizenship_or_clearance", "other")
+INBOX_RESULTS = ("imported", "rejected")
+
+
+class InboxRole(Base):
+    """What the board check says about a job, for one profile (JOB-150).
+
+    ``company_key`` is the normalized company. With ``req_id``, or else ``official_url``, it
+    identifies the role across files. Written only by ``jobops.inbox``; the person may read it.
+    """
+
+    __tablename__ = "inbox_role"
+    __table_args__ = (
+        UniqueConstraint(
+            "profile_id", "company_key", "req_id", name="uq_inbox_role_profile_id_company_req"
+        ),
+        CheckConstraint(_in("fit", INBOX_FITS), name="fit"),
+        CheckConstraint(_in("status", INBOX_STATUSES), name="status"),
+        CheckConstraint(_in("sponsorship", INBOX_SPONSORSHIPS), name="sponsorship"),
+        Index("ix_inbox_role_posting_id", "posting_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profile.id", ondelete="CASCADE"))
+    posting_id: Mapped[int] = mapped_column(ForeignKey("posting.id", ondelete="CASCADE"))
+    company_key: Mapped[str] = mapped_column(String(200))
+    req_id: Mapped[str | None] = mapped_column(String(200))
+    official_url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    fit: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    sponsorship: Mapped[str] = mapped_column(String(32))
+    rank: Mapped[int | None] = mapped_column(Integer)
+    why: Mapped[str] = mapped_column(Text)
+    notes: Mapped[str] = mapped_column(Text)
+    #: {"min", "max", "currency", "period", "note"}, only when the company published it
+    salary: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    experience_note: Mapped[str | None] = mapped_column(Text)
+    first_seen: Mapped[date | None] = mapped_column(Date)
+    last_verified: Mapped[date] = mapped_column(Date)
+    deadline: Mapped[date | None] = mapped_column(Date)
+    #: When the newest file that named it was made. An older file does not change it.
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    #: When it was put in the tracker, which happens once: a job taken out stays out.
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InboxRun(Base):
+    """One file of the inbox that was dealt with, and what it changed (JOB-150).
+
+    A rejected file keeps its ``problem`` and is not read again unless someone asks for it.
+    """
+
+    __tablename__ = "inbox_run"
+    __table_args__ = (
+        UniqueConstraint("path", name="uq_inbox_run_path"),
+        UniqueConstraint("run_id", name="uq_inbox_run_run_id"),
+        CheckConstraint(_in("result", INBOX_RESULTS), name="result"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    path: Mapped[str] = mapped_column(Text)
+    #: From the file. Empty when it was rejected.
+    run_id: Mapped[str | None] = mapped_column(String(100))
+    result: Mapped[str] = mapped_column(String(16))
+    problem: Mapped[str | None] = mapped_column(Text)
+    received: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    inserted: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    updated: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    closed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    skipped: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

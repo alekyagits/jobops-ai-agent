@@ -7,7 +7,7 @@ higher setting brings it back.
 
 A list has the jobs of one country, or of the countries of the profile when none is asked for
 (JOB-110, JOB-130), and only while ``JOBOPS_REGIONS`` has them on (JOB-114). A job added by hand
-counts wherever it is. An agent scores only jobs in the countries of the profile.
+or from the inbox counts wherever it is. An agent scores only jobs in the countries of the profile.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, exists, false, func, or_, true
 
-from jobops.db.models import Posting, PostingSource
+from jobops.db.models import PERSONAL_SOURCES, Posting, PostingSource
 from jobops.regions import REGIONS
 from jobops.settings import get_settings
 
@@ -45,6 +45,16 @@ def is_manual() -> ColumnElement[bool]:
     )
 
 
+def is_personal() -> ColumnElement[bool]:
+    """Added by hand or from someone's inbox (JOB-150): it was chosen, so it counts wherever it
+    is."""
+    return (
+        exists()
+        .where(PostingSource.posting_id == Posting.id, PostingSource.source.in_(PERSONAL_SOURCES))
+        .correlate(Posting)
+    )
+
+
 def in_region(name: str) -> ColumnElement[bool]:
     """One of the posting's locations is in this region."""
     country = REGIONS[name].country
@@ -60,7 +70,7 @@ def for_regions(names: Collection[str]) -> ColumnElement[bool]:
     if not names:
         return true()
     on = {region.name for region in get_settings().regions}
-    return or_(is_manual(), *(in_region(name) for name in names if name in on))
+    return or_(is_personal(), *(in_region(name) for name in names if name in on))
 
 
 def not_elsewhere(name: str) -> ColumnElement[bool]:
@@ -69,7 +79,7 @@ def not_elsewhere(name: str) -> ColumnElement[bool]:
     others = [region.name for region in get_settings().regions if region.name != name]
     if not others:
         return true()
-    return or_(is_manual(), in_region(name), ~or_(*(in_region(other) for other in others)))
+    return or_(is_personal(), in_region(name), ~or_(*(in_region(other) for other in others)))
 
 
 def only_switched_off() -> ColumnElement[bool]:

@@ -19,6 +19,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine
 
+from jobops.inbox import fits
 from jobops.mail_meaning import Kind
 from jobops.mail_suggestions import accept, choose, ignore, overview
 from jobops.settings import get_settings
@@ -181,6 +182,7 @@ def tracker_router(
                 "tabs": {tab: sum(j.stage in of for j in jobs) for tab, of in TABS.items()},
                 "orders": ORDERS,
                 "due": due,
+                "fits": fits(me.engine, profile.id),
                 "groups": [
                     ("due", [j for j in listed if j.posting_id in due]),
                     ("rest", [j for j in listed if j.posting_id not in due]),

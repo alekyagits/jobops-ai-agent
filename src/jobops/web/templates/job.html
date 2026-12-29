@@ -8,6 +8,7 @@
 {% if job.closed %}<p class="notice">This posting is closed: the company no longer lists it.</p>{% endif %}
 {% with link = web_link(job.apply_url) %}{% if link %}<p><a class="open" href="{{ link }}" target="_blank" rel="noopener noreferrer">Open the original posting</a></p>{% endif %}{% endwith %}
 {% include "_work_rules.html" %}
+{% include "_board_check.html" %}
 {% include "_decision.html" %}
 
 <section class="tailored" aria-labelledby="resume-heading">
@@ -124,6 +125,8 @@
   {% set link = web_link(l.url) %}
   {% if l.source == "manual" %}
   <li>Added by you {{ days_ago(l.last_seen_at, now) }}{% if link %}, <a href="{{ link }}" target="_blank" rel="noopener noreferrer">from this link</a>{% endif %}</li>
+  {% elif l.source == "inbox" %}
+  <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">Board check</a>{% else %}Board check{% endif %}</li>
   {% else %}
   <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ l.source | capitalize }}</a>{% else %}{{ l.source | capitalize }}{% endif %}, last seen {{ days_ago(l.last_seen_at, now) }}</li>
   {% endif %}

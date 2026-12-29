@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check inbox users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -33,6 +33,7 @@ help:
 	@echo backups - list the backups here and in the bucket
 	@echo restore - fill an empty database: make restore FILE=name.dump [TO=new_database]
 	@echo mail-check - read new messages from the job mailbox once
+	@echo inbox - import new roles of the board check, DRY=1 only counts, RETRY=1 rejected files too
 	@echo users - who may sign in, and who is signed in
 	@echo invite - let an address sign up and sign in: make invite NAME=bela EMAIL=address
 	@echo uninvite - end their access; their data is deleted after 60 days: make uninvite NAME=bela
@@ -117,6 +118,9 @@ discover-list:
 
 mail-check:
 	uv run python -m jobops.mailbox check
+
+inbox:
+	uv run python -m jobops.ingest inbox $(if $(DRY),--dry-run) $(if $(RETRY),--retry)
 
 users:
 	uv run python -m jobops.accounts list

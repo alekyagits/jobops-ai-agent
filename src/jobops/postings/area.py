@@ -41,7 +41,7 @@ from jobops.postings.schema import NormalizedPosting
 from jobops.postings.us_places import COUNTRY as UNITED_STATES
 from jobops.regions import REGIONS, Region, pick_regions, regions_of
 from jobops.retention import _tracked  # pyright: ignore[reportPrivateUsage]
-from jobops.scoring.listed import in_region, is_manual, only_switched_off
+from jobops.scoring.listed import in_region, is_personal, only_switched_off
 from jobops.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ def purge_outside(
 ) -> PurgeReport:
     """Delete stored postings with no location in the area, in one transaction.
 
-    Jobs added by hand stay: a person chose them, wherever they are.
+    Jobs added by hand or from the inbox stay: a person chose them, wherever they are.
     """
     area = area or target_area()
     return _purge(engine, ~Posting.locations.overlap(sorted(area)), area, dry_run)
@@ -144,7 +144,7 @@ def purge_region(engine: Engine, name: str, dry_run: bool = False) -> PurgeRepor
 def _purge(
     engine: Engine, unwanted: ColumnElement[bool], area: frozenset[str], dry_run: bool
 ) -> PurgeReport:
-    outside = and_(unwanted, ~is_manual())
+    outside = and_(unwanted, ~is_personal())
     with tracer.start_as_current_span("area purge") as span, engine.begin() as conn:
         tracked = _tracked(conn)
         deletable = outside if tracked is None else and_(outside, ~tracked)

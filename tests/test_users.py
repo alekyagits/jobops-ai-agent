@@ -29,6 +29,7 @@ from jobops.db.models import (
     BaseResume,
     ChatTurn,
     EvalResult,
+    InboxRole,
     JobEmail,
     JobEmailCandidate,
     Onboarding,
@@ -94,11 +95,13 @@ PERSONAL = {
     "job_email",
     "job_email_candidate",
     "onboarding",
+    "inbox_role",
 }
 PARTLY_SHARED = {"posting", "posting_source", "job_skills"}
 SHARED_TABLES = {"company"}
 SYSTEM_ONLY = {
     "run",
+    "inbox_run",
     "raw_fetch",
     "discovered_company",
     "user_session",
@@ -225,6 +228,19 @@ def fill(p: People) -> None:
                 ),
                 TailorRequest(**by, role="sre", state="waiting", requested_at=NOW),
                 ChatTurn(**by, asked=MARK, state="waiting", asked_at=NOW),
+                InboxRole(
+                    **by,
+                    company_key="example",
+                    official_url="https://example.com/1",
+                    title=MARK,
+                    fit="in_band",
+                    status="live",
+                    sponsorship="unstated",
+                    why=MARK,
+                    notes=MARK,
+                    last_verified=NOW.date(),
+                    reported_at=NOW,
+                ),
                 EvalResult(
                     profile_id=asha,
                     labelled=1,

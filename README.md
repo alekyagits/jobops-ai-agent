@@ -575,6 +575,13 @@ The pages are rendered on the server with Jinja2 and HTMX, with no JavaScript bu
 HTMX is kept in `src/jobops/web/static/`, so the page loads nothing from the internet. Without
 [sign-in](docs/runbooks/sign-in.md) the app answers only on this computer.
 
+## Import roles from a board check
+
+A board check outside JobOps can leave its roles as JSON files in a private GitHub repository. The
+worker reads new files every hour and puts the roles in the tracker as saved, with the fit and the
+reason on the job's page. An import never changes a stage, a note or a resume. It is off until you
+set it up ([runbook](docs/runbooks/inbox.md)).
+
 ## Add a job yourself
 
 **Add a job** at the top of the list takes a job you found elsewhere. Paste its text, or give

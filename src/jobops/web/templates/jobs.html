@@ -51,6 +51,6 @@
 </div>
 <div class="toast" id="toast" role="status"></div>
 <dialog class="drawer" id="drawer" aria-labelledby="drawer-title"{% if drawer %} open{% endif %}>
-  {% if drawer %}{% with card = drawer.card, job = drawer.job, note = drawer.note, note_url = drawer.note_url, note_length = drawer.note_length %}{% include "_drawer.html" %}{% endwith %}{% endif %}
+  {% if drawer %}{% with card = drawer.card, job = drawer.job, note = drawer.note, note_url = drawer.note_url, note_length = drawer.note_length, board_check = drawer.board_check %}{% include "_drawer.html" %}{% endwith %}{% endif %}
 </dialog>
 {% endblock %}

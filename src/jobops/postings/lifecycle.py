@@ -11,8 +11,9 @@ After a run has stored what it found (``jobops.postings.dedupe``), ``close_missi
 3. closes postings of companies switched off in the watchlist, since nobody checks them
    any more.
 
-A job added by hand has no board to check, so it is left open, also when its company is
-switched off. Once a board lists it too, only the board's listings decide.
+A job added by hand or from the board-check inbox (``jobops.inbox``) has no board to check, so
+it is left open, also when its company is switched off. Once a board lists it too, only
+the board's listings decide.
 
 A posting only in regions that are switched off gets no miss: the board may list it, but the
 run does not keep it. Without this it would be closed, and later deleted, by a mere switch
@@ -31,7 +32,7 @@ from collections.abc import Iterable, Mapping
 from sqlalchemy import Engine, and_, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Company, Posting, PostingSource
+from jobops.db.models import PERSONAL_SOURCES, Company, Posting, PostingSource
 from jobops.scoring.listed import only_switched_off
 
 log = logging.getLogger(__name__)
@@ -66,9 +67,9 @@ def close_missing(
             s.execute(missed)
 
         listing = exists().where(PostingSource.posting_id == Posting.id)
-        on_a_board = listing.where(PostingSource.source != "manual")
+        on_a_board = listing.where(PostingSource.source.not_in(PERSONAL_SOURCES))
         still_listed = on_a_board.where(PostingSource.missed_runs < MISSES_TO_CLOSE)
-        only_by_hand = listing.where(PostingSource.source == "manual") & ~on_a_board
+        only_personal = listing & ~on_a_board
         switched_off = Posting.company_id.in_(
             select(Company.id).where(Company.watchlist.is_(False))
         )
@@ -77,7 +78,7 @@ def close_missing(
                 update(Posting)
                 .where(
                     Posting.status != "closed",
-                    ~only_by_hand,
+                    ~only_personal,
                     or_(~still_listed, switched_off),
                 )
                 .values(status="closed", closed_at=func.now())
