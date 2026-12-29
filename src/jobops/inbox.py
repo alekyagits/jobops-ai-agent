@@ -10,9 +10,10 @@
    profile is rejected as a whole. A role that breaks the rules is skipped, the others count.
 3. Each file is one transaction, the oldest first: all of it is imported, or nothing.
 
-A role is known by company and ``req_id``, or else by ``official_url``. A new one is linked to the
-posting a job board already gave us, or becomes a posting of its own that only this person sees.
-What the check says about it goes to ``inbox_role``, not into the shared posting.
+A role is known by company and ``req_id``, or else by ``official_url`` and title. A new one is
+linked to the posting a job board already gave us, or becomes a posting of its own that only this
+person sees. What the check says about it goes to ``inbox_role``, not into the shared posting. Its
+description is only used for a posting that nothing but the inbox lists.
 
 **An import never touches what the person did.** A new live role enters the tracker as saved, once.
 After that its stage, notes and resumes are theirs: a job they took out is not saved again.
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import logging
 import re
@@ -44,7 +46,7 @@ from pydantic import (
     TypeAdapter,
     ValidationError,
 )
-from sqlalchemy import Engine, delete, exists, func, select, update
+from sqlalchemy import ColumnElement, Engine, delete, exists, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -57,8 +59,9 @@ from jobops.db.models import (
     Profile,
 )
 from jobops.posting_trace import Stage, Touched, trace_postings
-from jobops.postings import from_source
+from jobops.postings import NormalizedPosting, from_source
 from jobops.postings.dedupe import add_listing, fingerprint, normalize_company, store_in
+from jobops.postings.job_skills import index_jobs
 from jobops.postings.lifecycle import MISSES_TO_CLOSE
 from jobops.settings import get_settings
 from jobops.sources.base import SourcePosting, contract_failures
@@ -69,7 +72,7 @@ log = logging.getLogger(__name__)
 SOURCE = "inbox"
 API = "https://api.github.com"
 SCHEMA_VERSION = 1
-MAX_BYTES = 2**20
+MAX_BYTES = 5 * 2**20
 MAX_ROLES = 500
 #: The list of files is GitHub's answer, not a file of the inbox: about 300 bytes for each.
 MAX_LIST_BYTES = 8 * 2**20
@@ -85,10 +88,6 @@ class InboxError(Exception):
 
 class BadFile(Exception):
     """Why a whole file is rejected, without anything the file says."""
-
-
-class BadRole(Exception):
-    """Why one role is skipped."""
 
 
 # --- what a file may hold ---------------------------------------------------------------
@@ -133,6 +132,7 @@ Name = Annotated[_Trimmed, Field(min_length=1, max_length=200)]
 Title = Annotated[_Trimmed, Field(min_length=1, max_length=300)]
 Url = Annotated[_Trimmed, Field(max_length=2000), AfterValidator(_web_address)]
 Text = Annotated[_Trimmed, Field(max_length=4000)]
+Description = Annotated[_Trimmed, Field(max_length=20_000)]
 Short = Annotated[_Trimmed, Field(max_length=300)]
 Number = Annotated[_Trimmed, Field(max_length=200)]
 Day = Annotated[date, BeforeValidator(_written_date)]
@@ -175,10 +175,22 @@ class Role(_Part):
     deadline: Day | None = None
     why: Text | None = None
     notes: Text | None = None
+    #: Plain text. Sent once and again when it changes, so none means nothing new, not no text
+    description: Description | None = None
 
     @property
     def company_key(self) -> str:
         return normalize_company(self.company)
+
+    @property
+    def identity(self) -> tuple[str, ...]:
+        """What makes it the same role within a company. Many roles can share a search page."""
+        return (self.req_id,) if self.req_id else (self.official_url, _same_title(self.title))
+
+
+def _same_title(title: str) -> str:
+    """Titles that differ only in case or spaces are the same."""
+    return " ".join(title.casefold().split())
 
 
 @dataclass(frozen=True)
@@ -186,8 +198,7 @@ class RunFile:
     run_id: str
     generated_at: datetime
     received: int
-    #: With their place in the file, counted from 1
-    roles: tuple[tuple[int, Role], ...]
+    roles: tuple[Role, ...]
     #: Which roles are left out, counted from 1, and why
     problems: tuple[str, ...]
 
@@ -230,9 +241,9 @@ def parse_file(body: bytes, profile: str, now: datetime) -> RunFile:
     if len(found) > MAX_ROLES:
         raise BadFile(f"more than {MAX_ROLES} roles")
 
-    roles: list[tuple[int, Role]] = []
+    roles: list[Role] = []
     problems: list[str] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
     for number, entry in enumerate(found, start=1):
         try:
             role = Role.model_validate(entry)
@@ -243,12 +254,12 @@ def parse_file(body: bytes, profile: str, now: datetime) -> RunFile:
             )
             problems.append(f"role {number}: {what}")
             continue
-        key = (role.company_key, f"req {role.req_id}" if role.req_id else role.official_url)
+        key = (role.company_key, *role.identity)
         if key in seen:
             problems.append(f"role {number}: the file already has a role with this identity")
             continue
         seen.add(key)
-        roles.append((number, role))
+        roles.append(role)
     return RunFile(run_id, generated_at, len(found), tuple(roles), tuple(problems))
 
 
@@ -291,7 +302,6 @@ def import_file(
     Raises ``BadFile`` when another file with this ``run_id`` was imported.
     """
     counts = Counts(received=file.received, skipped=len(file.problems))
-    problems = list(file.problems)
     touched: list[Touched] = []
     started = time.time_ns()
     with Session(engine) as s:
@@ -301,12 +311,8 @@ def import_file(
             return FileResult(path, run_id=file.run_id)  # by another process, just now
         if s.scalar(select(InboxRun.id).where(InboxRun.run_id == file.run_id)):
             raise BadFile("its run_id was already imported from another file")
-        for number, role in file.roles:
-            try:
-                what = _import_role(s, role, file.generated_at, owner, now, touched)
-            except BadRole as exc:
-                problems.append(f"role {number}: {exc}")
-                what = "skipped"
+        for role in file.roles:
+            what = _import_role(s, role, file.generated_at, owner, now, touched)
             if what is not None:
                 setattr(counts, what, getattr(counts, what) + 1)
         if dry_run:
@@ -316,7 +322,7 @@ def import_file(
             s.commit()
     if not dry_run:
         trace_postings(touched, [Stage("store", started, time.time_ns())])
-    return FileResult(path, counts, file.run_id, problems=tuple(problems))
+    return FileResult(path, counts, file.run_id, problems=file.problems)
 
 
 def _record(
@@ -341,7 +347,7 @@ def _record(
     )
 
 
-type Outcome = Literal["inserted", "updated", "closed", "skipped"]
+type Outcome = Literal["inserted", "updated", "closed"]
 
 
 def _import_role(
@@ -375,7 +381,8 @@ def _import_role(
         return "inserted"
 
     if reported_at < known.reported_at:  # an older file that arrived late
-        return None
+        # Its description may be the only one: it is not sent again
+        return "updated" if _describe(s, known.posting_id, role, only_missing=True) else None
     if role.status == "unverified":  # nobody could look, so nothing is known to have changed
         return None
     before = known.status
@@ -394,6 +401,7 @@ def _import_role(
             return "closed"
         return "updated" if changed else None
     _update_posting(s, known, role)
+    changed |= _describe(s, known.posting_id, role)
     if before == "closed":
         _reopen(s, known.posting_id)
     _save_once(s, known, now)
@@ -419,11 +427,10 @@ def _facts(role: Role) -> dict[str, Any]:
 
 
 def _find_role(s: Session, role: Role, profile_id: int) -> InboxRole | None:
-    """The same role in an earlier file: by ``req_id``, or else by ``official_url``.
+    """The same role in an earlier file: by ``req_id``, or else by ``official_url`` and title.
 
-    A link can be the company's search page, which many roles share. So without a ``req_id`` the
-    title has to agree too. If it does not, nobody can tell a new title from another role, and
-    a wrong guess would change a job the person may have applied to.
+    A link can be the company's search page, which many roles share. So with another title it is
+    another role.
     """
     mine = InboxRole.profile_id == profile_id, InboxRole.company_key == role.company_key
     if role.req_id:
@@ -437,12 +444,8 @@ def _find_role(s: Session, role: Role, profile_id: int) -> InboxRole | None:
     ).all()
     if role.req_id:
         at_link = [r for r in at_link if r.req_id is None]  # its number was not known before
-    same = [r for r in at_link if r.title.casefold() == role.title.casefold()]
-    if same:
-        return same[0]
-    if not role.req_id and any(r.req_id is None for r in at_link):
-        raise BadRole("it has no req_id, and its official_url belongs to a role with another title")
-    return None
+    title = _same_title(role.title)
+    return next((r for r in at_link if _same_title(r.title) == title), None)
 
 
 def _is_same_job(role: Role | InboxRole) -> Any:
@@ -465,36 +468,79 @@ def _posting_for(s: Session, role: Role, owner: Owner, touched: list[Touched]) -
     posting_id = next(
         (id_ for id_, company in listed if normalize_company(company) == role.company_key), None
     )
-    posting = from_source(
-        SourcePosting(
-            source=SOURCE,
-            external_id=external_id,
-            title=role.title,
-            company=role.company,
-            url=role.official_url,
-            locations=tuple(role.locations or ()),
-        )
-    ).model_copy(update={"added_by": owner.user_id})
-    if role.experience and role.experience.min_years is not None:
-        years = {"experience_min": role.experience.min_years, "experience_max": None}
-        posting = posting.model_copy(update=years)
+    posting = _posting(role).model_copy(
+        update={"external_id": external_id, "added_by": owner.user_id}
+    )
     if posting_id is None:
         posting_id = s.scalar(select(Posting.id).where(Posting.fingerprint == fingerprint(posting)))
     if posting_id is not None:
         # Not stored again: a board's posting says more than the few facts we have
         add_listing(s, posting_id, SOURCE, external_id, role.official_url, owner.user_id)
+        _describe(s, posting_id, role, only_missing=True)
         return posting_id
     touched += store_in(s, [posting]).touched
     return s.scalars(select(Posting.id).where(Posting.fingerprint == fingerprint(posting))).one()
 
 
+def _posting(role: Role) -> NormalizedPosting:
+    """The role as a posting, with what its description says about skills and work mode."""
+    text = html.escape(role.description or "").replace("\n", "<br>")  # it is text, never HTML
+    posting = from_source(
+        SourcePosting(
+            source=SOURCE,
+            external_id="",
+            title=role.title,
+            company=role.company,
+            url=role.official_url,
+            locations=tuple(role.locations or ()),
+            description_html=text or None,
+        )
+    )
+    if role.experience and role.experience.min_years is not None:
+        years = {"experience_min": role.experience.min_years, "experience_max": None}
+        posting = posting.model_copy(update=years)
+    return posting
+
+
+def _only_inbox() -> ColumnElement[bool]:
+    """Nothing but the inbox lists the posting, so its content is ours to change."""
+    return ~exists().where(PostingSource.posting_id == Posting.id, PostingSource.source != SOURCE)
+
+
+def _describe(s: Session, posting_id: int, role: Role, only_missing: bool = False) -> bool:
+    """Give the posting the role's description, if it has a new one. Returns whether it did."""
+    if not role.description:
+        return False
+    new = _posting(role)
+    values: dict[str, Any] = {
+        "description_html": new.description_html,
+        "description_text": new.description_text,
+        "skills": list(new.skills),
+    }
+    if new.work_mode != "unknown":
+        values["work_mode"] = new.work_mode
+    if new.experience_min is not None or new.experience_max is not None:
+        values |= {"experience_min": new.experience_min, "experience_max": new.experience_max}
+    old = Posting.description_text
+    outdated = old.is_(None) if only_missing else old.is_distinct_from(new.description_text)
+    done = s.scalar(
+        update(Posting)
+        .where(Posting.id == posting_id, _only_inbox(), outdated)
+        .values(values)
+        .returning(Posting.id)
+    )
+    if done is None:
+        return False
+    index_jobs(s, [posting_id])
+    return True
+
+
 def _update_posting(s: Session, known: InboxRole, role: Role) -> None:
     """New facts for a posting that nothing but the inbox lists."""
-    others = exists().where(PostingSource.posting_id == Posting.id, PostingSource.source != SOURCE)
     values: dict[str, Any] = {"apply_url": role.official_url, "last_seen_at": func.now()}
     if role.experience and role.experience.min_years is not None:
         values |= {"experience_min": role.experience.min_years, "experience_max": None}
-    s.execute(update(Posting).where(Posting.id == known.posting_id, ~others).values(values))
+    s.execute(update(Posting).where(Posting.id == known.posting_id, _only_inbox()).values(values))
 
 
 def _close(s: Session, known: InboxRole) -> None:
@@ -585,12 +631,12 @@ class Repository:
             with self._http.stream("GET", self._base + path, headers={"Accept": accept}) as answer:
                 if answer.status_code != 200:
                     raise InboxError(f"GitHub answered HTTP {answer.status_code}")
-                body = b""
+                body = bytearray()
                 for part in answer.iter_bytes():
                     body += part
                     if len(body) > most:
                         raise BadFile(f"larger than {most:,} bytes")
-                return body
+                return bytes(body)
         except httpx.HTTPError as exc:
             raise InboxError(f"GitHub could not be reached ({type(exc).__name__})") from None
 

@@ -56,8 +56,11 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 - What the check says about a job shows on the job's page under **Board check**. Only you see it.
 - A posting that a job board lists too keeps the board's title, places and description.
 - A posting stays open while another live role or another opening on a board shares it.
-- JobOps never opens a role's link. So a role that no board lists has no job description, and its
-  score and a tailored resume rest on little more than the title.
+- JobOps never opens a role's link. The job description comes from the file, as plain text of at most
+  20,000 characters. A file without one leaves the text we have as it is. While a role that no board
+  lists has none, its score and a tailored resume rest on little more than the title.
+- Without a `req_id`, a role is known by its link and title. Another title is another role.
+- A file may have 5 MiB and 500 roles. A larger one is rejected.
 
 ## Check
 
