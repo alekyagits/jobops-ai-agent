@@ -11,6 +11,8 @@ The rules read one sentence at a time and look for wordings that say one thing:
   counts for nothing either.
 * Thanks for applying opens nearly every email, rejections too, so it decides only when
   nothing else is said.
+* An acknowledgement often tells how hiring goes ("the first step is a call with a recruiter").
+  It is an invitation only when it asks the person themselves to pick a time or take a test.
 * A rejection next to an invitation or an offer is ``unclear``. So is an email that sounds like
   bad news ("unfortunately") without a known rejection, and one in which nothing was found, such
   as one in another language. Calling a rejection good news is the
@@ -157,6 +159,25 @@ _MAYBE = _any(
     r"\bwe(?:'ll| will)\b.{0,60}\b(?:contact|reach out|in touch|get back|let you know)\b",
     r"\b(?:may|might) (?:be|contact|reach|invite|ask|schedule)\b",
     r"\b(?:our|the) (?:hiring|interview|recruit\w+|selection) process\b",
+    r"\b(?:typically|usually|generally|normally)\b",
+    r"\binterview (?:guide|tips|process|preparation|resources?)\b",
+)
+#: An email that says the application arrived.
+_ARRIVED = _any(
+    r"\bthank(?:s| you)\b.{0,20}\bfor (?:applying|your (?:job )?application|submitting)\b",
+    r"\b(?:received|got) your (?:\w+ )?(?:application|resume|cv)\b",
+    r"\bapplication (?:\w+ ){0,3}(?:received|submitted)\b",
+)
+#: Asks this person, now.
+_TO_YOU = _any(
+    r"\b(?:we|i)(?:'d| would) (?:like|love) (?:to|you to) (?:invite|schedule|arrange|set up|book"
+    r"|interview|speak|talk|meet|chat|connect|have|take|complete|move|proceed)\b",
+    r"\b(?:invite you|inviting you|you(?:'ve| have| are|'re)(?: been)? invited)\b",
+    r"\b(?:pick|choose|select|book) an? (?:time|slot|convenient)\b",
+    r"\byour availability\b|\btimes? that (?:suits?|works?)\b|\bare you (?:free|available)\b",
+    r"\byour interview (?:is|has been|on|with)\b|\bschedule your\b",
+    r"\b(?:you are|you're|you have been|you've been) (?:mov|shortlist|select)\w*",
+    rf"\b(?:complete|take|finish|start|submit)\b.{{0,40}}\b{_TASK}\b",
 )
 _FRAUD = _any(r"\bfraud", r"\bscam", r"\bbeware\b", r"\bnever (?:ask|request|charge)", r"\bfake\b")
 _SAYS_NO = _any(
@@ -185,6 +206,8 @@ def classify(subject: str, text: str) -> Kind:
         return "unclear" if good else "rejection"
     if any(_BAD_TONE.search(s) for s in sentences):
         return "unclear"
+    if good and any(_ARRIVED.search(s) for s in sentences) and "offer" not in good:
+        good = good if any(_TO_YOU.search(s) for s in sentences) else []
     if good:
         return good[0]
     return "received" if "received" in found else "unclear"

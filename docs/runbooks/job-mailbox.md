@@ -2,7 +2,7 @@
 
 - **Applies to:** `jobops.mailbox`, `jobops.own_mailbox`, the page **Job mailbox**, the worker's
   hourly check, `make mail-check`
-- **Last checked:** 2026-12-28 (JOB-147)
+- **Last checked:** 2026-12-29 (JOB-149)
 
 ## Symptoms
 
@@ -27,6 +27,16 @@ emails**. A message is one when any of these is true:
 - It names a company you applied to where the rules below look for it.
 - It came from a job system such as Greenhouse, Lever, Workable or Keka.
 - Its subject is about an application, an interview or an assessment.
+
+A company you applied to also sends newsletters, account notices and job alerts. These are left out
+(`src/jobops/mail_filter.py`), in two steps:
+
+1. A subject such as "What's new", "Updates to our Terms" or "New jobs for you" is enough. The
+   message is not stored, and its text is not read.
+2. Otherwise the text is read. The email stays only if it came from a job system or a hiring team,
+   names the job's title, or speaks of your application. If not, its `kind` becomes `other`: the
+   tracker does not show it, and its sender and subject are removed. Only its place in the mailbox,
+   its arrival date and its message id stay, so that it is not read again.
 
 Nothing is stored or logged about any other message, and its text is not read. The one exception is
 a message you forwarded by hand: its text is read to find who sent it first. So this can be your own
@@ -55,6 +65,10 @@ The company is taken from the sender. The subject counts when it is about an app
 text only when the email came through a job system such as Greenhouse or Lever. For an email you
 forward by hand, the company's sender in the forwarded part is used.
 
+An acknowledgement ("we received your application") changes nothing, so you are never asked which job
+it is about. When the company has several, it goes to the one you marked as applied close to when it
+arrived. If no job is clearly the closest, it is listed under "Emails not linked to one job".
+
 An unmatched email of the last 30 days is tried again after you mark a job as applied. To see the
 results:
 
@@ -78,6 +92,10 @@ short list of their own, for 30 days.
 | `rejection` | Rejected |
 | `offer` | Offer |
 | `unclear` | No change: read the email yourself |
+| `other` | Not shown: it is not about an application |
+
+An acknowledgement often tells how hiring goes ("the first step is a call with a recruiter"). It is
+an `interview` only when it asks you to do something, such as to pick a time.
 
 Written rules decide, for English emails. On 23 made-up emails they had not seen, they got 19
 right and called the other 4 `unclear`; all 6 rejections were right. Real emails may differ. To
@@ -99,6 +117,7 @@ docker compose logs worker | grep -i mailbox     # what the worker did
 | `certificate verify failed` | Not the real server, or a program that inspects traffic | Do not go on; check the host name |
 | `has no folder` | Wrong `JOBOPS_MAIL_FOLDER` | Use the folder's exact name; Gmail labels are folders |
 | `unmatched` for a company you applied to | The job is not marked as applied, or the sender is unusual | Mark it as applied; it is tried again within the hour |
+| An email about your application is not shown | It reads like a newsletter, or never says it is about an application | Look at the job in the company's own portal, and add a made-up email like it to `tests/test_mail_filter.py` |
 | `0 new` but an email is missing | It is in another folder or older than 30 days, or nothing in it looks like a job email | Look in the spam folder; mark the job as applied; or forward the email to yourself |
 
 For a mailbox connected on the page, `make mail-check` does nothing. The page says when it was last
@@ -155,4 +174,4 @@ still unread in the mailbox. After `make up` the worker logs `mailbox checked`.
 - [Catch-up](catch-up.md): the worker's other schedules.
 - [Back up and restore](backup.md)
 - Code: `src/jobops/mailbox.py`, `src/jobops/own_mailbox.py`, `src/jobops/mail_matching.py`,
-  `src/jobops/mail_meaning.py`, `src/jobops/worker.py`.
+  `src/jobops/mail_filter.py`, `src/jobops/mail_meaning.py`, `src/jobops/worker.py`.

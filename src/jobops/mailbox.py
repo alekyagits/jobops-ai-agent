@@ -5,10 +5,12 @@ Nothing in it is ever changed: the folder is opened with ``EXAMINE``, which make
 refuse changes, and headers are read with ``BODY.PEEK``, which leaves messages unread.
 
 Each check looks at the sender and subject of the messages of the last ``LOOK_BACK`` that are
-not stored yet. Only a job email is stored: one that names a company the person applied to
-where ``jobops.mail_matching`` looks for it, comes from a job system, or has a subject about an
-application. Of any other message nothing is kept or logged, and its text is not read, except
-to find the first sender of one forwarded by hand.
+not stored yet. Only one that can be a job email is stored: it names a company the person
+applied to where ``jobops.mail_matching`` looks for it, comes from a job system, or has a subject
+about an application, and is no newsletter or notice (``jobops.mail_filter``). Of any other
+message nothing is kept or logged, and its text is not read, except to find the first sender of
+one forwarded by hand. When the text of a stored one shows that it is not about an application
+(JOB-149), its sender and subject are removed again.
 
 Four things are stored in ``job_email``: the sender, the subject, when the message arrived and
 its message id, which keeps it from being stored twice. All of it was written by a stranger, so
@@ -43,7 +45,7 @@ from email.errors import HeaderParseError
 from email.header import decode_header, make_header
 from email.message import Message
 from email.parser import BytesHeaderParser, BytesParser
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from opentelemetry import trace
 from sqlalchemy import (
@@ -52,6 +54,7 @@ from sqlalchemy import (
     and_,
     delete,
     exists,
+    func,
     literal,
     literal_column,
     or_,
@@ -61,12 +64,20 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from jobops.db.models import Application, JobEmail, JobEmailCandidate, Posting, Profile
+from jobops.db.models import (
+    Application,
+    ApplicationEvent,
+    JobEmail,
+    JobEmailCandidate,
+    Posting,
+    Profile,
+)
+from jobops.mail_filter import about_application, worth_reading
 from jobops.mail_matching import (
     FORWARDED_SUBJECT,
     Applied,
     Email,
-    about_applying,
+    acknowledged,
     match,
     original,
 )
@@ -135,6 +146,7 @@ class MailReport:
     matched: int = 0  # about one application
     to_choose: int = 0  # about one of several
     unmatched: int = 0
+    other: int = 0  # not about an application after all
 
 
 def check(engine: Engine, settings: Settings | None = None) -> MailReport:
@@ -184,18 +196,23 @@ def read(person: Person, account: Account) -> MailReport:
                 new += 1
             else:
                 known += 1
-        matched, to_choose, unmatched = _match_pending(box, person, folder, validity)
+        matched, to_choose, unmatched, other = _match_pending(box, person, folder, validity)
         span.set_attribute("jobops.mail.new", new)
         span.set_attribute("jobops.mail.known", known)
         span.set_attribute("jobops.mail.matched", matched)
         span.set_attribute("jobops.mail.to_choose", to_choose)
         span.set_attribute("jobops.mail.unmatched", unmatched)
-    report = MailReport(new, known, matched, to_choose, unmatched)
+        span.set_attribute("jobops.mail.other", other)
+    report = MailReport(new, known, matched, to_choose, unmatched, other)
     # Counts only: senders and subjects are personal and stay out of the logs.
     log.info("mailbox checked: %d new, %d already known", new, known)
-    if matched or to_choose or unmatched:
+    if matched or to_choose or unmatched or other:
         log.info(
-            "job emails: %d matched, %d to choose, %d unmatched", matched, to_choose, unmatched
+            "job emails: %d matched, %d to choose, %d unmatched, %d not about an application",
+            matched,
+            to_choose,
+            unmatched,
+            other,
         )
     return report
 
@@ -275,22 +292,30 @@ def _recent_uids(box: imaplib.IMAP4) -> set[int]:
 
 
 def _applied(engine: Engine, user_id: int) -> list[Applied]:
+    applied_at = (
+        select(func.min(ApplicationEvent.at))
+        .where(
+            ApplicationEvent.application_id == Application.id,
+            ApplicationEvent.to_state == "applied",
+        )
+        .scalar_subquery()
+    )
     with Session(engine) as s:
         rows = s.execute(
-            select(Application.id, Posting.company_name, Posting.title)
+            select(Application.id, Posting.company_name, Posting.title, applied_at)
             .join(Posting, Posting.id == Application.posting_id)
             .join(Profile, Profile.id == Application.profile_id)
             .where(Application.state != "saved", Profile.user_id == user_id)
             .order_by(Application.id)
         )
-        return [Applied(id_, company, title) for id_, company, title in rows]
+        return [Applied(id_, company, title, at) for id_, company, title, at in rows]
 
 
 def _is_job_email(box: imaplib.IMAP4, envelope: Envelope, applied: Sequence[Applied]) -> bool:
     email = Email(envelope.sender, envelope.subject)
     if FORWARDED_SUBJECT.match(email.subject):
         email = original(Email(email.sender, email.subject, _read_text(box, envelope.uid)))
-    return about_applying(email) or bool(match(email, applied))
+    return worth_reading(email, match(email, applied))
 
 
 def _uid(box: imaplib.IMAP4, command: str, *args: str) -> list[Any]:
@@ -376,17 +401,25 @@ def _store(engine: Engine, user_id: int, folder: str, validity: int, envelope: E
 
 def _match_pending(
     box: imaplib.IMAP4, person: Person, folder: str, validity: int
-) -> tuple[int, int, int]:
-    """Match what is waiting for it. Returns how many matched, are a choice, and did not."""
+) -> tuple[int, int, int, int]:
+    """Match what is waiting for it. Returns how many matched, are a choice, did not match, and
+    are not about an application."""
     engine, now = person.engine, datetime.now(UTC)
     applied = _applied(engine, person.id)
     with Session(engine) as s:
         unmatched_before_a_change = and_(
+            JobEmail.kind != "other",
             ~exists().where(JobEmailCandidate.job_email_id == JobEmail.id),
             exists().where(Application.changed_at > JobEmail.matched_at),
         )
         waiting = s.execute(
-            select(JobEmail.id, JobEmail.uid, JobEmail.sender, JobEmail.subject)
+            select(
+                JobEmail.id,
+                JobEmail.uid,
+                JobEmail.sender,
+                JobEmail.subject,
+                JobEmail.received_at,
+            )
             .where(
                 JobEmail.user_id == person.id,
                 JobEmail.mailbox == folder,
@@ -397,13 +430,20 @@ def _match_pending(
             .order_by(JobEmail.uid)
             .limit(MAX_MESSAGES)
         ).all()
-    results = [0, 0, 0]
-    for id_, uid, sender, subject in waiting:
+    results = [0, 0, 0, 0]
+    for id_, uid, sender, subject, received_at in waiting:
         email = original(Email(sender, subject, _read_text(box, uid)))
         found = match(email, applied)
-        _store_match(engine, id_, email, found, classify(email.subject, email.text), now)
+        if not about_application(email, found):
+            _store_match(engine, id_, Email("", ""), [], "other", now)
+            results[3] += 1
+            continue
+        kind = classify(email.subject, email.text)
+        if kind == "received":
+            found = acknowledged(received_at, found)
+        _store_match(engine, id_, email, found, kind, now)
         results[0 if len(found) == 1 else 1 if found else 2] += 1
-    return results[0], results[1], results[2]
+    return results[0], results[1], results[2], results[3]
 
 
 def _read_text(box: imaplib.IMAP4, uid: int) -> str:
@@ -442,7 +482,12 @@ def _decoded(part: Message) -> str:
 
 
 def _store_match(
-    engine: Engine, id_: int, email: Email, found: Sequence[Applied], kind: Kind, now: datetime
+    engine: Engine,
+    id_: int,
+    email: Email,
+    found: Sequence[Applied],
+    kind: Kind | Literal["other"],
+    now: datetime,
 ) -> None:
     """``now`` is from before the applications were compared, so a later change counts."""
     with engine.begin() as conn:
@@ -485,7 +530,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"job emails: {report.new} new, {report.known} already known")
     print(
-        f"matched: {report.matched}, to choose: {report.to_choose}, unmatched: {report.unmatched}"
+        f"matched: {report.matched}, to choose: {report.to_choose}, "
+        f"unmatched: {report.unmatched}, not about an application: {report.other}"
     )
     if not settings.jobops_mail_enabled:
         print("The worker does not check it yet: set JOBOPS_MAIL_ENABLED=true and run make up.")

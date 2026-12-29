@@ -37,7 +37,7 @@
 {% endif %}
 {% if mail.unmatched %}
 <details class="unmatched"{% if open_unmatched %} open{% endif %}>
-  <summary>Emails that fit no job ({{ mail.unmatched | length }})</summary>
+  <summary>Emails not linked to one job ({{ mail.unmatched | length }})</summary>
   <p class="meta">Mark a job as Applied, and its emails are looked at again within the hour.</p>
   <ul class="tracked">
     {% for m in mail.unmatched %}

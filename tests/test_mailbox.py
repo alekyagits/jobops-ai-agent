@@ -517,6 +517,44 @@ def test_personal_messages_are_neither_stored_nor_read(
         assert private not in caplog.text
 
 
+def test_a_company_applied_to_also_sends_other_mail(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    put(db, jobs["QA"])
+    server.add(1, "What's new this month", From="Sample Data <noreply@email.sampledata.com>")
+    server.add(2, "A note for you", From="Sample Data <noreply@email.sampledata.com>")
+    server.texts[2] = b"\r\nOur app is faster now. Try it today.\r\n"
+    server.add(3, "A note for you", From="Sample Data <noreply@email.sampledata.com>")
+    server.texts[3] = b"\r\nWe have reviewed your application.\r\n"
+    report = check(db, settings())
+    assert (report.new, report.matched, report.other) == (2, 1, 1)
+    # Only its place is kept, so that it is not read again
+    other = stored(db)[0]
+    assert (other.uid, other.kind, other.sender, other.subject) == (2, "other", "", "")
+    assert not any(c.startswith("UID FETCH 1 ") for c in server.commands if "BODY.PEEK[]" in c)
+    put(db, jobs["SRE"])
+    assert check(db, settings()).other == 0
+
+
+def test_an_acknowledgement_goes_to_the_job_applied_to_at_that_time(
+    db: Engine, server: FakeServer, jobs: dict[str, int]
+) -> None:
+    for title, ago in (("SRE", timedelta(minutes=10)), ("Backend Engineer", timedelta(days=4))):
+        with Session(db) as s:
+            key = s.scalars(select(Profile.id)).one()
+            change_stage(s, key, jobs[title], "applied", ARRIVED - ago)
+            s.commit()
+    server.add(1, "Thank you for applying", From="hr@examplecorp.com")
+    server.add(2, "Interview", From="hr@examplecorp.com")
+    server.texts[2] = b"\r\nWe would like to invite you to an interview.\r\n"
+    check(db, settings())
+    assert [m.kind for m in stored(db)] == ["received", "interview"]
+    assert matches(db) == {
+        "Thank you for applying": ["SRE"],
+        "Interview": ["Backend Engineer", "SRE"],  # changes a job, so the person says which
+    }
+
+
 def test_a_company_email_from_before_the_job_was_marked_applied_is_found_later(
     db: Engine, server: FakeServer, jobs: dict[str, int]
 ) -> None:

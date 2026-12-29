@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
@@ -188,7 +188,18 @@ def test_what_changes_nothing_is_only_listed(db: Engine, client: TestClient) -> 
     assert waiting(db) == []
     page = client.get("/tracker").text
     assert page.count("Application received: Thanks for applying") == 1
-    assert page.count("Application received: Thanks to both") == 2
+    assert "Application received: Thanks to both" not in page  # with neither, not with both
+    assert "Emails not linked to one job (1)" in page
+    assert page.count("Thanks to both<") == 1
+
+
+def test_an_email_not_about_an_application_is_not_shown(db: Engine, client: TestClient) -> None:
+    mail(db, "unclear", subject="Seen")
+    with Session(db) as s:
+        s.execute(update(JobEmail).values(kind="other", subject="Not a job"))
+        s.commit()
+    assert overview(db, profile(db), NOW).unmatched == ()
+    assert "Not a job" not in client.get("/tracker").text
 
 
 def test_an_unclear_email_can_only_be_read_and_ignored(db: Engine, client: TestClient) -> None:
@@ -229,7 +240,7 @@ def test_emails_that_fit_no_job_have_a_short_list(db: Engine, client: TestClient
     ids = [mail(db, "unclear", subject=f"Notice {n}") for n in range(12)]
     mail(db, "unclear", subject="Long ago", at=NOW - timedelta(days=31))
     page = client.get("/tracker").text
-    assert "Emails that fit no job (10)" in page
+    assert "Emails not linked to one job (10)" in page
     assert "Long ago" not in page
     assert "From your emails" not in page
     answer = client.post(f"/tracker/email/{ids[-1]}/ignore", headers=HTMX).text

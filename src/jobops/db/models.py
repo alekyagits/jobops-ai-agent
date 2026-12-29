@@ -654,7 +654,15 @@ class JobNote(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-JOB_EMAIL_KINDS = ("received", "interview", "assessment", "rejection", "offer", "unclear")
+JOB_EMAIL_KINDS = (
+    "received",
+    "interview",
+    "assessment",
+    "rejection",
+    "offer",
+    "unclear",
+    "other",  # not about an application (JOB-149); its sender and subject are not kept
+)
 
 
 class JobEmail(Base):
