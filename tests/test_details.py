@@ -441,7 +441,7 @@ def fields(page: str) -> dict[str, list[str]]:
     for tag in re.findall(r"<input[^>]*>", page):
         name = re.search(r'name="([^"]*)"', tag)
         value = re.search(r'value="([^"]*)"', tag)
-        if name and ("checkbox" not in tag or " checked" in tag):
+        if name and (not re.search("checkbox|radio", tag) or " checked" in tag):
             found.setdefault(name[1], []).append(html.unescape(value[1] if value else ""))
     for name, text in re.findall(r'<textarea name="([^"]*)"[^>]*>\n(.*?)</textarea>', page, re.S):
         found[name] = [html.unescape(text)]
@@ -757,6 +757,51 @@ def test_a_new_resume_adds_to_the_profile(people: People, tmp_path: Path) -> Non
     texts = {e[2] for e in after["bank"].values()}
     assert {e[2] for e in before["bank"].values()} <= texts
     assert "Built a FastAPI service on PostgreSQL." in texts and "DevOps Engineer" in texts
+
+
+def test_points_in_other_words_are_shown_to_choose_from(people: People) -> None:
+    client = people.uploaded("asha")
+    form = fields(client.get("/start/check").text)
+    old = [
+        "Repaired a CI defect that reported failed Helm releases as successful. Added checks.",
+        "Improved the resilience of 5 services by tuning requests, autoscaling and limits.",
+    ]
+    new = [
+        "Fixed a release defect that reported failed Helm releases as successful.",
+        "Tuned requests, limits and autoscaling for 5 services.",
+    ]
+    form["jobs-0-points"] = ["\n".join([*new, *old])]
+    client.post("/start/check", data=form | {"do": "confirm"})
+    page = client.get("/start/check").text  # also for what is confirmed already
+    assert "2 pairs of points may say the same" in page
+    values = re.findall(r'type="radio" name="(same-\d)" value="([^"]+)"', page)
+    assert [name for name, _ in values] == ["same-0"] * 3 + ["same-1"] * 3
+    form = fields(page)
+    assert not any(name.startswith("same") for name in form)  # nothing is picked for them
+
+    picked = {"same-0": values[1][1], "same-1": values[5][1]}  # the old one; both
+    client.post("/start/check", data=form | picked | {"do": "save"})
+    page = client.get("/start/check").text
+    assert "may say the same" not in page
+    assert fields(page)["jobs-0-points"] == ["\n".join([new[1], *old])]
+    client.post("/start/check", data=fields(page) | {"do": "confirm"})
+    texts = set(people.bank("asha").values())
+    assert new[0] not in texts and {new[1], *old} <= texts
+    assert "may say the same" not in client.get("/start/check").text  # "both" is remembered
+
+
+def test_a_point_with_other_numbers_is_not_dropped() -> None:
+    old, new = from_form({}), from_form({})
+    job = {
+        "title": "Engineer",
+        "company": "Example Corp",
+        "start": "2024-01",
+        "end": "",
+        "said": "",
+    }
+    texts = [f"Cut the time of a build from 14 to {n} minutes." for n in (6, 8)]
+    old["jobs"], new["jobs"] = ([job | {"points": [text]}] for text in texts)
+    assert with_profile(new, old)[0]["jobs"][0]["points"] == [texts[1], texts[0]]
 
 
 def test_a_new_resume_and_the_profile_are_put_together() -> None:

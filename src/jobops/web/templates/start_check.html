@@ -38,6 +38,21 @@
 <form class="start check" method="post" action="/start/check" autocomplete="off" novalidate>
   {# Enter in a field presses the first button of a form: this one, not a "Remove" #}
   <button class="hidden-text" name="do" value="save" tabindex="-1" aria-hidden="true">Save</button>
+  {% if pairs %}
+  <section class="add alike" id="alike">
+    <h2>{{ pairs | length }} {% if pairs | length == 1 %}pair{% else %}pairs{% endif %} of points may say the same</h2>
+    <p class="hint">Both could end up on one resume. Pick what to keep. Nothing is removed where you pick nothing.</p>
+    {% for pair in pairs %}
+    <fieldset>
+      <legend>{{ pair.where }}</legend>
+      <label class="tick"><input type="radio" name="same-{{ loop.index0 }}" value="{{ pair.keep_first }}"> <span><strong>Only this:</strong> {{ pair.first }}</span></label>
+      <label class="tick"><input type="radio" name="same-{{ loop.index0 }}" value="{{ pair.keep_second }}"> <span><strong>Only this:</strong> {{ pair.second }}</span></label>
+      <label class="tick"><input type="radio" name="same-{{ loop.index0 }}" value="both-{{ pair.key }}"> <strong>Keep both</strong></label>
+    </fieldset>
+    {% endfor %}
+    <div><button name="do" value="save">Use my choices</button></div>
+  </section>
+  {% endif %}
 
   <section class="add">
     <h2>What you look for</h2>

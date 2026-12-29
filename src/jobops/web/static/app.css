@@ -1351,6 +1351,9 @@ summary::marker { color: var(--muted); }
 .steps [aria-current] .n { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .notice.waits { border-left-color: var(--mid); }
 .read { max-width: var(--measure); max-height: 24rem; overflow: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font: inherit; font-size: var(--step--1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.start.check .alike fieldset { padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.start.check .alike .tick { align-items: flex-start; }
+.start.check .alike .tick input { flex: none; margin-top: 0.25rem; }
 .check { display: grid; gap: var(--space-5); max-width: var(--measure); }
 .check h2 { margin: 0; font-size: 1.125rem; }
 .check > div:not(.finish) button, .finish button { min-height: 2.5rem; padding: 0 var(--space-4); border: 1px solid var(--accent); border-radius: var(--radius); background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
