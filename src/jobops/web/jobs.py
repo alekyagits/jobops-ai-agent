@@ -32,6 +32,7 @@ from sqlalchemy import Engine
 from starlette.datastructures import QueryParams
 
 from jobops.decisions import ACTIONS, Action, decide
+from jobops.inbox import FIT_LABELS, SPONSORSHIP_LABELS, board_check, salary_text
 from jobops.limits import SIGN_IN_TRIES, SIGN_IN_WITHIN, Limiter, client_of
 from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
@@ -449,6 +450,9 @@ def jobs_router(
     templates = Jinja2Templates(directory=HERE / "templates", context_processors=[_signed_in])
     visit = visits(system)
     helpers = {
+        "fit_labels": FIT_LABELS,
+        "sponsorship_labels": SPONSORSHIP_LABELS,
+        "salary_text": salary_text,
         "days_ago": days_ago,
         "freshness": freshness,
         "recent_days": RECENT_DAYS,
@@ -559,6 +563,7 @@ def jobs_router(
             "card": card,
             "job": card.job,
             "note": find_note(me.engine, profile.id, posting_id),
+            "board_check": board_check(me.engine, profile.id, posting_id),
             "note_url": address(f"/jobs/{posting_id}/note", profile, {}, 1),
             "note_length": MAX_LENGTH,
         }
@@ -714,6 +719,7 @@ def jobs_router(
                 "work_rules": rules_of_jobs(
                     me.engine, {*profile.regions, values.get("region", "")}, [card.job.posting_id]
                 ),
+                "board_check": board_check(me.engine, profile.id, card.job.posting_id),
                 "tailored": find_tailored(me.engine, profile.id, card.job.posting_id),
                 "pdf_url": address(f"/jobs/{card.job.posting_id}/resume.pdf", profile, {}, 1),
                 **chat_part(me.engine, profile, card.job.posting_id, clock()),

@@ -116,6 +116,27 @@ def store_postings(
     nothing counts as seen now. Seen times, a listing's last run and its misses stay as
     they are, and a closed posting stays closed.
     """
+    with Session(engine) as s:
+        report = store_in(s, postings, run_id, replay)
+        s.commit()
+    if report.postings:
+        log.info(
+            "stored %d postings (%d new) from %d listings",
+            report.postings,
+            report.new,
+            report.listings,
+            extra={"run_id": run_id},
+        )
+    return report
+
+
+def store_in(
+    s: Session,
+    postings: Iterable[NormalizedPosting],
+    run_id: int | None = None,
+    replay: bool = False,
+) -> StoreReport:
+    """``store_postings`` inside the caller's transaction."""
     # Local, as in schema.py: no double-import warning for `python -m` on that module.
     from jobops.postings.job_skills import index_jobs
 
@@ -126,75 +147,79 @@ def store_postings(
     if not groups:
         return report
 
-    with Session(engine) as s:
-        company_ids = dict(s.execute(select(Company.name, Company.id)).all())
-        rows = [_posting_row(fp, ps, company_ids) for fp, ps in groups.items()]
-        before = _content_digests(s, list(groups))
-        ids: dict[str, int] = {}
-        created: set[int] = set()
-        for chunk in _chunks(rows):
-            result = s.execute(_upsert_posting(replay).values(chunk))
-            for fp, posting_id, inserted in result:
-                ids[fp] = posting_id
-                if inserted:
-                    created.add(posting_id)
-                    report.new += 1
-                    source = _best(groups[fp]).source
-                    places = [label for p in groups[fp] for label in p.locations]
-                    report.new_by_source[source] += 1
-                    report.new_by_region[source, region_label(places)] += 1
-        reposted = [] if replay else _relisted(s, groups, ids, created)
+    company_ids = dict(s.execute(select(Company.name, Company.id)).all())
+    rows = [_posting_row(fp, ps, company_ids) for fp, ps in groups.items()]
+    before = _content_digests(s, list(groups))
+    ids: dict[str, int] = {}
+    created: set[int] = set()
+    for chunk in _chunks(rows):
+        result = s.execute(_upsert_posting(replay).values(chunk))
+        for fp, posting_id, inserted in result:
+            ids[fp] = posting_id
+            if inserted:
+                created.add(posting_id)
+                report.new += 1
+                source = _best(groups[fp]).source
+                places = [label for p in groups[fp] for label in p.locations]
+                report.new_by_source[source] += 1
+                report.new_by_region[source, region_label(places)] += 1
+    reposted = [] if replay else _relisted(s, groups, ids, created)
 
-        listings = {
-            (p.source, p.external_id): {
-                "posting_id": ids[fp],
-                "source": p.source,
-                "external_id": p.external_id,
-                "added_by": p.added_by,
-                "url": p.apply_url,
-                "last_run_id": run_id,
-            }
-            for fp, ps in groups.items()
-            for p in ps
+    listings = {
+        (p.source, p.external_id): {
+            "posting_id": ids[fp],
+            "source": p.source,
+            "external_id": p.external_id,
+            "added_by": p.added_by,
+            "url": p.apply_url,
+            "last_run_id": run_id,
         }
-        for chunk in _chunks(list(listings.values())):
-            s.execute(_upsert_listing(replay).values(chunk))
-        report.listings = len(listings)
-        if reposted:
-            s.execute(
-                update(Posting)
-                .where(Posting.id.in_(reposted))
-                .values(status="reposted", closed_at=None)
-            )
-        report.reposted = len(reposted)
-        after = _content_digests(s, list(before))
-        changed = {fp for fp, digest in before.items() if after.get(fp) != digest}
-        report.changed = len(changed)
-        for fp, posting_id in ids.items():
-            change = (
-                "new"
-                if posting_id in created
-                else "reposted"
-                if posting_id in reposted
-                else "updated"
-                if fp in changed
-                else None
-            )
-            if change:
-                best = _best(groups[fp])
-                report.touched.append(
-                    Touched(posting_id, fp, change, best.source, best.external_id)
-                )
-        index_jobs(s, created | {ids[fp] for fp in changed})
-        s.commit()
-    log.info(
-        "stored %d postings (%d new) from %d listings",
-        report.postings,
-        report.new,
-        report.listings,
-        extra={"run_id": run_id},
-    )
+        for fp, ps in groups.items()
+        for p in ps
+    }
+    for chunk in _chunks(list(listings.values())):
+        s.execute(_upsert_listing(replay).values(chunk))
+    report.listings = len(listings)
+    if reposted:
+        s.execute(
+            update(Posting)
+            .where(Posting.id.in_(reposted))
+            .values(status="reposted", closed_at=None)
+        )
+    report.reposted = len(reposted)
+    after = _content_digests(s, list(before))
+    changed = {fp for fp, digest in before.items() if after.get(fp) != digest}
+    report.changed = len(changed)
+    for fp, posting_id in ids.items():
+        change = (
+            "new"
+            if posting_id in created
+            else "reposted"
+            if posting_id in reposted
+            else "updated"
+            if fp in changed
+            else None
+        )
+        if change:
+            best = _best(groups[fp])
+            report.touched.append(Touched(posting_id, fp, change, best.source, best.external_id))
+    index_jobs(s, created | {ids[fp] for fp in changed})
     return report
+
+
+def add_listing(
+    s: Session, posting_id: int, source: str, external_id: str, url: str, added_by: int
+) -> None:
+    """One more personal listing of a posting that is stored already, whose content stays."""
+    row = {
+        "posting_id": posting_id,
+        "source": source,
+        "external_id": external_id,
+        "added_by": added_by,
+        "url": url,
+        "last_run_id": None,
+    }
+    s.execute(_upsert_listing().values(row))
 
 
 def _content_digests(s: Session, fingerprints: list[str]) -> dict[str, str]:

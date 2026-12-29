@@ -1,0 +1,17 @@
+{# What the board check says about a job from the inbox. Only the person of the profile sees it. #}
+{% if board_check %}
+<section class="board-check" aria-labelledby="board-check-title">
+  <{{ level or "h2" }} id="board-check-title">Board check</{{ level or "h2" }}>
+  <ul class="facts">
+    <li>{{ fit_labels[board_check.fit] }}</li>
+    {% if board_check.rank %}<li>Ranked pick {{ board_check.rank }}</li>{% endif %}
+    <li>Sponsorship: {{ sponsorship_labels[board_check.sponsorship] }}</li>
+    {% if board_check.deadline %}<li>Apply by {{ board_check.deadline.isoformat() }}</li>{% endif %}
+    <li>{{ "Closed, last checked" if board_check.status == "closed" else "Last verified" }} {{ board_check.last_verified.isoformat() }}</li>
+  </ul>
+  {% if board_check.why %}<p>{{ board_check.why }}</p>{% endif %}
+  {% with pay = salary_text(board_check.salary) %}{% if pay %}<p><strong>Salary:</strong> {{ pay }}</p>{% endif %}{% endwith %}
+  {% if board_check.experience_note %}<p><strong>Experience:</strong> {{ board_check.experience_note }}</p>{% endif %}
+  {% if board_check.notes %}<p class="meta">{{ board_check.notes }}</p>{% endif %}
+</section>
+{% endif %}

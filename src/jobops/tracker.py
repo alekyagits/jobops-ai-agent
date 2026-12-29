@@ -1,7 +1,8 @@
 """The application tracker: which stage each job is at, and when it got there (R8.1, JOB-49).
 
 ``application`` holds the current stage and ``application_event`` every change that led to
-it. ``change_stage`` is the only code that writes either one, so the two always agree.
+it. ``enter`` and ``change_stage`` are the only code that writes either one, so the two
+always agree.
 
 A job enters the tracker as saved or applied, and ``MOVES`` says where it can go next. Moves
 back exist to correct a slip, or for a company that returns after a rejection; they are
@@ -90,6 +91,26 @@ def move(engine: Engine, profile_id: int, posting_id: int, to: Stage, now: datet
     return moved
 
 
+def enter(s: Session, profile_id: int, posting_id: int, stage: Stage, now: datetime) -> bool:
+    """Put a job in the tracker. False, and no change, when it is already there at any stage."""
+    entered = s.scalar(
+        insert(Application)
+        .values(
+            profile_id=profile_id,
+            posting_id=posting_id,
+            state=stage,
+            created_at=now,
+            changed_at=now,
+        )
+        .on_conflict_do_nothing(constraint="uq_application_profile_id_posting_id")
+        .returning(Application.id)
+    )
+    if entered is None:
+        return False
+    s.add(ApplicationEvent(application_id=entered, to_state=stage, at=now))
+    return True
+
+
 def change_stage(
     s: Session,
     profile_id: int,
@@ -99,22 +120,8 @@ def change_stage(
     job_email_id: int | None = None,
 ) -> bool:
     """``move`` inside the caller's transaction. The stage it is already at is no change."""
-    if to in FIRST:
-        entered = s.scalar(
-            insert(Application)
-            .values(
-                profile_id=profile_id,
-                posting_id=posting_id,
-                state=to,
-                created_at=now,
-                changed_at=now,
-            )
-            .on_conflict_do_nothing(constraint="uq_application_profile_id_posting_id")
-            .returning(Application.id)
-        )
-        if entered is not None:
-            s.add(ApplicationEvent(application_id=entered, to_state=to, at=now))
-            return True
+    if to in FIRST and enter(s, profile_id, posting_id, to, now):
+        return True
     # The lock makes two changes at once follow each other instead of both reading the old stage.
     app = s.scalars(
         select(Application)

@@ -26,6 +26,9 @@ one cleanup when none has finished in the last ``CLEANUP_EVERY`` (JOB-68).
 With ``JOBOPS_MAIL_ENABLED=true`` the worker also reads the job mailbox, once at the start and
 then every hour (JOB-117). A mailbox that cannot be read is a warning; runs carry on.
 
+With ``JOBOPS_INBOX_ENABLED=true`` and a token it also imports the roles of the board check, at the
+start and then every hour (JOB-150, ``jobops.inbox``).
+
 Sleep (JOB-77): Procrastinate waits for the next slot with a timer that stops while the
 computer sleeps, so after waking it fires hours late and skips the slots it missed. So a
 running worker also makes both checks above by the real clock, every ``CHECK_EVERY``.
@@ -72,6 +75,8 @@ CLEANUP_TASKS = ("retention.purge", "retention.catch_up")
 MAIL_CRON = "10 * * * *"
 #: How often a running worker looks for missed work, in seconds (JOB-77).
 CHECK_EVERY = 60.0
+#: Every hour, half an hour after the board check at 09:08 and 19:08 US Central time.
+INBOX_CRON = "40 * * * *"
 #: The running checks leave a task alone for this long after its last queue event. That
 #: covers the moment between a job starting and its run row, and spaces out retries.
 INGEST_QUIET = timedelta(minutes=10)
@@ -129,6 +134,19 @@ async def check_mail(timestamp: int = 0) -> int:
     from jobops.own_mailbox import check_all
 
     return await asyncio.to_thread(check_all, engine())
+
+
+@app.periodic(cron=INBOX_CRON, periodic_id="inbox", tzinfo=ZONE)
+@app.task(name="inbox.check", queueing_lock="inbox")
+async def check_inbox(timestamp: int = 0) -> int:
+    """Import new files of the board-check inbox. Returns how many roles were new."""
+    from jobops.inbox import InboxError, import_new
+
+    try:
+        results = await asyncio.to_thread(import_new, engine())
+    except InboxError:  # logged; the next hour tries again
+        return 0
+    return sum(result.counts.inserted for result in results)
 
 
 def last_slot(now: datetime) -> datetime:
@@ -249,6 +267,19 @@ async def maybe_check_mail() -> bool:
     return True
 
 
+async def maybe_check_inbox() -> bool:
+    """Queue one import from the inbox, when it is on. Returns True if queued."""
+    from procrastinate.exceptions import AlreadyEnqueued
+
+    if not get_settings().inbox_on:
+        return False
+    try:
+        await check_inbox.defer_async()
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
 def recently_active(db: Engine, tasks: Sequence[str], since: datetime) -> bool:
     """True when a job of these tasks was queued, started or ended after ``since``."""
     with Session(db) as s:
@@ -290,6 +321,7 @@ async def main_async() -> None:
         await maybe_catch_up()
         await maybe_clean_up()
         await maybe_check_mail()
+        await maybe_check_inbox()
         watch = asyncio.create_task(watch_clock())
         try:
             await app.run_worker_async(install_signal_handlers=True)

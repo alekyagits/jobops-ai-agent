@@ -82,6 +82,13 @@ class Settings(BaseSettings):
     jobops_mail_user: str = ""
     jobops_mail_password: SecretStr = SecretStr("")
     jobops_mail_folder: str = Field(default="INBOX", pattern=r"^[ !#-\[\]-~]{1,200}$")
+    #: Private GitHub repository with the roles of the board check (JOB-150). Off unless switched
+    #: on AND there is a token. The token only reads this one repository.
+    jobops_inbox_enabled: bool = False
+    jobops_inbox_repo: str = Field(default="", pattern=r"^([A-Za-z0-9-]+/[A-Za-z0-9._-]+)?$")
+    jobops_inbox_token: SecretStr = SecretStr("")
+    #: The profile the roles are for, by its id. A file for another one is rejected.
+    jobops_inbox_profile: str = Field(default="usa", min_length=1, max_length=64)
     #: Sign-in with Google (JOB-101): the id and secret of an OAuth client. Set both or none.
     #: Without them there is no sign-in, which is allowed only on this computer.
     jobops_google_client_id: str = Field(
@@ -242,6 +249,14 @@ class Settings(BaseSettings):
                 "would refuse its own address"
             )
         return self
+
+    @property
+    def inbox_on(self) -> bool:
+        return (
+            self.jobops_inbox_enabled
+            and bool(self.jobops_inbox_repo)
+            and bool(self.jobops_inbox_token.get_secret_value())
+        )
 
     @property
     def google_sign_in_on(self) -> bool:

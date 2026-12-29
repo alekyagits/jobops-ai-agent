@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import hashlib
 import logging
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
@@ -343,8 +344,15 @@ def score_after_run(engine: Engine, run_id: int) -> Stage:
 
 
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["inbox"]:  # files of a private repository, not a job board (JOB-150)
+        from jobops.inbox import main as import_inbox
+
+        import_inbox(argv[1:])
+        return
     p = argparse.ArgumentParser(prog="python -m jobops.ingest", description="Run ingestion once")
     p.add_argument("sources", nargs="*", help=f"default: all switched on ({', '.join(ADAPTERS)})")
+    p.epilog = "'inbox' imports the roles of the board check instead; see inbox --help"
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
