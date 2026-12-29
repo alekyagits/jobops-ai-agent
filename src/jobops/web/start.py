@@ -16,7 +16,7 @@ from sqlalchemy import Engine
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from jobops import details, onboarding
+from jobops import alike, details, onboarding
 from jobops.db.models import Onboarding
 from jobops.details import NotReady
 from jobops.onboarding import WORK_MODES, ChoiceError
@@ -220,6 +220,7 @@ def start_router(
             saved_now="saved" in asked,
             uploaded="uploaded" in asked and bool(saved.resume_text),
             kept=kept or [],
+            pairs=alike.pairs(draft),
             waiting=details.waiting(me.engine, saved),
             reached=3,
         )
@@ -245,6 +246,8 @@ def start_router(
         if saved is None or not to_check(saved):
             return go(START if saved is None else RESUME)
         draft, now = details.from_form(form), clock()
+        choices = [form[name][0] for name in form if name.startswith("same-")]
+        alike.choose(draft, choices, (saved.draft or {}).get("both", []))
         what = form.get("do", ["save"])[0]
         verb, _, target = what.partition("-")
         block, _, number = target.partition("-")

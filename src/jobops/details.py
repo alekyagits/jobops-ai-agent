@@ -38,6 +38,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops import onboarding
+from jobops.alike import numbers
 from jobops.db.models import BaseResume, ExperienceEntry, Onboarding, Profile, User
 from jobops.postings.area import own_regions
 from jobops.postings.skills import canonical_skill, extract_skills
@@ -447,7 +448,8 @@ def _kept(new: Checked, profile: Profile, entries: Iterable[ExperienceEntry]) ->
 
 #: What a person looks for. A resume does not say it, so a new one does not change it.
 WANTED = ("name", "roles", "other_roles", "sponsorship", "years_from", "years_to")
-#: From here on two points are the same one, written slightly differently
+#: From here on two points are the same one, written slightly differently. The person chooses
+#: between those that only look alike (``jobops.alike``).
 ALIKE = 0.9
 
 
@@ -457,11 +459,13 @@ def _plain(text: str) -> str:
 
 def _more(new: list[str], old: Iterable[str]) -> list[str]:
     """The old lines that no new line says."""
-    said = [_plain(x) for x in new]
+    said = [(_plain(x), numbers(x)) for x in new]
 
     def is_said(line: str) -> bool:
         match = SequenceMatcher(None, "", _plain(line), autojunk=False)
-        for other in said:
+        for other, figures in said:
+            if figures != numbers(line):  # "14 to 6 minutes" is not "14 to 8 minutes"
+                continue
             match.set_seq1(other)
             if match.real_quick_ratio() >= ALIKE and match.ratio() >= ALIKE:
                 return True
