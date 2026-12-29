@@ -74,6 +74,13 @@ class Settings(BaseSettings):
     jobops_backup_region: str = "auto"
     #: Backups of the last this many days that have one are kept, here and in the bucket.
     jobops_backup_keep_days: int = Field(default=14, ge=1)
+    #: Public bucket for the totals of the runs, which a portfolio can show (JOB-153). Never the
+    #: backup bucket. Set all four or none; empty publishes nothing.
+    jobops_stats_endpoint: str = Field(default="", pattern=r"^(https?://[^/?#\s]+/?)?$")
+    jobops_stats_bucket: str = ""
+    jobops_stats_key_id: str = ""
+    jobops_stats_secret_key: SecretStr = SecretStr("")
+    jobops_stats_region: str = "auto"
     #: Separate mailbox for job emails, read over IMAP with TLS and never changed (JOB-117).
     #: Off unless switched on; the worker then also needs the host, the user and the password.
     jobops_mail_enabled: bool = False
@@ -238,6 +245,24 @@ class Settings(BaseSettings):
         missing = [name for name, value in values.items() if not value]
         if missing and len(missing) < len(values):
             raise ValueError(f"backups to a bucket also need {', '.join(missing)}")
+        return self
+
+    @model_validator(mode="after")
+    def _whole_stats_bucket(self) -> Settings:
+        values = {
+            "JOBOPS_STATS_ENDPOINT": self.jobops_stats_endpoint,
+            "JOBOPS_STATS_BUCKET": self.jobops_stats_bucket,
+            "JOBOPS_STATS_KEY_ID": self.jobops_stats_key_id,
+            "JOBOPS_STATS_SECRET_KEY": self.jobops_stats_secret_key.get_secret_value(),
+        }
+        missing = [name for name, value in values.items() if not value]
+        if missing and len(missing) < len(values):
+            raise ValueError(f"publishing the totals also needs {', '.join(missing)}")
+        if self.jobops_stats_bucket and self.jobops_stats_bucket == self.jobops_backup_bucket:
+            raise ValueError(
+                "JOBOPS_STATS_BUCKET is the backup bucket: everyone can read the totals, so they "
+                "need a bucket of their own"
+            )
         return self
 
     @model_validator(mode="after")

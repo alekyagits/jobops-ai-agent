@@ -29,6 +29,9 @@ then every hour (JOB-117). A mailbox that cannot be read is a warning; runs carr
 With ``JOBOPS_INBOX_ENABLED=true`` and a token it also imports the roles of the board check, at the
 start and then every hour (JOB-150, ``jobops.inbox``).
 
+With ``JOBOPS_STATS_*`` it also publishes totals of the runs for a public page, at the start and
+after every run (JOB-153, ``jobops.public_stats``).
+
 Sleep (JOB-77): Procrastinate waits for the next slot with a timer that stops while the
 computer sleeps, so after waking it fires hours late and skips the slots it missed. So a
 running worker also makes both checks above by the real clock, every ``CHECK_EVERY``.
@@ -99,19 +102,33 @@ def engine() -> Engine:
     return make_engine()
 
 
+async def publish_totals() -> bool:
+    """Tell the public page how the runs went. Off unless a bucket for it is set."""
+    from jobops.public_stats import publish
+
+    return await asyncio.to_thread(publish, engine(), SLOTS)
+
+
+async def run_and_publish(trigger: str) -> int:
+    """One run, then its totals: also of a run that failed."""
+    try:
+        run_id, _report = await run_pipeline(engine(), trigger=trigger)
+    finally:
+        await publish_totals()
+    return run_id
+
+
 @app.periodic(cron=CRON, periodic_id="ingest", tzinfo=ZONE)
 @app.task(name="ingest.scheduled", queueing_lock=QUEUEING_LOCK)
 async def scheduled_ingest(timestamp: int) -> int:
     """Periodic run. ``timestamp`` is the slot Procrastinate deferred it for."""
     log.info("scheduled run for slot %s", datetime.fromtimestamp(timestamp, ZONE).isoformat())
-    run_id, _report = await run_pipeline(engine(), trigger="scheduled")
-    return run_id
+    return await run_and_publish("scheduled")
 
 
 @app.task(name="ingest.catch_up", queueing_lock=QUEUEING_LOCK)
 async def catch_up_ingest() -> int:
-    run_id, _report = await run_pipeline(engine(), trigger="catch_up")
-    return run_id
+    return await run_and_publish("catch_up")
 
 
 @app.periodic(cron=RETENTION_CRON, periodic_id="retention", tzinfo=ZONE)
@@ -325,6 +342,7 @@ async def main_async() -> None:
         await maybe_clean_up()
         await maybe_check_mail()
         await maybe_check_inbox()
+        await publish_totals()
         watch = asyncio.create_task(watch_clock())
         try:
             await app.run_worker_async(install_signal_handlers=True)
