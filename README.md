@@ -197,6 +197,17 @@ The worker has three more tasks. The last two are off until you set them up:
 docker compose logs -f worker      # watch runs
 ```
 
+### Totals for a public page
+
+JobOps is private, but a portfolio can show how its runs are going. With `JOBOPS_STATS_*` set, the
+worker writes one small JSON file to a public bucket after every run: counts and times only, never a
+job, a company or anything about a person. It is off until you set it up
+([runbook](docs/runbooks/public-totals.md)).
+
+```sh
+make stats               # print what would be published; PUBLISH=1 also uploads it
+```
+
 ### Replay
 
 After a parser fix, re-parse the stored raw responses instead of fetching again.

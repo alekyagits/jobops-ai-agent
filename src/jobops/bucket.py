@@ -1,4 +1,4 @@
-"""A small client for one private bucket on S3-compatible storage (JOB-92).
+"""A small client for one bucket on S3-compatible storage (JOB-92).
 
 Backups need four requests: upload, download, list and delete. Cloudflare R2 and Backblaze B2
 both answer them, so this signs them itself (AWS Signature Version 4) with the HTTP client the
@@ -101,6 +101,18 @@ class Bucket:
         size = {"content-length": str(path.stat().st_size)}
         request = self._request("PUT", key, sha256=sha256_of(path), content=content(), extra=size)
         self._send(request).close()
+
+    def put(self, key: str, body: bytes, content_type: str) -> None:
+        """A small file from memory, for a bucket that a web page reads (JOB-153)."""
+        extra = {
+            "content-length": str(len(body)),
+            "content-type": content_type,
+            "cache-control": "public, max-age=300",
+        }
+        sha256 = hashlib.sha256(body).hexdigest()
+        self._send(
+            self._request("PUT", key, sha256=sha256, content=iter([body]), extra=extra)
+        ).close()
 
     def download(self, key: str, path: Path) -> None:
         """Written next to ``path`` first, so a broken download never looks like a backup."""

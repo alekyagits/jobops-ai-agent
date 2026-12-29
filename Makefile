@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check inbox users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone
+.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check inbox users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone stats
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -43,6 +43,7 @@ help:
 	@echo new-phone - let a user connect a new authenticator app: make new-phone NAME=bela
 	@echo email-test - send a test email: make email-test TO=address
 	@echo agent-key - new key for their agent, shown once: make agent-key NAME=bela [OFF=1]
+	@echo stats - print the totals for the public page, PUBLISH=1 also uploads them
 	@echo test  - run the test suite (database tests need the stack up)
 	@echo lint  - lockfile matches pyproject, ruff, format check and pyright
 	@echo skills-backfill - re-read what each stored job can be searched by, DRY=1 to only count
@@ -163,6 +164,9 @@ replay:
 
 regions:
 	uv run python -m jobops.postings.area show
+
+stats:
+	uv run python -m jobops.public_stats $(if $(PUBLISH),--publish)
 
 purge:
 	uv run python -m jobops.postings.area purge --region "$(REGION)" $(if $(YES),,--dry-run)
