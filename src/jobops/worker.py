@@ -43,6 +43,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
 from functools import cache
+from zoneinfo import ZoneInfo
 
 from procrastinate import App, PsycopgConnector
 from procrastinate.jobs import Status
@@ -75,8 +76,10 @@ CLEANUP_TASKS = ("retention.purge", "retention.catch_up")
 MAIL_CRON = "10 * * * *"
 #: How often a running worker looks for missed work, in seconds (JOB-77).
 CHECK_EVERY = 60.0
-#: Every hour, half an hour after the board check at 09:08 and 19:08 US Central time.
-INBOX_CRON = "40 * * * *"
+#: Every hour, and so about half an hour after the board check starts at 09:08 and 19:08. In its
+#: time zone: India is half an hour off, so the same minute there would be too early.
+INBOX_CRON = "45 * * * *"
+INBOX_ZONE = ZoneInfo("America/Chicago")
 #: The running checks leave a task alone for this long after its last queue event. That
 #: covers the moment between a job starting and its run row, and spaces out retries.
 INGEST_QUIET = timedelta(minutes=10)
@@ -136,7 +139,7 @@ async def check_mail(timestamp: int = 0) -> int:
     return await asyncio.to_thread(check_all, engine())
 
 
-@app.periodic(cron=INBOX_CRON, periodic_id="inbox", tzinfo=ZONE)
+@app.periodic(cron=INBOX_CRON, periodic_id="inbox", tzinfo=INBOX_ZONE)
 @app.task(name="inbox.check", queueing_lock="inbox")
 async def check_inbox(timestamp: int = 0) -> int:
     """Import new files of the board-check inbox. Returns how many roles were new."""

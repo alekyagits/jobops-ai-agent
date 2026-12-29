@@ -696,8 +696,8 @@ async def test_a_starting_worker_queues_one_import(
     with worker.app.replace_connector(InMemoryConnector()):
         assert not await worker.maybe_check_inbox()
     registry: Any = worker.app.periodic_registry
-    crons = {task.cron for task in registry.periodic_tasks.values()}
-    assert worker.INBOX_CRON in crons
+    crons = {(task.cron, str(task.tzinfo)) for task in registry.periodic_tasks.values()}
+    assert ("45 * * * *", "America/Chicago") in crons
 
 
 @pytest.fixture
