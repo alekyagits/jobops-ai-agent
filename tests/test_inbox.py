@@ -1,4 +1,4 @@
-"""Roles from the board-check inbox (JOB-150). Every company and role here is made up."""
+"""Roles from the board-check inbox (JOB-150, JOB-152). Every company and role here is made up."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from jobops.db.models import (
     InboxRole,
     InboxRun,
     JobNote,
+    JobSkill,
     Posting,
     PostingSource,
     Profile,
@@ -466,17 +467,124 @@ def test_without_a_number_the_link_tells(db: Engine, github: GitHub, pull: Pull)
     assert found is not None and found.req_id == "R-1"
 
 
-def test_a_search_page_does_not_turn_one_job_into_another(
+def test_two_roles_can_share_a_search_page(db: Engine, github: GitHub, pull: Pull) -> None:
+    first, other = role(req_id=None), role(req_id=None, title="Data Engineer")
+    respelled = role(req_id=None, title="data  ENGINEER")
+    github.files["a.json"] = run("a", first, other, respelled)
+    assert counts(pull()[0]) == (3, 2, 0, 0, 1)
+    closed = {**respelled, "status": "closed"}
+    third = role(req_id=None, title="Platform Engineer")
+    github.files["b.json"] = run("b", first, closed, third, at="2026-12-28T19:33:00-06:00")
+    assert counts(pull()[0]) == (3, 1, 0, 1, 0)
+    with Session(db) as s:
+        rows = s.execute(select(Posting.title, Posting.status))
+        assert {title: status for title, status in rows} == {
+            "Site Reliability Engineer": "new",
+            "Data Engineer": "closed",
+            "Platform Engineer": "new",
+        }
+
+
+# --- descriptions -----------------------------------------------------------------------
+
+EVENING = "2026-12-28T19:33:00-06:00"
+NEXT_DAY = "2026-12-29T01:00:00-06:00"
+
+
+def test_a_description_is_read_and_shown_as_text(db: Engine, github: GitHub, pull: Pull) -> None:
+    words = "You run Kubernetes.\n<script>alert(1)</script> & <b>Terraform</b>\nFully remote role."
+    github.files["a.json"] = run("a", role(description=words, experience=None))
+    pull()
+    job = posting(db)
+    assert job.description_text == words
+    assert "<script" not in (job.description_html or "")
+    assert {"Kubernetes", "Terraform"} <= set(job.skills)
+    with Session(db) as s:
+        assert "Kubernetes" in s.scalars(select(JobSkill.skill)).all()
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    page = TestClient(app, base_url="http://127.0.0.1").get(f"/jobs/{job.id}?profile=usa").text
+    assert "You run Kubernetes." in page
+    assert "&lt;script&gt;alert(1)" in page and "<script>alert(1)" not in page
+
+
+def test_a_description_that_comes_later_or_changes(db: Engine, github: GitHub, pull: Pull) -> None:
+    github.files["a.json"] = run("a", role())
+    pull()
+    decide(db, profile_id(db), posting(db).id, "applied", NOW)
+    assert posting(db).description_text is None
+    github.files["b.json"] = run("b", role(description="Kubernetes, 9 years"), at=EVENING)
+    assert counts(pull()[0]) == (1, 0, 1, 0, 0)
+    job = posting(db)
+    assert (job.description_text, job.skills) == ("Kubernetes, 9 years", ["Kubernetes", "SRE"])
+    assert job.experience_min == 3  # the role's own field says it, not the text
+    with Session(db) as s:
+        assert "Kubernetes" in s.scalars(select(JobSkill.skill)).all()
+
+    at = "2026-12-28T20:33:00-06:00"
+    github.files["c.json"] = run("c", role(description=None), at=at)
+    github.files["d.json"] = run("d", role(description=" "), at=at)
+    assert [counts(r) for r in pull()] == [(1, 0, 0, 0, 0)] * 2
+    assert posting(db).description_text == "Kubernetes, 9 years"
+
+    github.files["e.json"] = run("e", role(description="Terraform"), at=NEXT_DAY)
+    assert counts(pull()[0]) == (1, 0, 1, 0, 0)
+    job = posting(db)
+    assert (job.description_text, job.skills) == ("Terraform", ["SRE", "Terraform"])
+    assert stages(db) == {"Site Reliability Engineer": "applied"}
+
+
+def test_a_late_file_only_fills_in_a_missing_description(
     db: Engine, github: GitHub, pull: Pull
 ) -> None:
-    github.files["a.json"] = run("a", role(req_id=None))
+    github.files["b.json"] = run("b", role(notes="evening"), at=EVENING)
     pull()
-    other = role(req_id=None, title="Data Engineer")
-    github.files["b.json"] = run("b", other, at="2026-12-28T19:33:00-06:00")
+    late = role(notes="late", status="closed", description="The only text")
+    github.files["a.json"] = run("a", late)
+    assert counts(pull()[0]) == (1, 0, 1, 0, 0)
+    github.files["c.json"] = run("c", {**late, "description": "Older text"})
+    assert counts(pull()[0]) == (1, 0, 0, 0, 0)
+    job = posting(db)
+    assert (job.description_text, job.status) == ("The only text", "new")
+    found = board_check(db, profile_id(db), job.id)
+    assert found is not None and (found.notes, found.status) == ("evening", "live")
+
+
+def test_a_second_role_brings_the_missing_description(
+    db: Engine, github: GitHub, pull: Pull
+) -> None:
+    second = role(req_id="R-2", official_url=URL + "2", description="From the second")
+    github.files["a.json"] = run("a", role(), second)
+    assert counts(pull()[0]) == (2, 2, 0, 0, 0)
+    assert posting(db).description_text == "From the second"
+
+
+@pytest.mark.parametrize("stored", ["The whole description.", None])
+def test_a_boards_posting_keeps_its_own_text(
+    db: Engine, github: GitHub, pull: Pull, stored: str | None
+) -> None:
+    store_postings(db, [board_job(description_text=stored)])
+    github.files["a.json"] = run("a", role(description="Ours, with Terraform. " * 9))
+    pull()
+    github.files["b.json"] = run("b", role(description="Ours again. " * 9), at=EVENING)
+    assert counts(pull()[0]) == (1, 0, 0, 0, 0)
+    assert (posting(db).description_text, posting(db).skills) == (stored, ["Go"])
+
+
+def test_a_description_may_have_20000_characters(db: Engine, github: GitHub, pull: Pull) -> None:
+    long = role(req_id="R-2", title="Too long", description="x" * 20_001)
+    github.files["a.json"] = run("a", role(description="\u00e9" * 20_000), long)
     (result,) = pull()
-    assert counts(result) == (1, 0, 0, 0, 1)
-    assert "another title" in result.problems[0]
-    assert stages(db) == {"Site Reliability Engineer": "saved"}
+    assert counts(result) == (2, 1, 0, 0, 1)
+    assert result.problems[0].startswith("role 2: description")
+    assert len(posting(db).description_text or "") == 20_000
+
+
+def test_a_file_of_almost_5_mib_is_imported(db: Engine, github: GitHub, pull: Pull) -> None:
+    body = run("a", role(), padding="x" * (5 * 2**20 - 2000))
+    assert 5 * 2**20 - 2000 < len(body) <= MAX_BYTES == 5 * 2**20
+    github.files["a.json"] = body
+    assert counts(pull()[0]) == (1, 1, 0, 0, 0)
 
 
 # --- bad roles and bad files ------------------------------------------------------------
@@ -491,6 +599,8 @@ def test_a_search_page_does_not_turn_one_job_into_another(
         {"title": "x" * 301},
         {"title": "nul \x00"},
         {"notes": "half \ud800"},
+        {"description": "nul \x00"},
+        {"description": ["text"]},
         {"official_url": "javascript:alert(1)"},
         {"official_url": "https://user@example.com/"},
         {"official_url": "https://[bad"},
