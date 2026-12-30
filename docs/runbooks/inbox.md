@@ -1,11 +1,11 @@
 # Runbook: Import roles from the board-check inbox
 
 - **Applies to:** `jobops.inbox`, the worker's hourly task `inbox.check`, `make inbox`
-- **Last checked:** 2026-12-30 (JOB-154)
+- **Last checked:** 2026-12-30 (JOB-155)
 
 A board check outside JobOps writes one JSON file per check to a private GitHub repository, in one
-folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and puts their roles in the tracker of one profile.
-The format is described in `SPEC.md` of that repository.
+folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and puts their
+roles in the tracker of that profile. The format is described in `SPEC.md` of that repository.
 
 ## Symptoms
 
@@ -28,7 +28,9 @@ The format is described in `SPEC.md` of that repository.
    JOBOPS_INBOX_PROFILE=usa
    ```
 
-   The profile is the id of the profile, not the name of the user.
+   The profile is the id of the profile, not the name of the user. For more folders, name them all:
+   `usa,india=alekya` puts `runs-usa/` into the profile `usa` and `runs-india/` into `alekya`. A
+   file whose own `profile` is not that of its folder is rejected.
 3. Start the worker again, so that it has the new settings: `docker compose up -d worker`. It
    imports at its start. To look first, keep `JOBOPS_INBOX_ENABLED=false` for the worker and try it
    as below with `-e JOBOPS_INBOX_ENABLED=true` after `exec`.
@@ -60,6 +62,8 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
   20,000 characters. A file without one leaves the text we have as it is. While a role that no board
   lists has none, its score and a tailored resume rest on little more than the title.
 - Without a `req_id`, a role is known by its link and title. Another title is another role.
+- Other sites list the same job under other links. Without a `req_id`, the same company, title and
+  places are the same job, with one entry in the tracker. The company's own number and link win.
 - A file may have 5 MiB and 500 roles. A larger one is rejected.
 
 ## Check
@@ -81,14 +85,15 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 | --- | --- |
 | `GitHub answered HTTP 401` | The token is wrong or has ended. Make a new one |
 | `HTTP 403` or `404` | The token cannot read this repository, `JOBOPS_INBOX_REPO` is wrong, or there is no folder `runs-` and the profile's id, such as `runs-usa` |
-| `there is no profile` | Set `JOBOPS_INBOX_PROFILE` to the id of the profile |
+| `there is no profile` | Set `JOBOPS_INBOX_PROFILE` to the id of the profile, or `folder=id` if they differ |
+| `was rejected: it is for another profile` | The file is in the wrong folder. Send it again in the right one |
 | `was rejected: schema_version` | The format is newer than JobOps. Update JobOps, then import with `--retry` |
 | `was rejected:` something else | Nothing of the file was imported. Send the roles again in a new file |
 | `run_id was already imported` | Give the new file a `run_id` of its own |
 | `was not imported` | The database refused it. The next hour tries again |
 
 A failed pull is tried again every hour. A rejected file is not, unless you use `--retry`. One bad
-file or role never stops the others.
+file, role or folder never stops the others.
 
 To stop at once, set `JOBOPS_INBOX_ENABLED=false` and start the worker again, or delete the token on
 GitHub.
