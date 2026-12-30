@@ -48,6 +48,7 @@ dev = [
     "pyright>=1.1.390",
     "pytest>=8.3",
     "pytest-cov>=6.0",
+    "pytest-playwright>=0.10.0",
     "ruff>=0.8",
     "types-jsonschema>=4.26.0.20261006",
     "types-pyyaml>=6.0.12.20261206",
@@ -82,7 +83,7 @@ extend-immutable-calls = ["fastapi.Depends"]
 # --- pyright ----------------------------------------------------------------
 [tool.pyright]
 include = ["src", "tests", "scripts"]
-extraPaths = ["scripts"]
+extraPaths = ["scripts", "tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 venvPath = "."
@@ -92,7 +93,9 @@ venv = ".venv"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["scripts"]
-addopts = "-ra --strict-markers"
+# The browser tests need a browser: `make test-browser`
+addopts = "-ra --strict-markers -m 'not browser'"
+markers = ["browser: opens the running app in a real browser"]
 filterwarnings = [
     # third-party: opentelemetry-instrumentation-logging still imports the old module path
     "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",

@@ -137,6 +137,41 @@ jobs:
             report.xml
           retention-days: 7
 
+  # The running app in a real browser, as a person uses it. The other tests do not see
+  # what the pages' own scripts do.
+  browser:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    services:
+      db:
+        image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        env:
+          POSTGRES_USER: jobops
+          POSTGRES_PASSWORD: ci-only-throwaway  # gitleaks:allow - disposable CI service
+          POSTGRES_DB: jobops
+        options: >-
+          --health-cmd "pg_isready -U jobops" --health-interval 5s --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://jobops:ci-only-throwaway@db:5432/jobops  # gitleaks:allow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/uv-cache
+          key: uv-${{ hashFiles('uv.lock') }}
+      - run: uv sync --frozen
+      - run: uv run playwright install --with-deps chromium-headless-shell
+      - run: >-
+          uv run pytest -m browser tests/browser
+          --screenshot only-on-failure --tracing retain-on-failure --output browser-report
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-report
+          path: browser-report
+          retention-days: 7
+
   # Fails when the models drift from the migrations, or a migration cannot be undone.
   migrations:
     needs: changes
