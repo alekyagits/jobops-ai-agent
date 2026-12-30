@@ -118,6 +118,7 @@ class JobCounts:
     saved: int
     applied: int  # and every later stage
     interviewing: int
+    checked: bool  # the board check has reported jobs to this person, whatever became of them
 
 
 def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
@@ -167,6 +168,7 @@ def job_counts(
                 func.count().filter(here & (Application.state == "saved")),
                 func.count().filter(here & (Application.state != "saved")),
                 func.count().filter(here & (Application.state == "interviewing")),
+                exists().where(InboxRole.profile_id == profile_id),
             )
             .select_from(Prescore)
             .join(Posting, Posting.id == Prescore.posting_id)

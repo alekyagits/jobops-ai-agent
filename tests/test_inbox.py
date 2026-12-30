@@ -209,7 +209,7 @@ def stages(engine: Engine) -> dict[str, str]:
 
 
 def found_ids(engine: Engine, profile: int | None = None) -> dict[int, str]:
-    """The list "Found for you"."""
+    """The list "From Muse"."""
     wanted = JobFilter(show="found")
     jobs = ranked_jobs(engine, profile or profile_id(engine), wanted, NOW, 1, 50).jobs
     assert all(job.decision is None for job in jobs)
@@ -444,7 +444,7 @@ def test_the_list_has_old_jobs_and_no_closed_ones(db: Engine, github: GitHub, pu
     assert found(db) == ["Second"]
 
 
-def test_the_tile_is_there_while_jobs_wait(db: Engine, github: GitHub, pull: Pull) -> None:
+def test_the_tile_stays_once_there_were_jobs(db: Engine, github: GitHub, pull: Pull) -> None:
     app = FastAPI()
     app.include_router(jobs_router(db, clock=lambda: NOW))
     client = TestClient(app, base_url="http://127.0.0.1")
@@ -453,13 +453,17 @@ def test_the_tile_is_there_while_jobs_wait(db: Engine, github: GitHub, pull: Pul
     github.files["a.json"] = run("a", role())
     pull()
     page = client.get("/?profile=usa").text
-    assert "<span>Found for you</span> <b>1</b>" in page and "<span>Saved</span> <b>0</b>" in page
+    assert "<span>From Muse</span> <b>1</b>" in page and "<span>Saved</span> <b>0</b>" in page
     page = client.get("/?profile=usa&show=found").text
-    assert "<b>1</b> open job found for you" in page and "From a board" not in page
+    assert "<b>1</b> open job from Muse" in page and "From a board" not in page
     decide(db, profile_id(db), next(iter(found_ids(db))), "save", NOW)
     page = client.get("/?profile=usa").text
-    assert "tile-found" not in page and "<span>Saved</span> <b>1</b>" in page
-    assert "Nothing new for you" in client.get("/?profile=usa&show=found").text
+    labels = re.findall(r"<span>([^<]+)</span> <b>(\d+)</b>", page)
+    assert [name for name, _ in labels] == [
+        "New today", "From Muse", "Saved", "Applied", "Interviews"
+    ]  # fmt: skip
+    assert dict(labels)["From Muse"] == "0" and dict(labels)["Saved"] == "1"
+    assert "No new jobs from Muse" in client.get("/?profile=usa&show=found").text
 
 
 def test_a_role_that_starts_closed_is_not_shown(db: Engine, github: GitHub, pull: Pull) -> None:

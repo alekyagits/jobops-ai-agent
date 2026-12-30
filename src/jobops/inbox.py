@@ -19,7 +19,7 @@ that only this person sees. What the check says about it goes to ``inbox_role``,
 posting. Its description is only used for a posting that nothing but the inbox lists.
 
 **An import never touches what the person did**, and it saves nothing for them (JOB-158). An open
-role waits in the list "Found for you" until the person saves it, applies to it or skips it.
+role waits in the list "From Muse" until the person saves it, applies to it or skips it.
 """
 
 from __future__ import annotations
