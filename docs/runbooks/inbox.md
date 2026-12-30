@@ -1,10 +1,10 @@
 # Runbook: Import roles from the board-check inbox
 
 - **Applies to:** `jobops.inbox`, the worker's hourly task `inbox.check`, `make inbox`
-- **Last checked:** 2026-12-29 (JOB-150)
+- **Last checked:** 2026-12-30 (JOB-154)
 
-A board check outside JobOps writes one JSON file per check to the folder `runs/` of a private
-GitHub repository. JobOps reads the new files and puts their roles in the tracker of one profile.
+A board check outside JobOps writes one JSON file per check to a private GitHub repository, in one
+folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and puts their roles in the tracker of one profile.
 The format is described in `SPEC.md` of that repository.
 
 ## Symptoms
@@ -80,7 +80,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 | The log says | Do |
 | --- | --- |
 | `GitHub answered HTTP 401` | The token is wrong or has ended. Make a new one |
-| `HTTP 403` or `404` | The token cannot read this repository, `JOBOPS_INBOX_REPO` is wrong, or there is no folder `runs` |
+| `HTTP 403` or `404` | The token cannot read this repository, `JOBOPS_INBOX_REPO` is wrong, or there is no folder `runs-` and the profile's id, such as `runs-usa` |
 | `there is no profile` | Set `JOBOPS_INBOX_PROFILE` to the id of the profile |
 | `was rejected: schema_version` | The format is newer than JobOps. Update JobOps, then import with `--retry` |
 | `was rejected:` something else | Nothing of the file was imported. Send the roles again in a new file |

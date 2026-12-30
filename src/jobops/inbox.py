@@ -3,9 +3,9 @@
 
 ``import_new`` runs every hour in the worker, or by hand with ``python -m jobops.ingest inbox``:
 
-1. It lists ``runs/*.json`` and downloads the files that ``inbox_run`` does not know, with a token
-   that can only read that repository. Nothing else is fetched: a role's ``official_url`` is
-   stored for the person's browser and never opened here.
+1. It lists the folder of its profile, such as ``runs-usa/*.json``, and downloads the files that
+   ``inbox_run`` does not know, with a token that can only read that repository. Nothing else is
+   fetched: a role's ``official_url`` is stored for the person's browser and never opened here.
 2. A file is untrusted input. A file that is too large, broken, of another version or for another
    profile is rejected as a whole. A role that breaks the rules is skipped, the others count.
 3. Each file is one transaction, the oldest first: all of it is imported, or nothing.
@@ -32,7 +32,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx2 as httpx
 from pydantic import (
@@ -640,16 +640,20 @@ class Repository:
         except httpx.HTTPError as exc:
             raise InboxError(f"GitHub could not be reached ({type(exc).__name__})") from None
 
-    def files(self) -> list[Listed]:
-        """Every ``runs/*.json`` on the default branch."""
+    def files(self, folder: str) -> list[Listed]:
+        """Every ``*.json`` directly in the folder, on the default branch."""
         try:
             answer = json.loads(
-                self._get("/git/trees/HEAD:runs", "application/vnd.github+json", MAX_LIST_BYTES)
+                self._get(
+                    f"/git/trees/HEAD:{quote(folder, safe='')}",
+                    "application/vnd.github+json",
+                    MAX_LIST_BYTES,
+                )
             )
             if answer["truncated"]:
-                raise InboxError("the folder runs has too many files for one list")
+                raise InboxError(f"the folder {folder} has too many files for one list")
             return [
-                Listed(f"runs/{f['path']}", str(f["sha"]), int(f["size"]))
+                Listed(f"{folder}/{f['path']}", str(f["sha"]), int(f["size"]))
                 for f in answer["tree"]
                 if f["type"] == "blob" and FILE_NAME.fullmatch(f["path"])
             ]
@@ -711,7 +715,7 @@ def _import_new(
     token = settings.jobops_inbox_token.get_secret_value()
     with Repository(settings.jobops_inbox_repo, token, transport) as repository:
         done = _done(engine, retry)
-        for listed in repository.files():
+        for listed in repository.files(f"runs-{settings.jobops_inbox_profile}"):
             if listed.path in done:
                 continue
             try:

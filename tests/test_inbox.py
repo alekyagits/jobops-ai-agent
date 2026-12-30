@@ -14,7 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from procrastinate.testing import InMemoryConnector
-from sqlalchemy import Engine, delete, select, text
+from sqlalchemy import Engine, delete, select, text, update
 from sqlalchemy.orm import Session
 
 from jobops import inbox, ingest, worker
@@ -112,7 +112,7 @@ class GitHub:
         if self.status != 200:
             return httpx.Response(self.status, headers={"Location": "https://evil.example.com/"})
         name = request.url.path.rpartition("/")[2]
-        if name == "HEAD:runs":
+        if name == "HEAD:runs-usa":
             tree = [
                 {
                     "path": n,
@@ -671,7 +671,7 @@ def test_bad_files_do_not_stop_the_next(
         github.files[f"{name.replace(' ', '-')}.json"] = BAD_FILES[name]
     github.files["z.json"] = run("z", role())
     results = {r.path: r for r in pull()}
-    assert counts(results["runs/z.json"]) == (1, 1, 0, 0, 0)
+    assert counts(results["runs-usa/z.json"]) == (1, 1, 0, 0, 0)
     assert sum(r.problem is not None for r in results.values()) == 4
     alerts = [r for r in caplog.records if getattr(r, "alert", None) == "inbox"]
     assert len(alerts) == 4 and all(r.levelno == logging.ERROR for r in alerts)
@@ -679,7 +679,7 @@ def test_bad_files_do_not_stop_the_next(
 
     assert pull() == []  # rejected files are not read every hour
     github.files["broken.json"] = run("mended", role(req_id="R-5", title="Mended"))
-    assert {r.path for r in pull(retry=True) if not r.problem} == {"runs/broken.json"}
+    assert {r.path for r in pull(retry=True) if not r.problem} == {"runs-usa/broken.json"}
 
 
 def test_a_large_file_is_not_downloaded(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -701,11 +701,11 @@ def test_a_file_that_was_not_read_is_tried_again(db: Engine, github: GitHub, pul
     github.files["b.json"] = run("b", role(req_id="R-2", title="Second"))
     github.broken = {"a.json"}
     assert {r.path: r.problem is None for r in pull()} == {
-        "runs/a.json": False,
-        "runs/b.json": True,
+        "runs-usa/a.json": False,
+        "runs-usa/b.json": True,
     }
     github.broken = set()
-    assert [r.path for r in pull()] == ["runs/a.json"]
+    assert [r.path for r in pull()] == ["runs-usa/a.json"]
 
 
 # --- the connection ---------------------------------------------------------------------
@@ -732,6 +732,21 @@ def test_the_token_goes_to_github_in_a_header(db: Engine, github: GitHub, pull: 
     assert {r.method for r in github.requests} == {"GET"}
     assert all(r.headers["Authorization"] == f"Bearer {TOKEN}" for r in github.requests)
     assert all(TOKEN not in str(r.url) for r in github.requests)
+
+
+def test_it_reads_the_folder_of_its_profile(
+    db: Engine, github: GitHub, pull: Pull, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pull()
+    assert github.requests[-1].url.path.endswith("/git/trees/HEAD:runs-usa")
+    with Session(db) as s:
+        s.execute(update(Profile).values(slug="a/b?c"))
+        s.commit()
+    monkeypatch.setenv("JOBOPS_INBOX_PROFILE", "a/b?c")  # it cannot become another address
+    get_settings.cache_clear()
+    with pytest.raises(InboxError):  # the made-up GitHub does not have this folder
+        pull()
+    assert github.requests[-1].url.raw_path.endswith(b"/git/trees/HEAD:runs-a%2Fb%3Fc")
 
 
 @pytest.mark.parametrize("missing", ["ENABLED", "TOKEN", "REPO"])
@@ -766,17 +781,21 @@ def test_the_command(
 
     def fake(_engine: Engine, dry_run: bool, retry: bool) -> list[FileResult]:
         asked.append((dry_run, retry))
-        done = FileResult("runs/a.json", inbox.Counts(2, 1, 0, 0, 1), "a", problems=("role 2: x",))
-        return [done] if dry_run else [done, FileResult("runs/b.json", problem="not valid JSON")]
+        done = FileResult(
+            "runs-usa/a.json", inbox.Counts(2, 1, 0, 0, 1), "a", problems=("role 2: x",)
+        )
+        return (
+            [done] if dry_run else [done, FileResult("runs-usa/b.json", problem="not valid JSON")]
+        )
 
     monkeypatch.setattr(inbox, "import_new", fake)
     ingest.main(["inbox", "--dry-run"])
     out = capsys.readouterr().out
-    assert "runs/a.json: 2 received, 1 inserted, 0 updated, 0 closed, 1 skipped" in out
+    assert "runs-usa/a.json: 2 received, 1 inserted, 0 updated, 0 closed, 1 skipped" in out
     assert "skipped role 2: x" in out and "nothing was stored" in out
     with pytest.raises(SystemExit):
         ingest.main(["inbox", "--retry"])
-    assert "runs/b.json: not imported: not valid JSON" in capsys.readouterr().out
+    assert "runs-usa/b.json: not imported: not valid JSON" in capsys.readouterr().out
     assert asked == [(True, False), (False, True)]
 
 
