@@ -7,7 +7,8 @@ higher setting brings it back.
 
 A list has the jobs of one country, or of the countries of the profile when none is asked for
 (JOB-110, JOB-130), and only while ``JOBOPS_REGIONS`` has them on (JOB-114). A job added by hand
-or from the inbox counts wherever it is. An agent scores only jobs in the countries of the profile.
+or from the inbox is in the list of its own country too (JOB-159); in none that is on, it is in
+every list. An agent scores the jobs in the countries of the profile, and those chosen jobs.
 """
 
 from __future__ import annotations
@@ -47,8 +48,8 @@ def sources_of(s: Session, posting_ids: Collection[int]) -> dict[int, tuple[str,
 
 
 def is_personal() -> ColumnElement[bool]:
-    """Added by hand or from someone's inbox (JOB-150): it was chosen, so it counts wherever it
-    is."""
+    """Added by hand or from someone's inbox (JOB-150): it was chosen, so it is never hidden for
+    where it is."""
     return (
         exists()
         .where(PostingSource.posting_id == Posting.id, PostingSource.source.in_(PERSONAL_SOURCES))
@@ -74,13 +75,20 @@ def for_regions(names: Collection[str]) -> ColumnElement[bool]:
     return or_(is_personal(), *(in_region(name) for name in names if name in on))
 
 
+def in_list(name: str) -> ColumnElement[bool]:
+    """The open jobs to show while this region is chosen. A job that was added by hand or came from
+    the inbox and is in no region that is on is in every list, so it cannot get lost."""
+    return or_(in_region(name), and_(is_personal(), not_elsewhere(name)))
+
+
 def not_elsewhere(name: str) -> ColumnElement[bool]:
-    """For what a person saved, applied to or skipped: all but the jobs that belong in the list
-    of another region. One in no region that is on is in every list, so it cannot get lost."""
+    """For what a person saved, applied to or skipped, and what the inbox found: all but the jobs
+    that belong in the list of another region. One in no region that is on is in every list, so it
+    cannot get lost."""
     others = [region.name for region in get_settings().regions if region.name != name]
     if not others:
         return true()
-    return or_(is_personal(), in_region(name), ~or_(*(in_region(other) for other in others)))
+    return or_(in_region(name), ~or_(*(in_region(other) for other in others)))
 
 
 def only_switched_off() -> ColumnElement[bool]:

@@ -57,6 +57,8 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 
 - What the check says about a job shows on the job's page under **Board check**. Only you see it.
 - Every page that shows the job names **Muse** as its source.
+- With a country chosen above the list, only its jobs show. A job whose places name none of the
+  countries is in every list.
 - A posting that a job board lists too keeps the board's title, places and description.
 - A posting stays open while another live role or another opening on a board shares it.
 - JobOps never opens a role's link. The job description comes from the file, as plain text of at most
