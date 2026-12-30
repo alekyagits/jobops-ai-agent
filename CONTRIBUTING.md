@@ -74,9 +74,10 @@ The pre-commit hook and CI run the same checks. Run them yourself with:
 make lint         # uv.lock matches pyproject.toml, ruff, format check, pyright (strict)
 make data-check   # profiles/*.yaml (with the example) and the watchlist validate
 make test         # pytest
+make test-browser # the app in a real browser (Playwright)
 ```
 
-CI adds three gates on top:
+CI adds four gates on top:
 
 - **Lockfile:** `uv lock --check` in the `lint` job. After changing dependencies in
   `pyproject.toml`, run `uv lock` and commit `uv.lock` with it.
@@ -88,6 +89,8 @@ CI adds three gates on top:
   for 7 days. Raise the floor as coverage grows;
   never lower it. Local `make test` has no floor, since tests that need Postgres skip
   without it.
+- **Browser:** the `browser` job signs in, searches, tracks and chats in a real browser. Give a
+  new page script a test there; keep everything else in the faster `make test`.
 
 New code needs type hints and tests. Keep secrets and personal data out of commits;
 gitleaks will stop most mistakes, but not all.

@@ -48,6 +48,8 @@ def db_url() -> Iterator[str]:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
     except OperationalError as err:
         admin.dispose()
+        if os.environ.get("CI"):  # skipped tests would look like a green pipeline
+            raise
         pytest.skip(f"Postgres not reachable (run `make up`): {err.orig}")
     try:
         yield server_url.set(database=name).render_as_string(hide_password=False)

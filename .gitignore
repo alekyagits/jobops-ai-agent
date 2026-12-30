@@ -11,6 +11,8 @@ dist/
 .ruff_cache/
 .coverage
 htmlcov/
+browser-report/
+test-results/
 
 # Secrets: only .env.example is committed
 .env

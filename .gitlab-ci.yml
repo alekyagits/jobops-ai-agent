@@ -119,6 +119,20 @@ test:
         coverage_format: cobertura
         path: coverage.xml
 
+# The running app in a real browser, as a person uses it.
+browser:
+  extends: .postgres
+  script:
+    - uv run playwright install --with-deps chromium-headless-shell
+    - >-
+      uv run pytest -m browser tests/browser
+      --screenshot only-on-failure --tracing retain-on-failure --output browser-report
+  artifacts:
+    when: on_failure
+    paths:
+      - browser-report
+    expire_in: 7 days
+
 # Fails when the models drift from the migrations, or a migration cannot be undone.
 migrations:
   extends: .postgres

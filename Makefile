@@ -1,7 +1,7 @@
 # Common commands. Recipes only chain with `&&`, so they work from PowerShell, cmd and bash.
 COMPOSE ?= docker compose
 
-.PHONY: help up down logs ps build test lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check inbox users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone stats
+.PHONY: help up down logs ps build test test-browser lint migrate migrations-check watchlist replay regions purge profiles prescore top eval-export eval-import eval-label eval smoke smoke-prod discover discover-list data-check skills-backfill agent resume tailor-helper backup backups restore mail-check inbox users invite uninvite sign-out agent-key admin not-admin email-test secret-key new-phone stats
 
 help:
 	@echo up    - build and start app, Postgres and otel-lgtm, wait until healthy
@@ -45,6 +45,7 @@ help:
 	@echo agent-key - new key for their agent, shown once: make agent-key NAME=bela [OFF=1]
 	@echo stats - print the totals for the public page, PUBLISH=1 also uploads them
 	@echo test  - run the test suite (database tests need the stack up)
+	@echo test-browser - sign in, search, track and chat in a real browser; needs the stack up too
 	@echo lint  - lockfile matches pyproject, ruff, format check and pyright
 	@echo skills-backfill - re-read what each stored job can be searched by, DRY=1 to only count
 	@echo data-check - validate profiles/*.yaml and the watchlist (no database needed)
@@ -173,6 +174,10 @@ purge:
 
 test:
 	uv run pytest
+
+# The first time it downloads the browser
+test-browser:
+	uv run playwright install chromium-headless-shell && uv run pytest -m browser tests/browser
 
 lint:
 	uv lock --check && uv run ruff check . && uv run ruff format --check . && uv run pyright

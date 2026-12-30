@@ -303,6 +303,22 @@ uv run python -m jobops.retention             # delete now
 Database tests create and drop their own throwaway database, so they need the stack
 up (`make up`); without a reachable Postgres they are skipped.
 
+### Browser tests
+
+`make test` checks rules, pages and the database, but no page script runs in it. `make test-browser`
+starts the app with a throwaway database and uses it as a person would, with
+[Playwright](https://playwright.dev/python/) and a made-up person:
+
+- sign in with a password and an authenticator app, then with a backup code
+- search by a skill, and remove it again
+- save a job, undo it, mark it as applied and move it to interviewing in the tracker
+- ask the chat for a change to a resume, compare it, and apply it (a fixed answer stands in for the AI)
+- switch to dark mode, which the next page remembers
+
+An error in the browser's console fails a test too. CI runs them on every pull request and keeps
+screenshots and a trace of a failure for 7 days. To watch them:
+`uv run pytest -m browser tests/browser --headed --slowmo 300`.
+
 ### Backup and restore
 
 ```sh
