@@ -1,4 +1,4 @@
-"""Roles from the board-check inbox (JOB-150, JOB-152). Every company and role here is made up."""
+"""Roles from the board-check inbox (JOB-150). Every company and role here is made up."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from procrastinate.testing import InMemoryConnector
-from sqlalchemy import Engine, delete, select, text, update
+from pydantic import ValidationError
+from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.orm import Session
 
 from jobops import inbox, ingest, worker
@@ -102,6 +103,7 @@ class GitHub:
 
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
+        self.india: dict[str, bytes] = {}
         self.sizes: dict[str, int] = {}
         self.broken: set[str] = set()
         self.status = 200
@@ -112,7 +114,10 @@ class GitHub:
         if self.status != 200:
             return httpx.Response(self.status, headers={"Location": "https://evil.example.com/"})
         name = request.url.path.rpartition("/")[2]
-        if name == "HEAD:runs-usa":
+        if name.startswith("HEAD:"):
+            folder = {"HEAD:runs-usa": self.files, "HEAD:runs-india": self.india}.get(name)
+            if folder is None:
+                return httpx.Response(404)
             tree = [
                 {
                     "path": n,
@@ -120,13 +125,13 @@ class GitHub:
                     "sha": n,
                     "size": self.sizes.get(n, len(body)),
                 }
-                for n, body in self.files.items()
+                for n, body in folder.items()
             ]
             tree.append({"path": "old", "type": "tree", "sha": "0"})
             return httpx.Response(200, json={"tree": tree, "truncated": False})
         if name in self.broken:
             raise httpx.ConnectError("no network", request=request)
-        return httpx.Response(200, content=self.files[name])
+        return httpx.Response(200, content=(self.files | self.india)[name])
 
 
 @pytest.fixture
@@ -739,14 +744,156 @@ def test_it_reads_the_folder_of_its_profile(
 ) -> None:
     pull()
     assert github.requests[-1].url.path.endswith("/git/trees/HEAD:runs-usa")
+    for bad in ("a/b?c", "../usa", "usa,", "usa=", "=usa", ""):
+        monkeypatch.setenv("JOBOPS_INBOX_PROFILE", bad)
+        get_settings.cache_clear()
+        with pytest.raises(ValidationError):
+            get_settings()
+
+
+# --- two folders ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two(db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
+    """The profile usa of the owner, and bela's profile, which gets ``runs-india``."""
+    file = tmp_path / "bela-in.yaml"
+    file.write_text(
+        EXAMPLE.read_text(encoding="utf-8").replace("id: example", "id: bela-in", 1),
+        encoding="utf-8",
+    )
     with Session(db) as s:
-        s.execute(update(Profile).values(slug="a/b?c"))
+        s.add(User(name="bela"))
         s.commit()
-    monkeypatch.setenv("JOBOPS_INBOX_PROFILE", "a/b?c")  # it cannot become another address
+    sync_profiles(db, [file], "bela")
+    monkeypatch.setenv("JOBOPS_INBOX_PROFILE", "usa, india=bela-in")
     get_settings.cache_clear()
-    with pytest.raises(InboxError):  # the made-up GitHub does not have this folder
-        pull()
-    assert github.requests[-1].url.raw_path.endswith(b"/git/trees/HEAD:runs-a%2Fb%3Fc")
+    with Session(db) as s:
+        ids = dict(s.execute(select(Profile.slug, Profile.id)).all())
+    return ids["usa"], ids["bela-in"]
+
+
+def tracked(engine: Engine, profile: int) -> list[str]:
+    with Session(engine) as s:
+        query = (
+            select(Posting.title)
+            .join(Application, Application.posting_id == Posting.id)
+            .where(Application.profile_id == profile)
+            .order_by(Posting.title)
+        )
+        return list(s.scalars(query))
+
+
+def test_each_folder_goes_to_its_own_profile(
+    db: Engine, github: GitHub, pull: Pull, two: tuple[int, int]
+) -> None:
+    usa, india = two
+    both = role(title="In both", req_id="R-9", official_url=URL + "9")
+    github.files["a.json"] = run("a", role(), both)
+    github.india["india-a.json"] = run("india-a", role(title="Other", req_id="R-2"), both)
+    github.india["india-a.json"] = github.india["india-a.json"].replace(b'"usa"', b'"india"')
+    assert {r.path: counts(r)[1] for r in pull()} == {
+        "runs-usa/a.json": 2,
+        "runs-india/india-a.json": 2,
+    }
+    assert tracked(db, usa) == ["In both", "Site Reliability Engineer"]
+    assert tracked(db, india) == ["In both", "Other"]
+    with Session(db) as s:
+        users = dict(s.execute(select(User.name, User.id)).all())
+    for name, hidden in (("owner", "Other"), ("bela", "Site Reliability Engineer")):
+        with Session(engine_for(db, users[name])) as s:
+            assert hidden not in s.scalars(select(Posting.title)).all()
+            assert len(s.scalars(select(InboxRole.id)).all()) == 2
+    assert pull() == []
+
+
+def test_a_file_in_the_wrong_folder_is_rejected(
+    db: Engine, github: GitHub, pull: Pull, two: tuple[int, int]
+) -> None:
+    github.india["a.json"] = run("a", role())  # it says usa
+    github.files["b.json"] = run("b", role(), profile="india")
+    github.files["c.json"] = run("c", role(), profile="bela-in")
+    assert ["another profile than its folder" in (r.problem or "") for r in pull()] == [True] * 3
+    assert tracked(db, two[0]) == tracked(db, two[1]) == []
+
+
+def test_a_folder_that_is_not_there_does_not_stop_the_other(
+    db: Engine,
+    github: GitHub,
+    pull: Pull,
+    two: tuple[int, int],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("JOBOPS_INBOX_PROFILE", "gone=usa,nobody,india=bela-in")
+    get_settings.cache_clear()
+    github.india["a.json"] = run("a", role(), profile="india")
+    gone, nobody, good = pull()
+    assert (gone.path, gone.problem) == ("runs-gone", "GitHub answered HTTP 404")
+    assert nobody.path == "runs-nobody" and "no profile" in (nobody.problem or "")
+    assert counts(good) == (1, 1, 0, 0, 0)
+    assert tracked(db, two[1]) == ["Site Reliability Engineer"]
+    assert sum(getattr(r, "alert", None) == "inbox" for r in caplog.records) == 2
+
+
+# --- the same job on another site -------------------------------------------------------
+
+COPY = role(
+    req_id=None, official_url="https://jobs.example.org/77", title="site reliability engineer "
+)
+
+
+def test_another_link_to_a_job_is_the_same_job(db: Engine, github: GitHub, pull: Pull) -> None:
+    github.files["a.json"] = run("a", {**COPY, "description": "The copy"})
+    pull()
+    github.files["b.json"] = run("b", role(description="The original"), at=EVENING)
+    assert counts(pull()[0]) == (1, 0, 1, 0, 0)
+    job = posting(db)
+    assert (job.apply_url, job.description_text) == (URL, "The original")
+
+    # The copy again: the company's own number, link and text stay
+    again = {**COPY, "description": "The copy", "notes": "seen again"}
+    github.files["c.json"] = run("c", again, at="2026-12-28T20:33:00-06:00")
+    assert counts(pull()[0]) == (1, 0, 1, 0, 0)
+    gone = {**COPY, "status": "closed"}
+    github.files["d.json"] = run("d", gone, at="2026-12-28T21:33:00-06:00")
+    assert counts(pull()[0]) == (1, 0, 0, 0, 0)
+    job = posting(db)
+    assert (job.apply_url, job.description_text, job.status) == (URL, "The original", "new")
+    with Session(db) as s:
+        known = s.scalars(select(InboxRole)).one()
+        assert (known.req_id, known.official_url, known.notes) == ("R-1", URL, "seen again")
+        assert len(s.scalars(select(Application)).all()) == 1
+
+
+def test_the_same_title_elsewhere_is_another_job(db: Engine, github: GitHub, pull: Pull) -> None:
+    there = {**COPY, "locations": ["Dallas, TX"], "official_url": URL + "8"}
+    github.files["a.json"] = run("a", COPY, there, {**COPY, "company": "Another"})
+    assert counts(pull()[0]) == (3, 3, 0, 0, 0)
+
+
+def test_a_copy_of_a_boards_job_is_that_job(db: Engine, github: GitHub, pull: Pull) -> None:
+    same = {"title": "Site Reliability Engineer", "locations": ("Austin, TX, United States",)}
+    store_postings(db, [board_job(external_id="R-9", **same)])
+    me, job = profile_id(db), posting(db).id
+    decide(db, me, job, "applied", NOW)
+    github.files["a.json"] = run("a", COPY)
+    pull()
+    assert (posting(db).id, posting(db).apply_url) == (job, "https://boards.example.com/1")
+    assert stages(db) == {"Site Reliability Engineer": "applied"}
+
+
+def test_a_job_taken_out_stays_out_under_another_number(
+    db: Engine, github: GitHub, pull: Pull
+) -> None:
+    github.files["a.json"] = run("a", role())
+    pull()
+    decide(db, profile_id(db), posting(db).id, "undo", NOW)
+    assert stages(db) == {}
+    second = role(req_id="R-2", official_url=URL + "2")
+    github.files["b.json"] = run("b", second, at=EVENING)
+    assert counts(pull()[0]) == (1, 1, 0, 0, 0)
+    assert stages(db) == {}
 
 
 @pytest.mark.parametrize("missing", ["ENABLED", "TOKEN", "REPO"])

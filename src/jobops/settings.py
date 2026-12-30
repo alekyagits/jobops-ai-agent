@@ -95,7 +95,11 @@ class Settings(BaseSettings):
     jobops_inbox_repo: str = Field(default="", pattern=r"^([A-Za-z0-9-]+/[A-Za-z0-9._-]+)?$")
     jobops_inbox_token: SecretStr = SecretStr("")
     #: The profile the roles are for, by its id. A file for another one is rejected.
-    jobops_inbox_profile: str = Field(default="usa", min_length=1, max_length=64)
+    jobops_inbox_profile: str = Field(
+        default="usa",
+        pattern=r"^ *[a-z0-9][a-z0-9-]*(=[a-z0-9][a-z0-9-]*)? *"
+        r"(, *[a-z0-9][a-z0-9-]*(=[a-z0-9][a-z0-9-]*)? *)*$",
+    )
     #: Sign-in with Google (JOB-101): the id and secret of an OAuth client. Set both or none.
     #: Without them there is no sign-in, which is allowed only on this computer.
     jobops_google_client_id: str = Field(
@@ -274,6 +278,12 @@ class Settings(BaseSettings):
                 "would refuse its own address"
             )
         return self
+
+    @property
+    def inbox_profiles(self) -> dict[str, str]:
+        """``usa,india=alekya`` as what the inbox calls a profile, and the profile it is here."""
+        pairs = [part.strip().partition("=") for part in self.jobops_inbox_profile.split(",")]
+        return {name: profile or name for name, _, profile in pairs}
 
     @property
     def inbox_on(self) -> bool:

@@ -3,17 +3,20 @@
 
 ``import_new`` runs every hour in the worker, or by hand with ``python -m jobops.ingest inbox``:
 
-1. It lists the folder of its profile, such as ``runs-usa/*.json``, and downloads the files that
+1. It lists the folder of each profile, such as ``runs-usa/*.json``, and downloads the files that
    ``inbox_run`` does not know, with a token that can only read that repository. Nothing else is
    fetched: a role's ``official_url`` is stored for the person's browser and never opened here.
 2. A file is untrusted input. A file that is too large, broken, of another version or for another
    profile is rejected as a whole. A role that breaks the rules is skipped, the others count.
 3. Each file is one transaction, the oldest first: all of it is imported, or nothing.
 
-A role is known by company and ``req_id``, or else by ``official_url`` and title. A new one is
-linked to the posting a job board already gave us, or becomes a posting of its own that only this
-person sees. What the check says about it goes to ``inbox_role``, not into the shared posting. Its
-description is only used for a posting that nothing but the inbox lists.
+A role is known by company and ``req_id``, or else by ``official_url`` and title. Other sites list
+the same job under other links, so without a ``req_id`` the same company, title and places are the
+same role too.
+
+A new role is linked to the posting a job board already gave us, or becomes a posting of its own
+that only this person sees. What the check says about it goes to ``inbox_role``, not into the shared
+posting. Its description is only used for a posting that nothing but the inbox lists.
 
 **An import never touches what the person did.** A new live role enters the tracker as saved, once.
 After that its stage, notes and resumes are theirs: a job they took out is not saved again.
@@ -225,7 +228,7 @@ def parse_file(body: bytes, profile: str, now: datetime) -> RunFile:
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
         raise BadFile("run_id is missing or not usable")
     if data.get("profile") != profile:
-        raise BadFile("it is for another profile than JOBOPS_INBOX_PROFILE")
+        raise BadFile("it is for another profile than its folder")
     made = data.get("generated_at")
     try:
         if not isinstance(made, str):
@@ -387,6 +390,12 @@ def _import_role(
         return None
     before = known.status
     facts = _facts(role)
+    # Another site's copy: the company's own number, link and text win
+    copy = bool(known.req_id and not role.req_id)
+    if copy:
+        if role.status == "closed" and role.official_url != known.official_url:
+            return None  # it says nothing about the company's page
+        facts |= {"req_id": known.req_id, "official_url": known.official_url}
     facts["last_verified"] = max(role.last_verified, known.last_verified)
     days = [day for day in (role.first_seen, known.first_seen) if day]
     facts["first_seen"] = min(days, default=None)
@@ -401,7 +410,7 @@ def _import_role(
             return "closed"
         return "updated" if changed else None
     _update_posting(s, known, role)
-    changed |= _describe(s, known.posting_id, role)
+    changed |= _describe(s, known.posting_id, role, only_missing=copy)
     if before == "closed":
         _reopen(s, known.posting_id)
     _save_once(s, known, now)
@@ -430,7 +439,8 @@ def _find_role(s: Session, role: Role, profile_id: int) -> InboxRole | None:
     """The same role in an earlier file: by ``req_id``, or else by ``official_url`` and title.
 
     A link can be the company's search page, which many roles share. So with another title it is
-    another role.
+    another role. With another link, the same title and places are the same role, unless both have
+    a number or several roles fit.
     """
     mine = InboxRole.profile_id == profile_id, InboxRole.company_key == role.company_key
     if role.req_id:
@@ -445,7 +455,15 @@ def _find_role(s: Session, role: Role, profile_id: int) -> InboxRole | None:
     if role.req_id:
         at_link = [r for r in at_link if r.req_id is None]  # its number was not known before
     title = _same_title(role.title)
-    return next((r for r in at_link if _same_title(r.title) == title), None)
+    found = next((r for r in at_link if _same_title(r.title) == title), None)
+    if found:
+        return found
+    alike = select(InboxRole).join(Posting, Posting.id == InboxRole.posting_id)
+    alike = alike.where(*mine, Posting.fingerprint == fingerprint(_posting(role)))
+    if role.req_id:
+        alike = alike.where(InboxRole.req_id.is_(None))
+    same = s.scalars(alike.limit(2)).all()
+    return same[0] if len(same) == 1 else None
 
 
 def _is_same_job(role: Role | InboxRole) -> Any:
@@ -537,7 +555,7 @@ def _describe(s: Session, posting_id: int, role: Role, only_missing: bool = Fals
 
 def _update_posting(s: Session, known: InboxRole, role: Role) -> None:
     """New facts for a posting that nothing but the inbox lists."""
-    values: dict[str, Any] = {"apply_url": role.official_url, "last_seen_at": func.now()}
+    values: dict[str, Any] = {"apply_url": known.official_url, "last_seen_at": func.now()}
     if role.experience and role.experience.min_years is not None:
         values |= {"experience_min": role.experience.min_years, "experience_max": None}
     s.execute(update(Posting).where(Posting.id == known.posting_id, _only_inbox()).values(values))
@@ -576,7 +594,18 @@ def _save_once(s: Session, known: InboxRole, now: datetime) -> None:
     """Into the tracker as saved, unless it was put there before or the person skipped it."""
     if known.saved_at is not None:
         return
+    before = s.scalar(
+        select(InboxRole.id)
+        .where(
+            InboxRole.profile_id == known.profile_id,
+            InboxRole.posting_id == known.posting_id,
+            InboxRole.saved_at.is_not(None),
+        )
+        .limit(1)
+    )
     known.saved_at = now
+    if before is not None:  # as another role that is the same job
+        return
     skipped = s.scalar(
         select(EvalLabel.id)
         .join(Posting, Posting.fingerprint == EvalLabel.fingerprint)
@@ -675,31 +704,46 @@ def import_new(
 ) -> list[FileResult]:
     """Import every file that was not dealt with yet; with ``retry`` the rejected ones too.
 
-    Does nothing while the inbox is off. Raises ``InboxError``, after logging it, when the inbox
-    cannot be read; a file that fails is logged and the others go on.
+    Does nothing while the inbox is off. A file or a folder that fails is logged and the others go
+    on. Raises ``InboxError`` when no folder could be read.
     """
-    if not get_settings().inbox_on:
+    settings = get_settings()
+    if not settings.inbox_on:
         return []
-    try:
-        return _import_new(engine, dry_run, retry, transport, clock())
-    except InboxError as exc:
-        _alert("the inbox was not read: %s", exc)
-        raise
+    now = clock()
+    results: list[FileResult] = []
+    failed: list[InboxError] = []
+    token = settings.jobops_inbox_token.get_secret_value()
+    with Repository(settings.jobops_inbox_repo, token, transport) as repository:
+        for name, slug in settings.inbox_profiles.items():
+            try:
+                results += _import_folder(engine, repository, name, slug, dry_run, retry, now)
+            except InboxError as exc:  # tried again next time
+                _alert("runs-%s was not read: %s", name, exc)
+                results.append(FileResult(f"runs-{name}", problem=str(exc)))
+                failed.append(exc)
+    if len(failed) == len(settings.inbox_profiles):
+        raise failed[0]
+    if not dry_run and any(r.problem is None for r in results):
+        _score(engine, now)
+    return results
 
 
 def _alert(message: str, *args: object) -> None:
     log.error("ALERT inbox: " + message, *args, extra={"alert": "inbox", "source": SOURCE})
 
 
-def _import_new(
+def _import_folder(
     engine: Engine,
+    repository: Repository,
+    name: str,
+    slug: str,
     dry_run: bool,
     retry: bool,
-    transport: httpx.BaseTransport | None,
     now: datetime,
 ) -> list[FileResult]:
-    settings = get_settings()
-    owner = _owner(engine, settings.jobops_inbox_profile)
+    """The new files of ``runs-<name>``, for the profile ``slug``."""
+    owner = _owner(engine, slug)
     results: list[FileResult] = []
     parsed: list[tuple[str, RunFile]] = []
 
@@ -712,20 +756,17 @@ def _import_new(
                 _record(s, path, now, "rejected", problem=str(exc))
                 s.commit()
 
-    token = settings.jobops_inbox_token.get_secret_value()
-    with Repository(settings.jobops_inbox_repo, token, transport) as repository:
-        done = _done(engine, retry)
-        for listed in repository.files(f"runs-{settings.jobops_inbox_profile}"):
-            if listed.path in done:
-                continue
-            try:
-                body = repository.read(listed)
-                parsed.append((listed.path, parse_file(body, settings.jobops_inbox_profile, now)))
-            except BadFile as exc:
-                reject(listed.path, exc)
-            except InboxError as exc:  # tried again next time
-                _alert("%s was not read: %s", listed.path, exc)
-                results.append(FileResult(listed.path, problem=str(exc)))
+    done = _done(engine, retry)
+    for listed in repository.files(f"runs-{name}"):
+        if listed.path in done:
+            continue
+        try:
+            parsed.append((listed.path, parse_file(repository.read(listed), name, now)))
+        except BadFile as exc:
+            reject(listed.path, exc)
+        except InboxError as exc:  # tried again next time
+            _alert("%s was not read: %s", listed.path, exc)
+            results.append(FileResult(listed.path, problem=str(exc)))
 
     # By time, not by name: "evening" comes before "morning" in the alphabet
     for path, file in sorted(parsed, key=lambda item: (item[1].generated_at, item[0])):
@@ -745,10 +786,8 @@ def _import_new(
             "inbox: %s%s: %s",
             path,
             " (dry run)" if dry_run else "",
-            ", ".join(f"{n} {name}" for name, n in vars(result.counts).items()),
+            ", ".join(f"{n} {what}" for what, n in vars(result.counts).items()),
         )
-    if not dry_run and any(r.problem is None for r in results):
-        _score(engine, now)
     return results
 
 
