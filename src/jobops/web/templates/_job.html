@@ -42,16 +42,16 @@
             {% for place in places %}<li>{{ place }}</li>{% endfor %}
             {% if job.locations | length > 3 %}<li title="{{ job.locations[3:] | join('; ') }}">+{{ job.locations | length - 3 }} more</li>{% endif %}
             {% if job.work_mode != "unknown" and not (job.work_mode == "remote" and "remote" in places | join | lower) %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
+            {% if job.sources %}<li><span class="hidden-text">Found on: </span>{{ source_text(job.sources) }}</li>{% endif %}
           </ul>
         </div>
       </div>
       {% set rules = work_rules.get(id, ()) %}
-      {% if skills.chips or skills.total or rules or countries | length > 1 or job.closed or job.manual %}
+      {% if skills.chips or skills.total or rules or countries | length > 1 or job.closed %}
       <ul class="chips">
         {% for rule in rules %}<li class="rule" title="{{ rule.quote }}">{{ rule.label }}</li>{% endfor %}
         {% if countries | length > 1 %}{% for country in countries %}<li class="region">{{ country }}</li>{% endfor %}{% endif %}
         {% if job.closed %}<li>Closed</li>{% endif %}
-        {% if job.manual %}<li>Added by you</li>{% endif %}
         {% for chip in skills.chips %}<li class="{{ chip.kind }}{% if chip.searched %} searched{% endif %}">{% if chip.kind == "have" %}{{ icon("check") }}<span class="hidden-text">You have </span>{% elif chip.kind == "lacking" %}<span class="hidden-text">Missing: </span>{% endif %}{{ chip.name }}</li>{% endfor %}
         {% if skills.total %}<li class="tally"{% if skills.rest %} title="Also: {{ skills.rest | join(', ') }}"{% endif %}>{{ skills.matched }} of {{ skills.total }} skills</li>{% endif %}
       </ul>

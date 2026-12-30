@@ -12,7 +12,7 @@
         <strong class="{{ score_tier(job.score) }}">{{ score_text(job.score) }} match</strong>
       </div>
       <h3><a href="{{ job_url(job.posting_id) }}">{{ job.title }}</a></h3>
-      <p>{{ job.company }}{% if job.locations %} · {{ job.locations[0] }}{% if job.locations | length > 1 %} +{{ job.locations | length - 1 }}{% endif %}{% endif %}</p>
+      <p>{{ job.company }}{% if job.locations %} · {{ job.locations[0] }}{% if job.locations | length > 1 %} +{{ job.locations | length - 1 }}{% endif %}{% endif %}{% if job.sources %} · <span class="hidden-text">Found on: </span>{{ source_text(job.sources) }}{% endif %}</p>
       <div class="pick-badges">{% include "_badges.html" %}</div>
     </li>
     {% endfor %}

@@ -3,4 +3,4 @@
 {% if job.work_mode != "unknown" %}<li>{{ mode_labels[job.work_mode] }}</li>{% endif %}
 {% with asked = years(job.experience_min, job.experience_max) %}{% if asked %}<li>{{ asked }}</li>{% endif %}{% endwith %}
 <li><time datetime="{{ job.posted_at.isoformat() }}">Posted {{ days_ago(job.posted_at, now) }}</time></li>
-{% if job.manual %}<li>Added by you</li>{% endif %}
+{% if job.sources %}<li><span class="hidden-text">Found on: </span>{{ source_text(job.sources) }}</li>{% endif %}

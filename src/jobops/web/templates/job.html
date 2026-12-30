@@ -126,9 +126,9 @@
   {% if l.source == "manual" %}
   <li>Added by you {{ days_ago(l.last_seen_at, now) }}{% if link %}, <a href="{{ link }}" target="_blank" rel="noopener noreferrer">from this link</a>{% endif %}</li>
   {% elif l.source == "inbox" %}
-  <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">Board check</a>{% else %}Board check{% endif %}</li>
+  <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ source_text([l.source]) }}</a>{% else %}{{ source_text([l.source]) }}{% endif %}</li>
   {% else %}
-  <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ l.source | capitalize }}</a>{% else %}{{ l.source | capitalize }}{% endif %}, last seen {{ days_ago(l.last_seen_at, now) }}</li>
+  <li>{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ source_text([l.source]) }}</a>{% else %}{{ source_text([l.source]) }}{% endif %}, last seen {{ days_ago(l.last_seen_at, now) }}</li>
   {% endif %}
   {% endfor %}
 </ul>
