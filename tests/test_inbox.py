@@ -52,7 +52,7 @@ from jobops.postings.dedupe import store_postings
 from jobops.postings.lifecycle import close_missing
 from jobops.profiles import sync_profiles
 from jobops.retention import purge
-from jobops.scoring.ranking import JobFilter, ranked_jobs
+from jobops.scoring.ranking import JobFilter, job_counts, ranked_jobs
 from jobops.settings import get_settings
 from jobops.users import engine_for
 from jobops.web.jobs import jobs_router
@@ -302,6 +302,39 @@ def test_every_page_says_where_a_job_is_from(db: Engine, github: GitHub, pull: P
     listed = client.get(f"/jobs/{ids['Site Reliability Engineer']}?profile=usa").text
     listed = listed.partition("Where it is listed")[2]
     assert ">Muse</a>" in listed and ">Greenhouse</a>" in listed
+
+
+def test_a_role_is_in_the_list_of_its_country(
+    db: Engine, github: GitHub, pull: Pull, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("JOBOPS_REGIONS", '["india", "us"]')
+    get_settings.cache_clear()
+    places = {
+        "American": ["Austin, TX"],
+        "Indian": ["Hyderabad, India"],
+        "Both": ["Austin, TX", "Remote, India"],
+        "Nowhere": [],
+    }
+    roles = [
+        role(title=f"{name} Engineer", req_id=name, official_url=f"{URL}{name}", locations=found)
+        for name, found in places.items()
+    ]
+    github.files["a.json"] = run("a", *roles)
+    pull()
+    mine = profile_id(db)
+
+    def listed(region: str, show: Any) -> set[str]:
+        page = ranked_jobs(db, mine, JobFilter(region=region, show=show), NOW, 1, 50)
+        return {job.title.partition(" ")[0] for job in page.jobs}
+
+    wanted = {"us": {"American", "Both", "Nowhere"}, "india": {"Indian", "Both", "Nowhere"}}
+    for region, names in wanted.items():
+        assert listed(region, None) == listed(region, "found") == names
+        assert job_counts(db, mine, NOW, region).found == len(names)
+    with Session(db) as s:
+        jobs = {p.title: p.id for p in s.scalars(select(Posting))}
+    decide(db, mine, jobs["Indian Engineer"], "applied", NOW)
+    assert listed("india", "applied") == {"Indian"} and listed("us", "applied") == set()
 
 
 @pytest.mark.parametrize(

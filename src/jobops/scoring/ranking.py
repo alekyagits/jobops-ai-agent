@@ -34,6 +34,7 @@ from jobops.postings.location import place_labels
 from jobops.profiles import WEB, editable
 from jobops.scoring.listed import (
     for_regions,
+    in_list,
     is_listed,
     max_age_days,
     not_elsewhere,
@@ -148,7 +149,7 @@ def list_profiles(engine: Engine, user_id: int) -> list[ProfileChoice]:
 def _in_regions(s: Session, profile_id: int, region: str | None) -> ColumnElement[bool]:
     """Postings in this region; without one, in the countries of this profile."""
     if region is not None:
-        return for_regions([region])
+        return in_list(region)
     locations = s.scalar(select(Profile.locations).where(Profile.id == profile_id))
     return for_regions(own_regions(locations or ()))
 

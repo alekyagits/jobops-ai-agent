@@ -196,17 +196,22 @@ def test_what_a_person_decided_is_in_the_list_of_its_country(
     assert {"American", "Indian", "Nowhere"} <= shown(client, show="saved")
 
 
-def test_a_job_added_by_hand_stays(db: Engine, client: TestClient) -> None:
-    form = JobForm(
-        title="Manual Site Reliability Engineer",
-        company="Example Corp",
-        location="Boston, MA",
-        posted="2026-12-25",
-        description="Terraform.",
-    )
-    add_job(db, form, NOW, 1)
-    assert shown(client) == INDIAN | {"Manual"}
-    assert shown(client, region="us") == AMERICAN | {"Manual"}
+def test_a_job_added_by_hand_is_in_the_list_of_its_country(
+    db: Engine, client: TestClient, switch: Callable[[str], None]
+) -> None:
+    for title, place in (("Boston", "Boston, MA"), ("Pune", "Pune, India"), ("Somewhere", "")):
+        form = JobForm(
+            title=f"{title} Site Reliability Engineer",
+            company="Example Corp",
+            location=place,
+            posted="2026-12-25",
+            description="Terraform.",
+        )
+        add_job(db, form, NOW, 1)
+    assert shown(client, region="india") == INDIAN | {"Pune", "Somewhere"}
+    assert shown(client, region="us") == AMERICAN | {"Boston", "Somewhere"}
+    switch('["india"]')  # it was chosen, so it does not disappear with its list
+    assert shown(client) == INDIAN | {"Boston", "Pune", "Somewhere"}
 
 
 def test_the_filter_works_with_the_others(db: Engine, client: TestClient) -> None:
