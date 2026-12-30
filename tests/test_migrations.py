@@ -116,3 +116,27 @@ def test_recent_emails_are_sorted_again(cfg: Config, db_url: str) -> None:
         assert [tuple(r) for r in rows] == [(None, True), ("interview", True)]
     finally:
         engine.dispose()
+
+
+def test_imported_files_moved_to_the_folder_of_the_profile(cfg: Config, db_url: str) -> None:
+    """0042 (JOB-154): so that they do not look new."""
+    command.upgrade(cfg, "0041")
+    engine = create_engine(db_url)
+    paths = text("SELECT path FROM inbox_run ORDER BY id")
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO inbox_run (path, run_id, result, at) VALUES"
+                    " ('runs/a.json', 'a', 'imported', now()),"
+                    " ('runs/b.json', NULL, 'rejected', now())"
+                )
+            )
+        command.upgrade(cfg, "0042")
+        with engine.connect() as conn:
+            assert conn.scalars(paths).all() == ["runs-usa/a.json", "runs-usa/b.json"]
+        command.downgrade(cfg, "0041")
+        with engine.connect() as conn:
+            assert conn.scalars(paths).all() == ["runs/a.json", "runs/b.json"]
+    finally:
+        engine.dispose()
