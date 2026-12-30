@@ -327,7 +327,7 @@ def test_a_role_is_in_the_list_of_its_country(
         page = ranked_jobs(db, mine, JobFilter(region=region, show=show), NOW, 1, 50)
         return {job.title.partition(" ")[0] for job in page.jobs}
 
-    wanted = {"us": {"American", "Both", "Nowhere"}, "india": {"Indian", "Both", "Nowhere"}}
+    wanted = {"us": {"American", "Both", "Nowhere"}, "india": {"Indian", "Both"}}
     for region, names in wanted.items():
         assert listed(region, None) == listed(region, "found") == names
         assert job_counts(db, mine, NOW, region).found == len(names)
@@ -932,13 +932,12 @@ def test_each_folder_goes_to_its_own_profile(
         "runs-usa/a.json": 2,
         "runs-india/india-a.json": 2,
     }
-    assert found(db, usa) == ["In both", "Site Reliability Engineer"]
-    assert found(db, india) == ["In both", "Other"]
+    assert found(db, usa) == found(db, india) == ["In both", "Other", "Site Reliability Engineer"]
     with Session(db) as s:
         users = dict(s.execute(select(User.name, User.id)).all())
-    for name, hidden in (("owner", "Other"), ("bela", "Site Reliability Engineer")):
+    for name in ("owner", "bela"):
         with Session(engine_for(db, users[name])) as s:
-            assert hidden not in s.scalars(select(Posting.title)).all()
+            assert len(s.scalars(select(Posting.title)).all()) == 3  # the jobs are for both
             assert len(s.scalars(select(InboxRole.id)).all()) == 2
     assert pull() == []
 
@@ -970,6 +969,128 @@ def test_a_folder_that_is_not_there_does_not_stop_the_other(
     assert counts(good) == (1, 1, 0, 0, 0)
     assert found(db, two[1]) == ["Site Reliability Engineer"]
     assert sum(getattr(r, "alert", None) == "inbox" for r in caplog.records) == 2
+
+
+def seen_by(engine: Engine, user: str, profile: int, region: str | None = None) -> set[str]:
+    """The jobs under "From Muse", as this person's own requests see them."""
+    with Session(engine) as s:
+        user_id = s.scalars(select(User.id).where(User.name == user)).one()
+    mine = engine_for(engine, user_id)
+    page = ranked_jobs(mine, profile, JobFilter(show="found", region=region), NOW, 1, 50)
+    assert job_counts(mine, profile, NOW, region).found == len(page.jobs)
+    return {job.title for job in page.jobs}
+
+
+@pytest.fixture
+def shared(
+    github: GitHub, pull: Pull, two: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> tuple[int, int]:
+    """A job in each folder, imported for both people."""
+    monkeypatch.setenv("JOBOPS_REGIONS", '["india", "us"]')
+    get_settings.cache_clear()
+    indian = role(title="Indian", req_id="R-2", official_url=URL + "2", locations=["Pune, India"])
+    github.files["a.json"] = run("a", role(title="American"))
+    github.india["b.json"] = run("b", indian, profile="india")
+    pull()
+    return two
+
+
+def test_everyone_the_inbox_is_for_sees_all_its_jobs(db: Engine, shared: tuple[int, int]) -> None:
+    for user, profile in zip(("owner", "bela"), shared, strict=True):
+        assert seen_by(db, user, profile) == {"American", "Indian"}
+        assert seen_by(db, user, profile, "us") == {"American"}
+        assert seen_by(db, user, profile, "india") == {"Indian"}
+    with Session(db) as s:
+        s.add(User(name="carl"))
+        s.commit()
+        carl = s.scalars(select(User.id).where(User.name == "carl")).one()
+    with Session(engine_for(db, carl)) as s:  # not named in the setting
+        assert s.scalars(select(PostingSource.id)).all() == []
+
+
+def test_what_one_person_does_is_not_shared(db: Engine, shared: tuple[int, int]) -> None:
+    usa, bela = shared
+    with Session(db) as s:
+        jobs = {p.title: p.id for p in s.scalars(select(Posting))}
+    decide(db, usa, jobs["American"], "save", NOW)
+    decide(db, usa, jobs["Indian"], "skip", NOW)
+    assert seen_by(db, "owner", usa) == set()
+    assert seen_by(db, "bela", bela) == {"American", "Indian"}
+    with Session(db) as s:
+        theirs = select(Application.id).where(Application.profile_id == bela)
+        assert s.scalars(theirs).all() == []
+    # What the check says was written for the person of the folder
+    assert board_check(db, usa, jobs["American"]) and not board_check(db, bela, jobs["American"])
+    assert board_check(db, bela, jobs["Indian"]) and not board_check(db, usa, jobs["Indian"])
+
+
+def test_sharing_again_changes_nothing(
+    db: Engine, github: GitHub, pull: Pull, shared: tuple[int, int]
+) -> None:
+    query = select(PostingSource.external_id, PostingSource.added_by).order_by(PostingSource.id)
+    with Session(db) as s:
+        before = s.execute(query).all()
+    assert len(before) == 4
+    # The other person's own file has the job too: still one job, and one listing each
+    github.india["c.json"] = run("c", role(title="American"), profile="india", at=EVENING)
+    pull()
+    pull()
+    with Session(db) as s:
+        assert s.execute(query).all() == before
+        assert len(s.scalars(select(Posting.id)).all()) == 2
+
+
+def test_jobs_from_before_are_shared_too(
+    db: Engine, pull: Pull, github: GitHub, shared: tuple[int, int]
+) -> None:
+    with Session(db) as s:  # as it was: one listing, for the person of the folder
+        owner = s.scalars(select(User.id).where(User.name == "owner")).one()
+        american = select(Posting.id).where(Posting.title == "American").scalar_subquery()
+        theirs = PostingSource.posting_id == american, PostingSource.added_by != owner
+        s.execute(delete(PostingSource).where(*theirs))
+        s.commit()
+    assert seen_by(db, "bela", shared[1]) == {"Indian"}
+    assert pull() == []  # no new file is needed
+    assert seen_by(db, "bela", shared[1]) == {"American", "Indian"}
+
+
+def test_a_closed_role_is_gone_for_everyone(
+    db: Engine, github: GitHub, pull: Pull, shared: tuple[int, int]
+) -> None:
+    board = {"title": "American", "locations": ("Austin, TX, United States",)}
+    store_postings(db, [board_job(external_id="B-7", **board)])  # it stays open there
+    github.files["c.json"] = run("c", role(title="American", status="closed"), at=EVENING)
+    pull()
+    with Session(db) as s:
+        job = s.scalars(select(Posting).where(Posting.title == "American")).one()
+        assert job.status != "closed"
+    for user, profile in zip(("owner", "bela"), shared, strict=True):
+        assert seen_by(db, user, profile) == {"Indian"}
+
+
+@pytest.mark.parametrize("places", [None, [], ["Remote"], ["Anywhere"]])
+def test_a_role_without_a_country_is_in_that_of_its_folder(
+    db: Engine, github: GitHub, pull: Pull, shared: tuple[int, int], places: list[str] | None
+) -> None:
+    for folder, files, name in (("usa", github.files, "x"), ("india", github.india, "y")):
+        some = role(title=f"Some {folder}", req_id=name, official_url=URL + name, locations=places)
+        files[f"{name}.json"] = run(name, some, profile=folder, at=EVENING)
+    pull()
+    assert seen_by(db, "owner", shared[0], "us") == {"American", "Some usa"}
+    assert seen_by(db, "bela", shared[1], "us") == {"American", "Some usa"}
+    assert seen_by(db, "owner", shared[0], "india") == {"Indian", "Some india"}
+
+
+def test_a_place_that_comes_later_is_used(
+    db: Engine, github: GitHub, pull: Pull, shared: tuple[int, int]
+) -> None:
+    github.files["x.json"] = run("x", role(title="Later", req_id="x", locations=[]))
+    pull()
+    both = role(title="Later", req_id="x", locations=["Austin, TX", "Pune, India"])
+    github.files["y.json"] = run("y", both, at=EVENING)
+    pull()
+    assert seen_by(db, "owner", shared[0], "india") == {"Indian", "Later"}
+    assert seen_by(db, "owner", shared[0], "us") == {"American", "Later"}
 
 
 # --- the same job on another site -------------------------------------------------------

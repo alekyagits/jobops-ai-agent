@@ -16,20 +16,32 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, and_, case, distinct, exists, func, select, true
+from sqlalchemy import (
+    ColumnElement,
+    Engine,
+    Exists,
+    and_,
+    case,
+    distinct,
+    exists,
+    func,
+    select,
+    true,
+)
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
     AgentScore,
     Application,
-    InboxRole,
     JobSkill,
     Posting,
+    PostingSource,
     Prescore,
     Profile,
 )
 from jobops.decisions import is_skipped
 from jobops.postings.area import own_regions
+from jobops.postings.lifecycle import MISSES_TO_CLOSE
 from jobops.postings.location import place_labels
 from jobops.profiles import WEB, editable
 from jobops.scoring.listed import (
@@ -169,7 +181,7 @@ def job_counts(
                 func.count().filter(here & (Application.state == "saved")),
                 func.count().filter(here & (Application.state != "saved")),
                 func.count().filter(here & (Application.state == "interviewing")),
-                exists().where(InboxRole.profile_id == profile_id),
+                _from_inbox(profile_id),
             )
             .select_from(Prescore)
             .join(Posting, Posting.id == Prescore.posting_id)
@@ -179,13 +191,17 @@ def job_counts(
     return JobCounts(*row)
 
 
+def _from_inbox(profile_id: int) -> Exists:
+    """A listing from the inbox for the person of this profile, whoever's folder it came from."""
+    person = select(Profile.user_id).where(Profile.id == profile_id).scalar_subquery()
+    return exists().where(PostingSource.source == "inbox", PostingSource.added_by == person)
+
+
 def _is_found(profile_id: int) -> ColumnElement[bool]:
     """For a query joined with ``Application``: an open job of the board check (JOB-158) that the
     person has not decided on. The check looked at it lately, so its age does not matter."""
-    reported = exists().where(
-        InboxRole.profile_id == profile_id,
-        InboxRole.posting_id == Posting.id,
-        InboxRole.status != "closed",
+    reported = _from_inbox(profile_id).where(
+        PostingSource.posting_id == Posting.id, PostingSource.missed_runs < MISSES_TO_CLOSE
     )
     return and_(
         reported.correlate(Posting),

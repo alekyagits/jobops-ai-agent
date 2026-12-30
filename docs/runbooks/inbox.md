@@ -55,10 +55,13 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 | `closed` | The posting closes. An application stays in the tracker |
 | `unverified`, for a role it knows | Nothing |
 
-- What the check says about a job shows on the job's page under **Board check**. Only you see it.
+- What the check says about a job shows on the job's page under **Board check**. Only the
+  person of the folder sees it.
+- Everyone whose profile is named in `JOBOPS_INBOX_PROFILE` sees all the jobs, whatever folder they
+  came from. What they save, apply to, skip and write stays their own.
 - Every page that shows the job names **Muse** as its source.
-- With a country chosen above the list, only its jobs show. A job whose places name none of the
-  countries is in every list.
+- With a country chosen above the list, only its jobs show. A role whose places name none of the
+  countries counts as in the country of its folder.
 - A posting that a job board lists too keeps the board's title, places and description.
 - A posting stays open while another live role or another opening on a board shares it.
 - JobOps never opens a role's link. The job description comes from the file, as plain text of at most
