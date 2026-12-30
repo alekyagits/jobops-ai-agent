@@ -5,12 +5,12 @@
 
 A board check outside JobOps writes one JSON file per check to a private GitHub repository, in one
 folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and lists their
-roles under **Found for you** in that profile. The format is described in `SPEC.md` of that repository.
+roles under **From Muse** in that profile. The format is described in `SPEC.md` of that repository.
 
 ## Symptoms
 
 - You want to switch the import on.
-- Roles of the last check are missing under **Found for you**.
+- Roles of the last check are missing under **From Muse**.
 - The log has an error that starts with `ALERT inbox`.
 
 ## Switch it on
@@ -50,7 +50,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 
 | In the file | In JobOps |
 | --- | --- |
-| A new role, live or unverified | Listed under **Found for you**, until you save it, apply to it or skip it. Nothing is saved for you |
+| A new role, live or unverified | Listed under **From Muse**, until you save it, apply to it or skip it. Nothing is saved for you |
 | A role it knows | Its facts change. Your stage, notes and resumes never do |
 | `closed` | The posting closes. An application stays in the tracker |
 | `unverified`, for a role it knows | Nothing |
@@ -102,7 +102,7 @@ GitHub.
 ## Verify
 
 `python -m jobops.ingest inbox` prints the counts of each new file, and then `nothing new` when you run
-it again. The roles are on the jobs page under **Found for you**.
+it again. The roles are on the jobs page under **From Muse**.
 
 ## Related
 
