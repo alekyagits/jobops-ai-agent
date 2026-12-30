@@ -5,7 +5,8 @@ with the same weights. Filters hide postings, they never change a score.
 
 Skipped postings are left out. The saved, applied and skipped views show everything with
 that decision, however old and even when closed (JOB-47). "Applied" includes every later
-stage; "interviewing" is that stage alone.
+stage; "interviewing" is that stage alone. "Found" has the open jobs of the board check that
+nothing was decided about yet, however old (JOB-158).
 """
 
 from __future__ import annotations
@@ -15,12 +16,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Engine, and_, case, distinct, func, select, true
+from sqlalchemy import ColumnElement, Engine, and_, case, distinct, exists, func, select, true
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
     AgentScore,
     Application,
+    InboxRole,
     JobSkill,
     Posting,
     Prescore,
@@ -40,7 +42,7 @@ from jobops.scoring.listed import (
 )
 from jobops.scoring.rules import is_role
 
-type Show = Literal["saved", "applied", "interviewing", "skipped"]
+type Show = Literal["found", "saved", "applied", "interviewing", "skipped"]
 type Match = Literal["all", "any"]
 type Sort = Literal["newest", "company"]
 
@@ -112,6 +114,7 @@ class JobCounts:
     """How many jobs a view has, without other filters."""
 
     new: int  # posted in the last 24 hours, open and not skipped
+    found: int  # by the board check, open and not decided on
     saved: int
     applied: int  # and every later stage
     interviewing: int
@@ -160,6 +163,7 @@ def job_counts(
         row = s.execute(
             select(
                 func.count().filter(new),
+                func.count().filter(here & _is_found(profile_id)),
                 func.count().filter(here & (Application.state == "saved")),
                 func.count().filter(here & (Application.state != "saved")),
                 func.count().filter(here & (Application.state == "interviewing")),
@@ -170,6 +174,22 @@ def job_counts(
             .where(Prescore.profile_id == profile_id)
         ).one()
     return JobCounts(*row)
+
+
+def _is_found(profile_id: int) -> ColumnElement[bool]:
+    """For a query joined with ``Application``: an open job of the board check (JOB-158) that the
+    person has not decided on. The check looked at it lately, so its age does not matter."""
+    reported = exists().where(
+        InboxRole.profile_id == profile_id,
+        InboxRole.posting_id == Posting.id,
+        InboxRole.status != "closed",
+    )
+    return and_(
+        reported.correlate(Posting),
+        Posting.status != "closed",
+        Application.id.is_(None),
+        ~is_skipped(profile_id),
+    )
 
 
 def skill_counts(
@@ -213,6 +233,8 @@ def ranked_jobs(
             in_view = is_listed(now) & ~skipped
         case "skipped":
             in_view = skipped
+        case "found":
+            in_view = _is_found(profile_id)
         case "saved":
             in_view = Application.state == "saved"
         case "applied":  # and every later stage

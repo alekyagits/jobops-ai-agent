@@ -18,8 +18,8 @@ A new role is linked to the posting a job board already gave us, or becomes a po
 that only this person sees. What the check says about it goes to ``inbox_role``, not into the shared
 posting. Its description is only used for a posting that nothing but the inbox lists.
 
-**An import never touches what the person did.** A new live role enters the tracker as saved, once.
-After that its stage, notes and resumes are theirs: a job they took out is not saved again.
+**An import never touches what the person did**, and it saves nothing for them (JOB-158). An open
+role waits in the list "Found for you" until the person saves it, applies to it or skips it.
 """
 
 from __future__ import annotations
@@ -54,7 +54,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
-    EvalLabel,
     InboxRole,
     InboxRun,
     Posting,
@@ -68,7 +67,6 @@ from jobops.postings.job_skills import index_jobs
 from jobops.postings.lifecycle import MISSES_TO_CLOSE
 from jobops.settings import get_settings
 from jobops.sources.base import SourcePosting, contract_failures
-from jobops.tracker import enter
 
 log = logging.getLogger(__name__)
 
@@ -315,7 +313,7 @@ def import_file(
         if s.scalar(select(InboxRun.id).where(InboxRun.run_id == file.run_id)):
             raise BadFile("its run_id was already imported from another file")
         for role in file.roles:
-            what = _import_role(s, role, file.generated_at, owner, now, touched)
+            what = _import_role(s, role, file.generated_at, owner, touched)
             if what is not None:
                 setattr(counts, what, getattr(counts, what) + 1)
         if dry_run:
@@ -358,7 +356,6 @@ def _import_role(
     role: Role,
     reported_at: datetime,
     owner: Owner,
-    now: datetime,
     touched: list[Touched],
 ) -> Outcome | None:
     """What the role changed, or None."""
@@ -377,10 +374,8 @@ def _import_role(
         s.flush()
         if role.status == "closed":
             _close(s, known)
-        else:
-            if role.status == "live":
-                _reopen(s, posting_id)
-            _save_once(s, known, now)
+        elif role.status == "live":
+            _reopen(s, posting_id)
         return "inserted"
 
     if reported_at < known.reported_at:  # an older file that arrived late
@@ -413,7 +408,6 @@ def _import_role(
     changed |= _describe(s, known.posting_id, role, only_missing=copy)
     if before == "closed":
         _reopen(s, known.posting_id)
-    _save_once(s, known, now)
     return "updated" if changed else None
 
 
@@ -588,36 +582,6 @@ def _reopen(s: Session, posting_id: int) -> None:
         .where(Posting.id == posting_id, Posting.status == "closed")
         .values(status="reposted", closed_at=None)
     )
-
-
-def _save_once(s: Session, known: InboxRole, now: datetime) -> None:
-    """Into the tracker as saved, unless it was put there before or the person skipped it."""
-    if known.saved_at is not None:
-        return
-    before = s.scalar(
-        select(InboxRole.id)
-        .where(
-            InboxRole.profile_id == known.profile_id,
-            InboxRole.posting_id == known.posting_id,
-            InboxRole.saved_at.is_not(None),
-        )
-        .limit(1)
-    )
-    known.saved_at = now
-    if before is not None:  # as another role that is the same job
-        return
-    skipped = s.scalar(
-        select(EvalLabel.id)
-        .join(Posting, Posting.fingerprint == EvalLabel.fingerprint)
-        .where(
-            Posting.id == known.posting_id,
-            EvalLabel.profile_id == known.profile_id,
-            EvalLabel.label == "bad",
-        )
-    )
-    if skipped is None:
-        enter(s, known.profile_id, known.posting_id, "saved", now)
-    s.flush()
 
 
 # --- reading the repository -------------------------------------------------------------

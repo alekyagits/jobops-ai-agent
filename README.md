@@ -641,8 +641,9 @@ Every job has three more buttons, a heart, a tick and a cross in the list:
 - **Mark applied** moves it to applied in the tracker, and labels it good.
 
 **Show** lists the saved, applied or skipped jobs, whatever their age, and each choice can be
-undone. Undo also removes the label. After a click in the list, a message with **Undo** stays for
-a few seconds; for 10 minutes it can also take back an applied that was the first thing you did.
+undone. **Found for you** has the jobs of a [board check](#import-roles-from-a-board-check). Undo
+also removes the label. After a click in the list, a message with **Undo** stays for a few seconds;
+for 10 minutes it can also take back an applied that was the first thing you did.
 
 Postings older than 60 days are left out of the list, in `make top` and in scoring sessions, since
 many companies leave old ones open. Nothing is deleted: set `JOBOPS_MAX_POSTING_AGE_DAYS` in
@@ -687,11 +688,12 @@ stage, and nothing changes until you click **Accept**.
 ## Import roles from a board check
 
 A board check outside JobOps can leave its roles as JSON files in a private GitHub repository. The
-worker reads new files every hour and puts the roles in the tracker as saved, with the fit and the
-reason on the job's page under **Board check**. A file can carry the text of each job, which is then
-used for its skills and score, unless a job board lists the job too. An import never changes a stage,
-a note or a resume. It is off until you set it up ([runbook](docs/runbooks/inbox.md)); `make inbox`
-imports at once, and `make inbox DRY=1` only counts.
+worker reads new files every hour and lists the open roles under **Found for you**, until you save,
+apply to or skip them. The fit and the reason are on the job's page under **Board check**. A file
+can carry the text of each job, which is then used for its skills and score, unless a job board
+lists the job too. An import never changes a stage, a note or a resume. It is off until you set it
+up ([runbook](docs/runbooks/inbox.md)); `make inbox` imports at once, and `make inbox DRY=1` only
+counts.
 
 ## Add a job yourself
 

@@ -1021,7 +1021,7 @@ class InboxRole(Base):
     deadline: Mapped[date | None] = mapped_column(Date)
     #: When the newest file that named it was made. An older file does not change it.
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    #: When it was put in the tracker, which happens once: a job taken out stays out.
+    #: When an import put it in the tracker as saved. Imports stopped doing that (JOB-158).
     saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
