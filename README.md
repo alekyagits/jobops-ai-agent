@@ -416,7 +416,8 @@ a job in any other country gets no points for it. Each dimension's points and th
 stored in `prescore`, with the skills the posting asks for that the experience bank has and
 lacks. Titles map to target roles
 through `src/jobops/data/roles.yaml`, which knows Software Engineer, DevOps/SRE, Automation
-Engineer, AI Engineer and DBA. Any other target role is looked for in titles as written.
+Engineer, AI Engineer and DBA, and the narrower Platform Engineer, Release Engineer, MLOps, AIOps
+and DevSecOps. Any other target role is looked for in titles as written.
 
 Scores are computed after every ingest run and every `make profiles`, only for postings
 that are new or changed, or whose score is a day old (freshness moves with time).
@@ -607,7 +608,8 @@ switches it, with its numbers, cities and what you saved or applied to. Remote, 
 one of a job's locations must be there; a job in both countries is in both lists. Jobs you added by
 hand, and decided ones in neither country, are in every list. The Tracker shows all countries.
 Only jobs in your countries wait for an agent score. Role matches the job title against one of your target roles, with
-the phrases in `roles.yaml`; cities come from your profile. With several profiles, switch
+the phrases in `roles.yaml`: first the jobs that are that role, then those close to it, marked
+Related; cities come from your profile. With several profiles, switch
 between them in the account menu, the round button at the top right. My details, Job mailbox, Agent
 access, Users (for an admin), dark mode and Sign out are there too.
 

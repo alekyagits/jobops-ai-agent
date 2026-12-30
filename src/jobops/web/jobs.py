@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -55,6 +55,7 @@ from jobops.scoring.ranking import (
     ranked_jobs,
     skill_counts,
 )
+from jobops.scoring.rules import role_match
 from jobops.settings import get_settings
 from jobops.tailored import find_tailored
 from jobops.web.add import add_router
@@ -880,6 +881,8 @@ def jobs_router(
         card = job_card(me.engine, profile.id, key)
         if card is None:
             raise HTTPException(404)
+        role = values.get("role")
+        related = role is not None and role_match(card.job.title, role) == "related"
         return templates.TemplateResponse(
             request,
             {"row": "_row.html", "drawer": "_drawer_row.html"}.get(view or "", "_decision.html"),
@@ -887,7 +890,7 @@ def jobs_router(
                 **helpers,
                 **links(profile, values, number),
                 **tailor_links(me.engine, profile, [key], now, clicked_region(params)),
-                "job": card.job,
+                "job": replace(card.job, related=related),
                 "parts": {key: card.parts},
                 "fits": job_fits(me.engine, profile.id, [key]),
                 "toast": toast,

@@ -5,13 +5,17 @@
 #
 #   strong:   phrases that make the title this role             -> full role fit
 #   related:  neighbouring roles worth a look                    -> partial role fit
+#   related_engineering: the same, but only in a title with a `generic` word. "AI" alone is also
+#             in "AI Strategist"
+#
+# The role filter of the job list shows the strong ones first, then the related ones.
 #
 # Any other engineer/developer title gets a little credit; titles with an `excluded`
 # phrase (sales, recruiting, ...) get none. A target role that matches no family is
 # looked for in titles as written.
 #
 # Phrases are whole words; "-", "/", "," and brackets count as spaces, so "back-end"
-# and "AI/ML" are written "back end" and "ai ml".
+# and "AI/ML" are written "back end" and "ai ml". Levels ("II", "L5", "3") are left out of titles.
 
 families:
   - name: Software Engineer
@@ -35,6 +39,26 @@ families:
       - python developer
       - golang developer
       - node js developer
+      - software engineers
+      - software developers
+      - software developement
+      - software engineering intern
+      - engineer software
+      - swe
+      - distributed systems engineer
+      - web engineer
+      - applications developer
+      - java engineer
+      - python engineer
+      - golang engineer
+      - rust developer
+      - rust engineer
+      - javascript developer
+      - react developer
+      - .net developer
+      - php developer
+      - ruby on rails developer
+      - mern
     related:
       - platform engineer
       - data engineer
@@ -43,6 +67,21 @@ families:
       - ios
       - embedded
       - firmware
+      - software engineering
+      - software development
+      - product engineer
+      - founding engineer
+      - application engineer
+      - applications engineer
+      - integration engineer
+      - growth engineer
+      - forward deployed engineer
+      - developer experience engineer
+      - runtime engineer
+      - compiler engineer
+      - performance engineer
+      - analytics engineer
+      - salesforce developer
 
   - name: DevOps/SRE
     names: [devops sre, devops, sre, devops engineer, site reliability engineer, cloud engineer]
@@ -59,6 +98,15 @@ families:
       - production engineer
       - kubernetes engineer
       - devsecops
+      - dev ops
+      - infra engineer
+      - cloud infra
+      - cloud platform
+      - cloud systems engineer
+      - cloud computing engineer
+      - cloud operations engineer
+      - platform operations engineer
+      - build engineer
     related:
       - systems engineer
       - system engineer
@@ -68,6 +116,18 @@ families:
       - security engineer
       - cloud architect
       - observability
+      - reliability engineer
+      - production engineering
+      - platform engineering
+      - mlops
+      - ml ops
+      - aiops
+      - dataops
+      - it operations engineer
+      - operations engineer
+      - deployment engineer
+      - cloud native engineer
+    related_engineering: [cloud, infrastructure, infra, kubernetes]
 
   - name: Automation Engineer
     names: [automation engineer, qa automation engineer, test automation engineer, sdet]
@@ -85,11 +145,18 @@ families:
       - test engineer
       - rpa developer
       - rpa engineer
+      - quality assurance engineer
+      - engineer in test
+      - engineer qa
+      - automation developer
+      - power automate
+      - playwright
     related:
       - qa
       - quality assurance
       - tester
-      - testing
+      - validation engineer
+    related_engineering: [testing, automation, test]
 
   - name: AI Engineer
     names: [ai engineer, ml engineer, machine learning engineer, genai engineer, llm engineer]
@@ -109,13 +176,38 @@ families:
       - nlp engineer
       - computer vision engineer
       - deep learning
+      - ai engineers
+      - aiml
+      - ai developer
+      - ai development engineer
+      - ai applied engineer
+      - ai application engineer
+      - ai software engineer
+      - ai systems engineer
+      - ai platform engineer
+      - ai infrastructure engineer
+      - ai product engineer
+      - ai research engineer
+      - ai operations engineer
+      - ai performance engineer
+      - ml developer
+      - ml ops
+      - ml platform
+      - agentic engineer
+      - agent engineer
+      - prompt engineer
+      - inference engineer
+      - engineer ai platform
+      - engineer applied ai
+      - software engineer ai
     related:
       - data scientist
       - research engineer
       - research scientist
-      - ai
-      - ml
+      - data science
+      - ai architect
       - data engineer
+    related_engineering: [ai, ml, agentic, agents, llms, reinforcement learning]
 
   # Any title about databases counts, also "Software Engineer - Databases": few jobs are
   # called DBA, and the person wants to see them all in one place.
@@ -132,6 +224,53 @@ families:
       - mysql administrator
       - oracle administrator
       - mongodb administrator
+    related_engineering: [sql, postgres, postgresql, mysql, mongodb, oracle]
+
+  # Narrower names, for a person who gives one as a target role. Not offered on the sign-up page,
+  # because the families above have these jobs too.
+  - name: Platform Engineer
+    offered: false
+    names: [platform engineer, platform engineering]
+    strong: [platform engineer, platform engineering, platform operations engineer,
+             platform reliability, software engineer platform, cloud platform]
+    related: [devops, sre, site reliability, cloud engineer, cloud infrastructure,
+              infrastructure engineer, kubernetes engineer, production engineer]
+    related_engineering: [platform, infrastructure, infra, kubernetes]
+
+  - name: Release Engineer
+    offered: false
+    names: [release engineer, build engineer, build and release engineer, release manager]
+    strong: [release engineer, release engineering, build engineer, build and release,
+             release manager, release automation, ci cd]
+    related: [devops, sre, site reliability, platform engineer, production engineer,
+              developer productivity, developer infrastructure, developer experience engineer]
+    related_engineering: [release, sdlc]
+
+  - name: MLOps
+    offered: false
+    names: [mlops, ml ops, mlops engineer, ml ops engineer, machine learning operations engineer]
+    strong: [mlops, ml ops, machine learning operations, ml platform, ml infrastructure,
+             machine learning platform, machine learning infrastructure, ai platform engineer,
+             ai infrastructure engineer, ai operations engineer, engineer ai platform]
+    related: [ml engineer, machine learning engineer, ai engineer, devops, dataops, aiops,
+              data engineer, inference engineer]
+    related_engineering: [ml, machine learning, inference]
+
+  - name: AIOps
+    offered: false
+    names: [aiops, ai ops, aiops engineer, ai ops engineer, ai operations engineer]
+    strong: [aiops, ai ops engineer, ai operations engineer]
+    related: [mlops, ml ops, devops, sre, site reliability]
+    related_engineering: [ai ops, observability, monitoring]
+
+  - name: DevSecOps
+    offered: false
+    names: [devsecops, devsecops engineer]
+    strong: [devsecops, cloud security engineer, infrastructure security engineer,
+             security automation engineer, security engineer cloud, security engineer infra,
+             security engineer infrastructure, engineer cloud security, engineer security automation]
+    related: [devops, security engineer]
+    related_engineering: [security, secops]
 
 # Titles with one of these are not engineering roles, whatever else they say.
 excluded:
@@ -151,6 +290,7 @@ excluded:
   - customer success
   - partner manager
   - product manager
+  - product management
   - program manager
   - project manager
   - technical writer
@@ -158,3 +298,27 @@ excluded:
 
 # Any title with one of these words gets a little role fit, even outside the families.
 generic: [engineer, engineering, developer, programmer]
+
+# Another kind of engineering. Such a title is never just related to a family, only strong.
+unrelated:
+  - hardware
+  - electrical
+  - mechanical
+  - thermal
+  - silicon
+  - chip
+  - asic
+  - rtl
+  - pcb
+  - pcba
+  - analog
+  - propulsion
+  - battery
+  - batteries
+  - manufacturing
+  - facility
+  - flight
+  - av
+  - rack
+  - physical design
+  - physical security

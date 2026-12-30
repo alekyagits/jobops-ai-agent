@@ -53,7 +53,7 @@ from jobops.scoring.listed import (
     posted,
     sources_of,
 )
-from jobops.scoring.rules import is_role
+from jobops.scoring.rules import role_match
 
 type Show = Literal["found", "saved", "applied", "interviewing", "skipped"]
 type Match = Literal["all", "any"]
@@ -74,7 +74,8 @@ class ProfileChoice:
 
 @dataclass(frozen=True)
 class JobFilter:
-    """``None`` means any. ``role`` is a target role, ``city`` a city of the profile.
+    """``None`` means any. ``role`` is a target role, ``city`` a city of the profile. The jobs
+    that are only related to the role come after all that are the role itself.
 
     ``region`` is the country of the list, and views of what the person decided leave out what
     is in the list of another country. Without it, open postings are in the profile's own
@@ -110,6 +111,7 @@ class RankedJob:
     sources: tuple[str, ...]  # who lists it; "manual" when added by hand
     decision: str | None  # a tracker stage, "skipped" or nothing yet
     decided_at: datetime | None  # when the tracker stage was reached
+    related: bool = False  # only close to the role that was asked for
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,7 @@ class JobPage:
     page: int  # from 1; the last page when a later one was asked for
     pages: int
     matching: int
+    related: int  # how many of those are only close to the role
     total: int  # postings in this view, before filters
     max_age_days: int  # older postings are left out
 
@@ -347,8 +350,12 @@ def ranked_jobs(
             )
         )
     # Roles are matched in Python, with the same title rules as the pre-score.
+    related: list[Any] = []
     if wanted.role is not None:
-        rows = [r for r in rows if is_role(r.title, wanted.role)]
+        fit = {title: role_match(title, wanted.role) for title in {r.title for r in rows}}
+        related = [r for r in rows if fit[r.title] == "related"]
+        rows = [r for r in rows if fit[r.title] == "exact"] + related
+    close = {r.id for r in related}
 
     pages = max(1, -(-len(rows) // size))
     page = min(max(1, page), pages)
@@ -373,12 +380,14 @@ def ranked_jobs(
                 sources=sources.get(r.id, ()),
                 decision=r.decision,
                 decided_at=r.changed_at,
+                related=r.id in close,
             )
             for r in shown
         ),
         page=page,
         pages=pages,
         matching=len(rows),
+        related=len(related),
         total=total or 0,
         max_age_days=max_age_days(),
     )

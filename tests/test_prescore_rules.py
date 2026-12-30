@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from jobops.resume_reading import families
 from jobops.scoring.rules import (
     DIMENSIONS,
     NEUTRAL,
@@ -20,6 +21,7 @@ from jobops.scoring.rules import (
     location_fit,
     prescore,
     role_fit,
+    role_match,
     skills_fit,
 )
 
@@ -191,6 +193,46 @@ def test_dba_titles(title: str, fraction: float, listed: bool) -> None:
     dba = replace(PROFILE, target_roles=("DBA",))
     assert role_fit(title, dba)[0] == pytest.approx(fraction)
     assert is_role(title, "DBA") is listed
+
+
+@pytest.mark.parametrize(
+    ("role", "title", "match"),
+    [
+        ("AI Engineer", "Junior AIML Engineer", "exact"),
+        ("AI Engineer", "AI Development Engineer", "exact"),
+        ("AI Engineer", "Software Engineer II, AI Platform", "exact"),  # the level is left out
+        ("AI Engineer", "SDET - AI Engineering", "related"),
+        ("AI Engineer", "Data Scientist", "related"),
+        ("AI Engineer", "Learning Architect, AI Readiness", None),  # "AI" alone is not enough
+        ("AI Engineer", "Analog Design Engineer, AI for Chip Design", None),
+        ("Software Engineer", "Principal Engineer (MERN Stack)", "exact"),
+        ("Software Engineer", "Senior Engineer - Software (Python)", "exact"),
+        ("Software Engineer", "Manager, Software Engineering", "related"),
+        ("DevOps/SRE", "Security Engineer", "related"),
+        ("DevOps/SRE", "Hardware Systems Engineer, Thermal", None),
+        ("Automation Engineer", "Senior Quality Assurance Engineer - Zuora", "exact"),
+        ("Automation Engineer", "Compliance Testing & Monitoring Specialist", None),
+        ("DBA", "Software Engineer - Postgres", "related"),
+        ("Platform Engineer", "Site Reliability Engineer", "related"),
+        ("Release Engineer", "Software Engineer, CI/CD", "exact"),
+        ("MLOPS", "ML Infrastructure Engineer", "exact"),
+        ("MLOPS", "Machine Learning Engineer", "related"),
+        ("AIOPS", "Senior AI Operations Engineer", "exact"),
+        ("AIOPS", "Analyst, Audit AI OPS", None),
+        ("DevSecOps Engineer", "Cloud Security Engineer", "exact"),
+        ("DevSecOps Engineer", "Security Engineer", "related"),
+        ("Data Engineer", "Data Engineer III", "exact"),  # no family: as written
+        ("Data Engineer II", "Senior Data Engineer", "exact"),
+        ("AI Engineer", "AI Sales Engineer", None),
+    ],
+)
+def test_role_match(role: str, title: str, match: str | None) -> None:
+    assert role_match(title, role) == match
+
+
+def test_narrow_roles_are_not_offered_to_a_new_person() -> None:
+    offered = ["Software Engineer", "DevOps/SRE", "Automation Engineer", "AI Engineer", "DBA"]
+    assert families() == offered
 
 
 def test_role_families_file_is_validated() -> None:

@@ -125,8 +125,9 @@ def read_details(text: str, today: date) -> Draft:
 
 
 def families() -> list[str]:
-    """The kinds of roles JobOps knows well."""
-    return list(dict.fromkeys(family.name for family in default_roles().by_name.values()))
+    """The kinds of roles JobOps knows well and offers to a new person."""
+    known = default_roles().by_name.values()
+    return list(dict.fromkeys(family.name for family in known if family.offered))
 
 
 def _sections(text: str) -> tuple[list[str], dict[str, list[str]]]:
