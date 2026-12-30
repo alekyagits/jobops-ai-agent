@@ -4,7 +4,7 @@
     <span class="initial tone-{{ company_tone(job.company) }}" aria-hidden="true">{{ job.company | trim | first | upper }}</span>
     <div>
       <h3><a href="/jobs/{{ job.posting_id }}?{{ query }}" draggable="false">{{ job.title }}</a></h3>
-      <p class="company">{{ job.company }}{% if job.posting_id in fits %} <span class="meta">· {{ fits[job.posting_id] }}</span>{% endif %}</p>
+      <p class="company">{{ job.company }}{% if job.posting_id in fits %} <span class="meta">· {{ fits[job.posting_id] }}</span>{% endif %}{% if job.sources %} <span class="meta">· <span class="hidden-text">Found on: </span>{{ source_text(job.sources) }}</span>{% endif %}</p>
     </div>
   </div>
   <p class="meta">{{ stage | capitalize }} on {{ day(job.since) }}{% if job.closed %}. The company no longer lists this job{% endif %}</p>

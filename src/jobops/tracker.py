@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import Application, ApplicationEvent, Posting, Profile
+from jobops.scoring.listed import sources_of
 
 type Stage = Literal["saved", "applied", "interviewing", "offer", "rejected", "withdrawn"]
 
@@ -63,6 +64,7 @@ class TrackedJob:
     since: datetime
     changes: tuple[Change, ...]
     followed_up: datetime | None = None  # the last time they asked the company
+    sources: tuple[str, ...] = ()  # who lists it
 
     @property
     def furthest(self) -> Stage:
@@ -168,7 +170,8 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
             .join(Posting, Posting.id == Application.posting_id)
             .where(Application.profile_id == profile_id)
             .order_by(Application.changed_at.desc(), Application.id.desc())
-        )
+        ).all()
+        sources = sources_of(s, [app.posting_id for app, *_ in rows])
         return [
             TrackedJob(
                 posting_id=app.posting_id,
@@ -179,6 +182,7 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
                 since=app.changed_at,
                 changes=tuple(changes[app.id]),
                 followed_up=app.followed_up_at,
+                sources=sources.get(app.posting_id, ()),
             )
             for app, title, company, status in rows
         ]

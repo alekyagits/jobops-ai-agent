@@ -100,7 +100,7 @@ def job_card(engine: Engine, profile_id: int, posting_id: int) -> JobCard | None
                 score=score.total,
                 by_agent=agent is not None,
                 closed=posting.status == "closed",
-                manual=any(li.source == "manual" for li in listings.values()),
+                sources=tuple(sorted({li.source for li in listings.values()})),
                 decision="skipped" if skipped else tracked.state if tracked else None,
                 decided_at=tracked.changed_at if tracked else None,
             ),

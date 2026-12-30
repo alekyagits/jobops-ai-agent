@@ -462,7 +462,7 @@ def test_the_orders(db: Engine, client: TestClient) -> None:
 
     def order(query: str) -> list[str]:
         html = client.get(f"/tracker?order={query}").text
-        return re.findall(r'<p class="company">([^<]+)</p>', html)
+        return re.findall(r'<p class="company">([^<]+?) *<', html)
 
     assert order("latest") == ["Example Corp", "Alpha Works", "Zeta Labs"]
     assert order("oldest") == ["Zeta Labs", "Alpha Works", "Example Corp"]

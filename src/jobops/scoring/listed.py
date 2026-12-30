@@ -15,7 +15,8 @@ from __future__ import annotations
 from collections.abc import Collection
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, exists, false, func, or_, true
+from sqlalchemy import ColumnElement, and_, exists, false, func, or_, select, true
+from sqlalchemy.orm import Session
 
 from jobops.db.models import PERSONAL_SOURCES, Posting, PostingSource
 from jobops.regions import REGIONS
@@ -36,13 +37,13 @@ def is_listed(now: datetime) -> ColumnElement[bool]:
     return and_(Posting.status != "closed", posted() >= now - timedelta(days=max_age_days()))
 
 
-def is_manual() -> ColumnElement[bool]:
-    """For a query on ``Posting``: added by hand, whether or not a board lists it too."""
-    return (
-        exists()
-        .where(PostingSource.posting_id == Posting.id, PostingSource.source == "manual")
-        .correlate(Posting)
-    )
+def sources_of(s: Session, posting_ids: Collection[int]) -> dict[int, tuple[str, ...]]:
+    """Every source that lists each of these postings, as far as this user may see."""
+    found: dict[int, set[str]] = {}
+    rows = select(PostingSource.posting_id, PostingSource.source)
+    for posting_id, source in s.execute(rows.where(PostingSource.posting_id.in_(posting_ids))):
+        found.setdefault(posting_id, set()).add(source)
+    return {posting_id: tuple(sorted(names)) for posting_id, names in found.items()}
 
 
 def is_personal() -> ColumnElement[bool]:

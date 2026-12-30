@@ -33,10 +33,10 @@ from jobops.profiles import WEB, editable
 from jobops.scoring.listed import (
     for_regions,
     is_listed,
-    is_manual,
     max_age_days,
     not_elsewhere,
     posted,
+    sources_of,
 )
 from jobops.scoring.rules import is_role
 
@@ -92,7 +92,7 @@ class RankedJob:
     score: float
     by_agent: bool
     closed: bool
-    manual: bool  # added by hand
+    sources: tuple[str, ...]  # who lists it; "manual" when added by hand
     decision: str | None  # a tracker stage, "skipped" or nothing yet
     decided_at: datetime | None  # when the tracker stage was reached
 
@@ -291,7 +291,6 @@ def ranked_jobs(
                     score.label("score"),
                     AgentScore.id.is_not(None).label("by_agent"),
                     Posting.status,
-                    is_manual().label("manual"),
                     case((skipped, "skipped"), else_=Application.state).label("decision"),
                     Application.changed_at,
                 )
@@ -312,6 +311,9 @@ def ranked_jobs(
 
     pages = max(1, -(-len(rows) // size))
     page = min(max(1, page), pages)
+    shown = rows[(page - 1) * size : page * size]
+    with Session(engine) as s:
+        sources = sources_of(s, [r.id for r in shown])
     return JobPage(
         jobs=tuple(
             RankedJob(
@@ -327,11 +329,11 @@ def ranked_jobs(
                 score=float(r.score),
                 by_agent=r.by_agent,
                 closed=r.status == "closed",
-                manual=r.manual,
+                sources=sources.get(r.id, ()),
                 decision=r.decision,
                 decided_at=r.changed_at,
             )
-            for r in rows[(page - 1) * size : page * size]
+            for r in shown
         ),
         page=page,
         pages=pages,

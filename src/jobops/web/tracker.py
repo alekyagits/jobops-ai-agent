@@ -43,6 +43,7 @@ from jobops.tracker import (
 )
 from jobops.web.companies import company_tone
 from jobops.web.guards import HEADERS, local_only, own_page_only
+from jobops.web.sources import source_text
 from jobops.web.visit import Visit, visits
 
 #: The columns of the board, and what an empty one says.
@@ -203,6 +204,7 @@ def tracker_router(
                 "moves": MOVES,
                 "is_back": is_back,
                 "company_tone": company_tone,
+                "source_text": source_text,
                 "next_step": next_step,
                 "day": day,
                 "notice": notice,

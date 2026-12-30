@@ -568,7 +568,7 @@ def test_facts_that_are_not_known_are_left_out(db: Engine, client: TestClient) -
     assert facts is not None
     texts = re.sub(r"<[^>]+>", "\n", facts[1]).split("\n")
     company, *rest = [t.strip() for t in texts if t.strip()]
-    assert company and rest == [*places[:3], "+2 more"]
+    assert company and rest == [*places[:3], "+2 more", "Found on:", "Greenhouse"]
     assert '<span class="years unknown">' in html and "Experience not stated</span>" in html
     assert 'title="City 4, India; City 5, India"' in html
     assert "not stated" not in client.get(card_path(db, SRE)).text.lower()

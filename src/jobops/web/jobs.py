@@ -66,6 +66,7 @@ from jobops.web.mailbox import mailbox_router
 from jobops.web.password import password_router
 from jobops.web.second_step import second_step_router
 from jobops.web.sign_in import sign_in_router
+from jobops.web.sources import source_text
 from jobops.web.start import start_router
 from jobops.web.tailor import clicked_region, tailor_links, tailor_router
 from jobops.web.tracker import tracker_router
@@ -454,6 +455,7 @@ def jobs_router(
         "sponsorship_labels": SPONSORSHIP_LABELS,
         "salary_text": salary_text,
         "days_ago": days_ago,
+        "source_text": source_text,
         "freshness": freshness,
         "recent_days": RECENT_DAYS,
         "job_countries": job_countries,

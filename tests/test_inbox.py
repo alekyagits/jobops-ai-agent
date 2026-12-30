@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -54,6 +55,7 @@ from jobops.retention import purge
 from jobops.settings import get_settings
 from jobops.users import engine_for
 from jobops.web.jobs import jobs_router
+from jobops.web.sources import source_text
 
 EXAMPLE = Path(__file__).parents[1] / "profiles" / "example.yaml"
 NOW = datetime(2026, 12, 29, 9, 0, tzinfo=UTC)
@@ -248,6 +250,51 @@ def test_a_new_role_is_saved_and_shown(db: Engine, github: GitHub, pull: Pull) -
     tracker = client.get("/tracker?profile=usa").text
     assert "Site Reliability Engineer" in tracker and "In band" in tracker
     assert "In band" in client.get("/tracker?profile=usa&view=board").text
+
+
+def test_every_page_says_where_a_job_is_from(db: Engine, github: GitHub, pull: Pull) -> None:
+    same = {"title": "Site Reliability Engineer", "locations": ("Austin, TX, United States",)}
+    store_postings(db, [board_job(external_id="R-1", **same)])
+    github.files["a.json"] = run("a", role(), role(title="DevOps Engineer", req_id="R-2"))
+    pull()
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    client = TestClient(app, base_url="http://127.0.0.1")
+
+    def shown(path: str) -> list[str]:
+        """The sources on a page, in the order of the jobs."""
+        page = client.get(path)
+        assert page.status_code == 200
+        return re.findall(r"Found on: </span>([^<]*)<", page.text)
+
+    both, muse = "Greenhouse, Muse", "Muse"
+    for path in (
+        "/?profile=usa&show=saved",
+        "/tracker?profile=usa",
+        "/tracker?profile=usa&view=board",
+    ):
+        assert sorted(shown(path)) == [both, muse], path
+    with Session(db) as s:
+        ids = dict(s.execute(select(Posting.title, Posting.id)).all())
+    for title, source in {"Site Reliability Engineer": both, "DevOps Engineer": muse}.items():
+        assert shown(f"/jobs/{ids[title]}?profile=usa") == [source]
+        assert f"· {source}</p>" in client.get(f"/jobs/{ids[title]}/drawer?profile=usa").text
+    listed = client.get(f"/jobs/{ids['Site Reliability Engineer']}?profile=usa").text
+    listed = listed.partition("Where it is listed")[2]
+    assert ">Muse</a>" in listed and ">Greenhouse</a>" in listed
+
+
+@pytest.mark.parametrize(
+    ("sources", "text"),
+    [
+        (("lever",), "Lever"),
+        (("sitemap",), "Company site"),
+        (("manual", "ashby"), "Added by you, Ashby"),
+        ((), ""),
+    ],
+)
+def test_the_names_of_the_sources(sources: tuple[str, ...], text: str) -> None:
+    assert source_text(sources) == text
 
 
 def test_the_same_file_again_changes_nothing(db: Engine, github: GitHub, pull: Pull) -> None:
