@@ -18,6 +18,10 @@ A new role is linked to the posting a job board already gave us, or becomes a po
 that only this person sees. What the check says about it goes to ``inbox_role``, not into the shared
 posting. Its description is only used for a posting that nothing but the inbox lists.
 
+The jobs are for everyone whose profile is named in ``JOBOPS_INBOX_PROFILE`` (JOB-160): each of them
+gets a listing of their own, so nobody else sees the job. What the check says about it stays with
+the person of the folder.
+
 **An import never touches what the person did**, and it saves nothing for them (JOB-158). An open
 role waits in the list "From Muse" until the person saves it, applies to it or skips it.
 """
@@ -31,7 +35,8 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
@@ -49,7 +54,7 @@ from pydantic import (
     TypeAdapter,
     ValidationError,
 )
-from sqlalchemy import ColumnElement, Engine, delete, exists, func, select, update
+from sqlalchemy import ColumnElement, Engine, case, delete, exists, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -65,6 +70,7 @@ from jobops.postings import NormalizedPosting, from_source
 from jobops.postings.dedupe import add_listing, fingerprint, normalize_company, store_in
 from jobops.postings.job_skills import index_jobs
 from jobops.postings.lifecycle import MISSES_TO_CLOSE
+from jobops.regions import REGIONS, regions_of
 from jobops.settings import get_settings
 from jobops.sources.base import SourcePosting, contract_failures
 
@@ -550,6 +556,8 @@ def _describe(s: Session, posting_id: int, role: Role, only_missing: bool = Fals
 def _update_posting(s: Session, known: InboxRole, role: Role) -> None:
     """New facts for a posting that nothing but the inbox lists."""
     values: dict[str, Any] = {"apply_url": known.official_url, "last_seen_at": func.now()}
+    if role.locations:
+        values["locations"] = list(_posting(role).locations)
     if role.experience and role.experience.min_years is not None:
         values |= {"experience_min": role.experience.min_years, "experience_max": None}
     s.execute(update(Posting).where(Posting.id == known.posting_id, _only_inbox()).values(values))
@@ -581,6 +589,77 @@ def _reopen(s: Session, posting_id: int) -> None:
         update(Posting)
         .where(Posting.id == posting_id, Posting.status == "closed")
         .values(status="reposted", closed_at=None)
+    )
+
+
+# --- for everyone the inbox is for ------------------------------------------------------
+
+#: What the inbox calls a region, where it is not the name in ``jobops.regions``
+FOLDER_REGIONS = {"usa": "us"}
+
+
+def share(engine: Engine, owners: Mapping[str, Owner]) -> int:
+    """Give each owner a listing of every job from the inbox, and each job a country. ``owners`` has
+    who each folder is for. Returns how many listings and jobs changed. Safe to repeat."""
+    with Session(engine) as s:
+        s.execute(select(func.pg_advisory_xact_lock(LOCK)))
+        changed = sum(_place(s, name, owner.profile_id) for name, owner in owners.items())
+        changed += _list_for_all(s, {owner.user_id for owner in owners.values()})
+        _mark_closed(s)
+        s.commit()
+    return changed
+
+
+def _place(s: Session, folder: str, profile_id: int) -> int:
+    """A job whose places name no country we know is in the country of its folder."""
+    region = REGIONS.get(FOLDER_REGIONS.get(folder, folder))
+    if region is None:
+        return 0
+    reported = exists().where(
+        InboxRole.posting_id == Posting.id, InboxRole.profile_id == profile_id
+    )
+    placed = 0
+    for posting in s.scalars(select(Posting).where(reported, _only_inbox())):
+        if not regions_of(posting.locations):
+            posting.locations = [*posting.locations, region.country]
+            placed += 1
+    s.flush()
+    return placed
+
+
+def _list_for_all(s: Session, users: Collection[int]) -> int:
+    listings = s.scalars(
+        select(PostingSource)
+        .where(PostingSource.source == SOURCE, PostingSource.added_by.in_(users))
+        .order_by(PostingSource.id)
+    ).all()
+    has = {(row.posting_id, row.added_by) for row in listings}
+    known = {row.external_id for row in listings}
+    added = 0
+    for row in listings:
+        for user_id in users:
+            # The same role in the other person's own file has this very id
+            external_id = f"{user_id}:{row.external_id.partition(':')[2]}"
+            if (row.posting_id, user_id) in has or external_id in known:
+                continue
+            add_listing(s, row.posting_id, SOURCE, external_id, row.url, user_id)
+            has.add((row.posting_id, user_id))
+            known.add(external_id)
+            added += 1
+    return added
+
+
+def _mark_closed(s: Session) -> None:
+    """A listing whose roles are all closed counts as missed, like one a board no longer has. It
+    tells everyone, also those who cannot see the role."""
+    still_open = exists().where(
+        InboxRole.posting_id == PostingSource.posting_id, InboxRole.status != "closed"
+    )
+    misses = case((still_open, 0), else_=MISSES_TO_CLOSE)
+    s.execute(
+        update(PostingSource)
+        .where(PostingSource.source == SOURCE, PostingSource.missed_runs != misses)
+        .values(missed_runs=misses)
     )
 
 
@@ -688,9 +767,23 @@ def import_new(
                 failed.append(exc)
     if len(failed) == len(settings.inbox_profiles):
         raise failed[0]
-    if not dry_run and any(r.problem is None for r in results):
-        _score(engine, now)
+    if not dry_run:
+        shared = _share(engine, settings.inbox_profiles)
+        if shared or any(r.problem is None for r in results):
+            _score(engine, now)
     return results
+
+
+def _share(engine: Engine, profiles: Mapping[str, str]) -> int:
+    owners: dict[str, Owner] = {}
+    for name, slug in profiles.items():
+        with suppress(InboxError):  # the import has said that there is no such profile
+            owners[name] = _owner(engine, slug)
+    try:
+        return share(engine, owners)
+    except SQLAlchemyError as exc:  # nothing of it was stored; tried again next time
+        _alert("the jobs were not shared: %s", type(exc).__name__)
+        return 0
 
 
 def _alert(message: str, *args: object) -> None:
