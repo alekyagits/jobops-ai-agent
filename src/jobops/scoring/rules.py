@@ -32,7 +32,7 @@ from datetime import datetime
 from functools import cache
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,7 +43,13 @@ from jobops.postings.us_places import STATES
 from jobops.regions import REGIONS, Region
 
 #: Bump when a rule changes, so stored scores are recomputed.
-RULES_VERSION = 3
+#: How a title fits a role
+type Match = Literal["exact", "related"]
+
+#: The level in a title: "II", "L5" or "3"
+LEVEL = re.compile(r"i{1,3}|iv|v|l?\d")
+
+RULES_VERSION = 4
 
 #: A job that takes nobody who needs a visa, for a person who does: no points for the location,
 #: and this share of those for the role. It is lower in the list, not hidden (JOB-113).
@@ -157,17 +163,25 @@ class Family(_Strict):
     names: tuple[str, ...] = Field(min_length=1)
     strong: tuple[str, ...] = Field(min_length=1)
     related: tuple[str, ...] = ()
+    related_engineering: tuple[str, ...] = ()
+    offered: bool = True
 
 
 class RoleFamilies(_Strict):
     families: tuple[Family, ...] = Field(min_length=1)
     excluded: tuple[str, ...] = ()
     generic: tuple[str, ...] = ()
+    unrelated: tuple[str, ...] = ()
 
 
 def normalize(text: str) -> str:
     """Lower case; "-", "/", "," and brackets become spaces; spaces squashed."""
     return " ".join(re.sub(r"[-_/,|()\[\]:;]+", " ", text.casefold()).split())
+
+
+def _words(title: str) -> str:
+    """A normalized title without its levels: "engineer ii ai" is an "engineer ai"."""
+    return " ".join(w for w in normalize(title).split() if not LEVEL.fullmatch(w))
 
 
 def _phrases(words: Sequence[str]) -> re.Pattern[str] | None:
@@ -182,7 +196,9 @@ def _phrases(words: Sequence[str]) -> re.Pattern[str] | None:
 class _CompiledFamily:
     name: str
     strong: re.Pattern[str]
-    related: re.Pattern[str] | None
+    related: re.Pattern[str] | None = None
+    related_engineering: re.Pattern[str] | None = None
+    offered: bool = True
 
 
 @dataclass(frozen=True)
@@ -190,6 +206,7 @@ class RoleIndex:
     by_name: dict[str, _CompiledFamily]
     excluded: re.Pattern[str] | None
     generic: re.Pattern[str] | None
+    unrelated: re.Pattern[str] | None
 
     @classmethod
     def parse(cls, text: str) -> RoleIndex:
@@ -198,19 +215,44 @@ class RoleIndex:
         for fam in spec.families:
             strong = _phrases(fam.strong)
             assert strong is not None  # noqa: S101 - min_length=1 above
-            compiled = _CompiledFamily(fam.name, strong, _phrases(fam.related))
+            compiled = _CompiledFamily(
+                fam.name,
+                strong,
+                _phrases(fam.related),
+                _phrases(fam.related_engineering),
+                fam.offered,
+            )
             for name in (fam.name, *fam.names):
                 by_name[normalize(name)] = compiled
-        return cls(by_name, _phrases(spec.excluded), _phrases(spec.generic))
+        return cls(
+            by_name, _phrases(spec.excluded), _phrases(spec.generic), _phrases(spec.unrelated)
+        )
 
     def family(self, target_role: str) -> _CompiledFamily:
         """The family a target role belongs to; an unknown role is its own family."""
         known = self.by_name.get(normalize(target_role))
         if known:
             return known
-        strong = _phrases([target_role])
+        strong = _phrases([_words(target_role) or target_role])
         assert strong is not None  # noqa: S101 - one phrase given
-        return _CompiledFamily(target_role, strong, None)
+        return _CompiledFamily(target_role, strong)
+
+    def match(self, title: str, role: str) -> Match | None:
+        """Whether a title is this role, or only close to it, at any level."""
+        t = _words(title)
+        if self.excluded and self.excluded.search(t):
+            return None
+        family = self.family(role)
+        if family.strong.search(t):
+            return "exact"
+        if self.unrelated and self.unrelated.search(t):
+            return None
+        if family.related and family.related.search(t):
+            return "related"
+        engineering = self.generic and self.generic.search(t)
+        if engineering and family.related_engineering and family.related_engineering.search(t):
+            return "related"
+        return None
 
 
 def roles_path() -> Path:
@@ -235,15 +277,15 @@ def role_fit(
         return 0.0, "not an engineering role"
     best, why = 0.0, "no target role in the title"
     for target in profile.target_roles:
-        fam = roles.family(target)
-        if fam.strong.search(t):
-            score, how = STRONG, "matches"
-        elif fam.related and fam.related.search(t):
-            score, how = RELATED, "related to"
-        else:
-            continue
+        match roles.match(title, target):
+            case "exact":
+                score, how = STRONG, "matches"
+            case "related":
+                score, how = RELATED, "related to"
+            case None:
+                continue
         if score > best:
-            best, why = score, f"{how} {fam.name}"
+            best, why = score, f"{how} {roles.family(target).name}"
     if best == 0.0 and roles.generic and roles.generic.search(t):
         best, why = GENERIC, "engineering role outside the targets"
     factor, level = seniority_factor(t, profile)
@@ -254,11 +296,12 @@ def role_fit(
 
 def is_role(title: str, role: str, roles: RoleIndex | None = None) -> bool:
     """Whether a title is this role itself, not just related to it, at any level."""
-    roles = roles or default_roles()
-    t = normalize(title)
-    if roles.excluded and roles.excluded.search(t):
-        return False
-    return roles.family(role).strong.search(t) is not None
+    return role_match(title, role, roles) == "exact"
+
+
+def role_match(title: str, role: str, roles: RoleIndex | None = None) -> Match | None:
+    """Whether a title is this role, or only close to it."""
+    return (roles or default_roles()).match(title, role)
 
 
 def seniority_factor(normalized_title: str, profile: ProfileFacts) -> tuple[float, str]:

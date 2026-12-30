@@ -382,6 +382,30 @@ def test_is_role(title: str, role: str, expected: bool) -> None:
     assert is_role(title, role) is expected
 
 
+def test_related_jobs_come_after_the_role_itself(db: Engine, client: TestClient) -> None:
+    network, sre = "Network Engineer", "DevOps Engineer"
+    store_postings(db, [posting(network, 0), posting(sre, 0)])
+    score_stale(db, now=NOW)
+    with Session(db) as s:
+        ids = {p.title: p.id for p in s.scalars(select(Posting))}
+        for title, total in {network: 95, sre: 20}.items():  # the best score is a related job
+            wanted = Prescore.posting_id == ids[title]
+            s.execute(update(Prescore).where(wanted).values(total=total))
+        s.commit()
+    related = 'title="Close to the role you chose">Related</li>'
+    for sort in ("", "&sort=newest", "&sort=company"):
+        html = client.get("/?role=DevOps/SRE" + sort).text
+        assert titles(html)[-1] == network and set(titles(html)[:-1]) == {SRE, sre}
+        assert html.count(related) == 1 and related in html.split("<article")[-1]
+        assert "<b>3</b> of 6" in html and "2 for this role, then 1 related" in html
+    assert related not in client.get("/").text
+    # the mark stays when a button changes the row
+    headers = HTMX | {"Origin": "http://127.0.0.1"}
+    for title, marked in ((network, True), (sre, False)):
+        address = f"/jobs/{ids[title]}/save?view=row&role=DevOps/SRE"
+        assert (related in client.post(address, headers=headers).text) is marked
+
+
 def test_the_list_explains_each_score_like_the_card(db: Engine, client: TestClient) -> None:
     agent_score(db, SRE, 88.5)
     html = client.get("/").text
