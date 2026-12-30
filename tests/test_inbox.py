@@ -209,7 +209,7 @@ def stages(engine: Engine) -> dict[str, str]:
 
 
 def found_ids(engine: Engine, profile: int | None = None) -> dict[int, str]:
-    """The list "From Muse"."""
+    """The list "From inbox"."""
     wanted = JobFilter(show="found")
     jobs = ranked_jobs(engine, profile or profile_id(engine), wanted, NOW, 1, 50).jobs
     assert all(job.decision is None for job in jobs)
@@ -286,8 +286,8 @@ def test_every_page_says_where_a_job_is_from(db: Engine, github: GitHub, pull: P
         assert page.status_code == 200
         return re.findall(r"Found on: </span>([^<]*)<", page.text)
 
-    both, muse = "Greenhouse, Muse", "Muse"
-    assert sorted(shown("/?profile=usa&show=found")) == [both, muse]
+    both, inbox = "Greenhouse, Inbox", "Inbox"
+    assert sorted(shown("/?profile=usa&show=found")) == [both, inbox]
     for job in ids.values():
         decide(db, profile_id(db), job, "save", NOW)
     for path in (
@@ -295,13 +295,13 @@ def test_every_page_says_where_a_job_is_from(db: Engine, github: GitHub, pull: P
         "/tracker?profile=usa",
         "/tracker?profile=usa&view=board",
     ):
-        assert sorted(shown(path)) == [both, muse], path
-    for title, source in {"Site Reliability Engineer": both, "DevOps Engineer": muse}.items():
+        assert sorted(shown(path)) == [both, inbox], path
+    for title, source in {"Site Reliability Engineer": both, "DevOps Engineer": inbox}.items():
         assert shown(f"/jobs/{ids[title]}?profile=usa") == [source]
         assert f"· {source}</p>" in client.get(f"/jobs/{ids[title]}/drawer?profile=usa").text
     listed = client.get(f"/jobs/{ids['Site Reliability Engineer']}?profile=usa").text
     listed = listed.partition("Where it is listed")[2]
-    assert ">Muse</a>" in listed and ">Greenhouse</a>" in listed
+    assert ">Inbox</a>" in listed and ">Greenhouse</a>" in listed
 
 
 def test_a_role_is_in_the_list_of_its_country(
@@ -486,17 +486,17 @@ def test_the_tile_stays_once_there_were_jobs(db: Engine, github: GitHub, pull: P
     github.files["a.json"] = run("a", role())
     pull()
     page = client.get("/?profile=usa").text
-    assert "<span>From Muse</span> <b>1</b>" in page and "<span>Saved</span> <b>0</b>" in page
+    assert "<span>From inbox</span> <b>1</b>" in page and "<span>Saved</span> <b>0</b>" in page
     page = client.get("/?profile=usa&show=found").text
-    assert "<b>1</b> open job from Muse" in page and "From a board" not in page
+    assert "<b>1</b> open job from the inbox" in page and "From a board" not in page
     decide(db, profile_id(db), next(iter(found_ids(db))), "save", NOW)
     page = client.get("/?profile=usa").text
     labels = re.findall(r"<span>([^<]+)</span> <b>(\d+)</b>", page)
     assert [name for name, _ in labels] == [
-        "New today", "From Muse", "Saved", "Applied", "Interviews"
+        "New today", "From inbox", "Saved", "Applied", "Interviews"
     ]  # fmt: skip
-    assert dict(labels)["From Muse"] == "0" and dict(labels)["Saved"] == "1"
-    assert "No new jobs from Muse" in client.get("/?profile=usa&show=found").text
+    assert dict(labels)["From inbox"] == "0" and dict(labels)["Saved"] == "1"
+    assert "No new jobs from the inbox" in client.get("/?profile=usa&show=found").text
 
 
 def test_a_role_that_starts_closed_is_not_shown(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -972,7 +972,7 @@ def test_a_folder_that_is_not_there_does_not_stop_the_other(
 
 
 def seen_by(engine: Engine, user: str, profile: int, region: str | None = None) -> set[str]:
-    """The jobs under "From Muse", as this person's own requests see them."""
+    """The jobs under "From inbox", as this person's own requests see them."""
     with Session(engine) as s:
         user_id = s.scalars(select(User.id).where(User.name == user)).one()
     mine = engine_for(engine, user_id)

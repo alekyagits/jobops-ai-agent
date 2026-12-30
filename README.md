@@ -643,7 +643,7 @@ Every job has three more buttons, a heart, a tick and a cross in the list:
 - **Mark applied** moves it to applied in the tracker, and labels it good.
 
 **Show** lists the saved, applied or skipped jobs, whatever their age, and each choice can be
-undone. **From Muse** has the jobs of a [board check](#import-roles-from-a-board-check). Undo
+undone. **From inbox** has the jobs of a [board check](#import-roles-from-a-board-check). Undo
 also removes the label. After a click in the list, a message with **Undo** stays for a few seconds;
 for 10 minutes it can also take back an applied that was the first thing you did.
 
@@ -690,7 +690,7 @@ stage, and nothing changes until you click **Accept**.
 ## Import roles from a board check
 
 A board check outside JobOps can leave its roles as JSON files in a private GitHub repository. The
-worker reads new files every hour and lists the open roles under **From Muse**, until you save,
+worker reads new files every hour and lists the open roles under **From inbox**, until you save,
 apply to or skip them. The fit and the reason are on the job's page under **Board check**. A file
 can carry the text of each job, which is then used for its skills and score, unless a job board
 lists the job too. An import never changes a stage, a note or a resume. It is off until you set it

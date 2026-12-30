@@ -5,12 +5,12 @@
 
 A board check outside JobOps writes one JSON file per check to a private GitHub repository, in one
 folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and lists their
-roles under **From Muse** in that profile. The format is described in `SPEC.md` of that repository.
+roles under **From inbox** in that profile. The format is described in `SPEC.md` of that repository.
 
 ## Symptoms
 
 - You want to switch the import on.
-- Roles of the last check are missing under **From Muse**.
+- Roles of the last check are missing under **From inbox**.
 - The log has an error that starts with `ALERT inbox`.
 
 ## Switch it on
@@ -50,7 +50,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 
 | In the file | In JobOps |
 | --- | --- |
-| A new role, live or unverified | Listed under **From Muse**, until you save it, apply to it or skip it. Nothing is saved for you |
+| A new role, live or unverified | Listed under **From inbox**, until you save it, apply to it or skip it. Nothing is saved for you |
 | A role it knows | Its facts change. Your stage, notes and resumes never do |
 | `closed` | The posting closes. An application stays in the tracker |
 | `unverified`, for a role it knows | Nothing |
@@ -59,7 +59,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
   person of the folder sees it.
 - Everyone whose profile is named in `JOBOPS_INBOX_PROFILE` sees all the jobs, whatever folder they
   came from. What they save, apply to, skip and write stays their own.
-- Every page that shows the job names **Muse** as its source.
+- Every page that shows the job names **Inbox** as its source.
 - With a country chosen above the list, only its jobs show. A role whose places name none of the
   countries counts as in the country of its folder.
 - A posting that a job board lists too keeps the board's title, places and description.
@@ -107,7 +107,7 @@ GitHub.
 ## Verify
 
 `python -m jobops.ingest inbox` prints the counts of each new file, and then `nothing new` when you run
-it again. The roles are on the jobs page under **From Muse**.
+it again. The roles are on the jobs page under **From inbox**.
 
 ## Related
 

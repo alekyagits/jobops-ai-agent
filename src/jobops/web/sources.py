@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-#: Sources whose own name does not say where a job is from. The inbox is filled by Muse.
-SOURCE_NAMES = {"inbox": "Muse", "manual": "Added by you", "sitemap": "Company site"}
+#: Sources whose own name does not say where a job is from. The inbox is filled by a board check.
+SOURCE_NAMES = {"inbox": "Inbox", "manual": "Added by you", "sitemap": "Company site"}
 
 
 def source_text(sources: Iterable[str]) -> str:
-    """Where JobOps found a job, such as "Greenhouse, Muse"."""
+    """Where JobOps found a job, such as "Greenhouse, Inbox"."""
     return ", ".join(sorted(SOURCE_NAMES.get(name, name.capitalize()) for name in sources))

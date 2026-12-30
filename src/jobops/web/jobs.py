@@ -94,7 +94,7 @@ PART_LABELS = {
     "freshness": "Freshness",
 }
 SHOW_LABELS = {
-    "found": "From Muse",
+    "found": "From inbox",
     "saved": "Saved",
     "applied": "Applied",
     "interviewing": "Interviewing",
@@ -104,7 +104,7 @@ SORT_LABELS = {"newest": "Newest", "company": "Company A\u2013Z"}
 #: The tiles above the list: a name of JobCounts, its label, its icon, and the filter it stands for.
 TILES = (
     ("new", "New today", "spark", {"days": "1"}),
-    ("found", "From Muse", "bag", {"show": "found"}),
+    ("found", "From inbox", "bag", {"show": "found"}),
     ("saved", "Saved", "heart", {"show": "saved"}),
     ("applied", "Applied", "check", {"show": "applied"}),
     ("interviewing", "Interviews", "people", {"show": "interviewing"}),
@@ -525,7 +525,7 @@ def jobs_router(
         me: Visit, profile: ProfileChoice, values: Mapping[str, str], now: datetime
     ) -> list[Tile]:
         """A tile replaces the filters, so its list is as long as its number; the country and
-        the sort stay. "From Muse" is there for everybody who ever got such jobs."""
+        the sort stay. "From inbox" is there for everybody who ever got such jobs."""
         counts = job_counts(me.engine, profile.id, now, values.get("region"))
         stays = {k: v for k, v in values.items() if k in ("region", "sort")}
         filters = {k: v for k, v in values.items() if k not in stays}
