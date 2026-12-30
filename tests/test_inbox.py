@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from procrastinate.testing import InMemoryConnector
 from pydantic import ValidationError
-from sqlalchemy import Engine, delete, select, text
+from sqlalchemy import Engine, delete, select, text, update
 from sqlalchemy.orm import Session
 
 from jobops import inbox, ingest, worker
@@ -52,6 +52,7 @@ from jobops.postings.dedupe import store_postings
 from jobops.postings.lifecycle import close_missing
 from jobops.profiles import sync_profiles
 from jobops.retention import purge
+from jobops.scoring.ranking import JobFilter, ranked_jobs
 from jobops.settings import get_settings
 from jobops.users import engine_for
 from jobops.web.jobs import jobs_router
@@ -207,6 +208,18 @@ def stages(engine: Engine) -> dict[str, str]:
         return {title: state for title, state in rows}
 
 
+def found_ids(engine: Engine, profile: int | None = None) -> dict[int, str]:
+    """The list "Found for you"."""
+    wanted = JobFilter(show="found")
+    jobs = ranked_jobs(engine, profile or profile_id(engine), wanted, NOW, 1, 50).jobs
+    assert all(job.decision is None for job in jobs)
+    return {job.posting_id: job.title for job in jobs}
+
+
+def found(engine: Engine, profile: int | None = None) -> list[str]:
+    return sorted(found_ids(engine, profile).values())
+
+
 def snapshot(engine: Engine) -> list[str]:
     tables = (Posting, PostingSource, Application, ApplicationEvent, InboxRole, InboxRun, EvalLabel)
     with engine.connect() as conn:
@@ -222,14 +235,14 @@ def snapshot(engine: Engine) -> list[str]:
 # --- a good file ------------------------------------------------------------------------
 
 
-def test_a_new_role_is_saved_and_shown(db: Engine, github: GitHub, pull: Pull) -> None:
+def test_a_new_role_is_shown_and_not_saved(db: Engine, github: GitHub, pull: Pull) -> None:
     github.files["2026-12-28-morning.json"] = run("m", role())
     (result,) = pull()
     assert (result.run_id, result.problem, counts(result)) == ("m", None, (1, 1, 0, 0, 0))
     job = posting(db)
     assert (job.status, job.apply_url, job.experience_min) == ("new", URL, 3)
     assert job.locations == ["Austin, TX, United States"]
-    assert stages(db) == {"Site Reliability Engineer": "saved"}
+    assert (found(db), stages(db)) == (["Site Reliability Engineer"], {})
     with Session(db) as s:
         assert s.scalars(select(EvalLabel)).all() == []  # nobody judged it yet
         stored = s.scalars(select(InboxRun)).one()
@@ -247,6 +260,10 @@ def test_a_new_role_is_saved_and_shown(db: Engine, github: GitHub, pull: Pull) -
         assert "USD 100,000 to 120,000 per year" in page
         assert "Sponsorship: Not stated" in page
     assert "Added by you" not in card
+    assert "Site Reliability Engineer" in client.get("/?profile=usa&show=found").text
+    assert "No saved jobs yet" in client.get("/?profile=usa&show=saved").text
+    assert "Site Reliability Engineer" not in client.get("/tracker?profile=usa").text
+    decide(db, profile_id(db), job.id, "save", NOW)
     tracker = client.get("/tracker?profile=usa").text
     assert "Site Reliability Engineer" in tracker and "In band" in tracker
     assert "In band" in client.get("/tracker?profile=usa&view=board").text
@@ -257,6 +274,8 @@ def test_every_page_says_where_a_job_is_from(db: Engine, github: GitHub, pull: P
     store_postings(db, [board_job(external_id="R-1", **same)])
     github.files["a.json"] = run("a", role(), role(title="DevOps Engineer", req_id="R-2"))
     pull()
+    with Session(db) as s:
+        ids = dict(s.execute(select(Posting.title, Posting.id)).all())
     app = FastAPI()
     app.include_router(jobs_router(db, clock=lambda: NOW))
     client = TestClient(app, base_url="http://127.0.0.1")
@@ -268,14 +287,15 @@ def test_every_page_says_where_a_job_is_from(db: Engine, github: GitHub, pull: P
         return re.findall(r"Found on: </span>([^<]*)<", page.text)
 
     both, muse = "Greenhouse, Muse", "Muse"
+    assert sorted(shown("/?profile=usa&show=found")) == [both, muse]
+    for job in ids.values():
+        decide(db, profile_id(db), job, "save", NOW)
     for path in (
         "/?profile=usa&show=saved",
         "/tracker?profile=usa",
         "/tracker?profile=usa&view=board",
     ):
         assert sorted(shown(path)) == [both, muse], path
-    with Session(db) as s:
-        ids = dict(s.execute(select(Posting.title, Posting.id)).all())
     for title, source in {"Site Reliability Engineer": both, "DevOps Engineer": muse}.items():
         assert shown(f"/jobs/{ids[title]}?profile=usa") == [source]
         assert f"· {source}</p>" in client.get(f"/jobs/{ids[title]}/drawer?profile=usa").text
@@ -387,22 +407,65 @@ def test_unverified_changes_nothing(db: Engine, github: GitHub, pull: Pull) -> N
     assert posting(db).status == "new"
 
 
-@pytest.mark.parametrize("action", ["undo", "skip"])
-def test_a_job_taken_out_is_not_saved_again(
+@pytest.mark.parametrize("action", ["save", "applied", "skip"])
+def test_a_decided_job_leaves_the_list_for_good(
     db: Engine, github: GitHub, pull: Pull, action: Any
 ) -> None:
     github.files["a.json"] = run("a", role())
     pull()
     assert decide(db, profile_id(db), posting(db).id, action, NOW)
+    before = stages(db)
+    assert found(db) == []
     github.files["b.json"] = run("b", role(notes="x"), at="2026-12-28T19:33:00-06:00")
     pull()
-    assert stages(db) == {}
+    assert (found(db), stages(db)) == ([], before)
 
 
-def test_a_role_that_starts_closed_is_not_saved(db: Engine, github: GitHub, pull: Pull) -> None:
+@pytest.mark.parametrize("action", ["save", "skip"])
+def test_undo_puts_a_job_back_in_the_list(
+    db: Engine, github: GitHub, pull: Pull, action: Any
+) -> None:
+    github.files["a.json"] = run("a", role())
+    pull()
+    for step in (action, "undo"):
+        assert decide(db, profile_id(db), posting(db).id, step, NOW)
+    assert (found(db), stages(db)) == (["Site Reliability Engineer"], {})
+
+
+def test_the_list_has_old_jobs_and_no_closed_ones(db: Engine, github: GitHub, pull: Pull) -> None:
+    github.files["a.json"] = run("a", role(), role(title="Second", req_id="R-2"))
+    pull()
+    with Session(db) as s:
+        s.execute(update(Posting).values(posted_at=datetime(2026, 1, 1, tzinfo=UTC)))
+        s.commit()
+    assert sorted(found(db)) == ["Second", "Site Reliability Engineer"]
+    github.files["b.json"] = run("b", role(status="closed"), at="2026-12-28T19:33:00-06:00")
+    pull()
+    assert found(db) == ["Second"]
+
+
+def test_the_tile_is_there_while_jobs_wait(db: Engine, github: GitHub, pull: Pull) -> None:
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    client = TestClient(app, base_url="http://127.0.0.1")
+    assert "tile-found" not in client.get("/?profile=usa").text
+    store_postings(db, [board_job(external_id="R-5", title="From a board")])
+    github.files["a.json"] = run("a", role())
+    pull()
+    page = client.get("/?profile=usa").text
+    assert "<span>Found for you</span> <b>1</b>" in page and "<span>Saved</span> <b>0</b>" in page
+    page = client.get("/?profile=usa&show=found").text
+    assert "<b>1</b> open job found for you" in page and "From a board" not in page
+    decide(db, profile_id(db), next(iter(found_ids(db))), "save", NOW)
+    page = client.get("/?profile=usa").text
+    assert "tile-found" not in page and "<span>Saved</span> <b>1</b>" in page
+    assert "Nothing new for you" in client.get("/?profile=usa&show=found").text
+
+
+def test_a_role_that_starts_closed_is_not_shown(db: Engine, github: GitHub, pull: Pull) -> None:
     github.files["a.json"] = run("a", role(status="closed"))
     assert counts(pull()[0]) == (1, 1, 0, 0, 0)
-    assert (posting(db).status, stages(db)) == ("closed", {})
+    assert (posting(db).status, found(db), stages(db)) == ("closed", [], {})
 
 
 # --- jobs that JobOps knows already -----------------------------------------------------
@@ -429,7 +492,7 @@ def test_a_role_joins_the_boards_posting(db: Engine, github: GitHub, pull: Pull)
     pull()
     job = posting(db)
     assert (job.title, job.skills, job.experience_min) == ("SRE, Platform", ["Go"], None)
-    assert stages(db) == {"SRE, Platform": "saved"}
+    assert found(db) == ["SRE, Platform"]
     closed = role(status="closed")
     github.files["b.json"] = run("b", closed, at="2026-12-28T19:33:00-06:00")
     pull()
@@ -442,7 +505,7 @@ def test_the_number_of_another_company_is_not_the_same_job(
     store_postings(db, [board_job(company="Other")])
     github.files["a.json"] = run("a", role())
     pull()
-    assert stages(db) == {"Site Reliability Engineer": "saved"}
+    assert found(db) == ["Site Reliability Engineer"]
 
 
 def test_one_of_two_roles_with_one_posting_closes(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -677,7 +740,7 @@ def test_a_bad_role_is_skipped_and_the_others_count(
     (result,) = pull()
     assert counts(result) == (3, 1, 0, 0, 2)
     assert result.problems[0].startswith(f"role 1: {next(iter(bad))}")
-    assert stages(db) == {"Good": "saved"}
+    assert found(db) == ["Good"]
 
 
 def test_missing_optional_fields_are_empty(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -727,7 +790,7 @@ def test_bad_files_do_not_stop_the_next(
     assert sum(r.problem is not None for r in results.values()) == 4
     alerts = [r for r in caplog.records if getattr(r, "alert", None) == "inbox"]
     assert len(alerts) == 4 and all(r.levelno == logging.ERROR for r in alerts)
-    assert stages(db) == {"Site Reliability Engineer": "saved"}
+    assert found(db) == ["Site Reliability Engineer"]
 
     assert pull() == []  # rejected files are not read every hour
     github.files["broken.json"] = run("mended", role(req_id="R-5", title="Mended"))
@@ -745,7 +808,7 @@ def test_a_run_id_counts_once(db: Engine, github: GitHub, pull: Pull) -> None:
     github.files["a.json"] = run("a", role())
     github.files["copy.json"] = run("a", role(title="Other", req_id="R-7"))
     assert [r.problem is None for r in pull()] == [True, False]
-    assert stages(db) == {"Site Reliability Engineer": "saved"}
+    assert found(db) == ["Site Reliability Engineer"]
 
 
 def test_a_file_that_was_not_read_is_tried_again(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -820,17 +883,6 @@ def two(db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[in
     return ids["usa"], ids["bela-in"]
 
 
-def tracked(engine: Engine, profile: int) -> list[str]:
-    with Session(engine) as s:
-        query = (
-            select(Posting.title)
-            .join(Application, Application.posting_id == Posting.id)
-            .where(Application.profile_id == profile)
-            .order_by(Posting.title)
-        )
-        return list(s.scalars(query))
-
-
 def test_each_folder_goes_to_its_own_profile(
     db: Engine, github: GitHub, pull: Pull, two: tuple[int, int]
 ) -> None:
@@ -843,8 +895,8 @@ def test_each_folder_goes_to_its_own_profile(
         "runs-usa/a.json": 2,
         "runs-india/india-a.json": 2,
     }
-    assert tracked(db, usa) == ["In both", "Site Reliability Engineer"]
-    assert tracked(db, india) == ["In both", "Other"]
+    assert found(db, usa) == ["In both", "Site Reliability Engineer"]
+    assert found(db, india) == ["In both", "Other"]
     with Session(db) as s:
         users = dict(s.execute(select(User.name, User.id)).all())
     for name, hidden in (("owner", "Other"), ("bela", "Site Reliability Engineer")):
@@ -861,7 +913,7 @@ def test_a_file_in_the_wrong_folder_is_rejected(
     github.files["b.json"] = run("b", role(), profile="india")
     github.files["c.json"] = run("c", role(), profile="bela-in")
     assert ["another profile than its folder" in (r.problem or "") for r in pull()] == [True] * 3
-    assert tracked(db, two[0]) == tracked(db, two[1]) == []
+    assert found(db, two[0]) == found(db, two[1]) == []
 
 
 def test_a_folder_that_is_not_there_does_not_stop_the_other(
@@ -879,7 +931,7 @@ def test_a_folder_that_is_not_there_does_not_stop_the_other(
     assert (gone.path, gone.problem) == ("runs-gone", "GitHub answered HTTP 404")
     assert nobody.path == "runs-nobody" and "no profile" in (nobody.problem or "")
     assert counts(good) == (1, 1, 0, 0, 0)
-    assert tracked(db, two[1]) == ["Site Reliability Engineer"]
+    assert found(db, two[1]) == ["Site Reliability Engineer"]
     assert sum(getattr(r, "alert", None) == "inbox" for r in caplog.records) == 2
 
 
@@ -910,7 +962,7 @@ def test_another_link_to_a_job_is_the_same_job(db: Engine, github: GitHub, pull:
     with Session(db) as s:
         known = s.scalars(select(InboxRole)).one()
         assert (known.req_id, known.official_url, known.notes) == ("R-1", URL, "seen again")
-        assert len(s.scalars(select(Application)).all()) == 1
+    assert len(found(db)) == 1
 
 
 def test_the_same_title_elsewhere_is_another_job(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -930,17 +982,17 @@ def test_a_copy_of_a_boards_job_is_that_job(db: Engine, github: GitHub, pull: Pu
     assert stages(db) == {"Site Reliability Engineer": "applied"}
 
 
-def test_a_job_taken_out_stays_out_under_another_number(
+def test_a_skipped_job_stays_out_under_another_number(
     db: Engine, github: GitHub, pull: Pull
 ) -> None:
     github.files["a.json"] = run("a", role())
     pull()
-    decide(db, profile_id(db), posting(db).id, "undo", NOW)
-    assert stages(db) == {}
+    decide(db, profile_id(db), posting(db).id, "skip", NOW)
+    assert found(db) == []
     second = role(req_id="R-2", official_url=URL + "2")
     github.files["b.json"] = run("b", second, at=EVENING)
     assert counts(pull()[0]) == (1, 1, 0, 0, 0)
-    assert stages(db) == {}
+    assert found(db) == []
 
 
 @pytest.mark.parametrize("missing", ["ENABLED", "TOKEN", "REPO"])

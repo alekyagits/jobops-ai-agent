@@ -756,7 +756,7 @@ html:has(.drawer[open]) { overflow: hidden; }
 
 /* Numbers above the list; each one is a filter */
 
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+.stats { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: var(--space-3); margin-bottom: var(--space-4); }
 
 .stats a {
   display: grid;
@@ -776,7 +776,19 @@ html:has(.drawer[open]) { overflow: hidden; }
 .stats [aria-current] { border-color: var(--tile); box-shadow: inset 0 0 0 1px var(--tile); }
 .stats span { color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .stats b { font-size: 1.5rem; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+@media (min-width: 48.01rem) and (max-width: 910px) { /* the words need the room */
+  .stats a { grid-template-columns: minmax(0, 1fr); }
+  .stats .icon { display: none; }
+}
+@media (max-width: 48rem) {
+  .stats { grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
+  .stats a { column-gap: var(--space-2); padding: var(--space-3); }
+  .stats a:last-child:nth-child(odd) { grid-column: 1 / -1; } /* five of them: no gap at the end */
+  .stats .icon { width: 2.25rem; height: 2.25rem; padding: 0.5rem; }
+}
+
 .tile-new { --tile-bg: light-dark(#e1f5ee, #04342c); --tile: light-dark(#0f766e, #5fd3b8); }
+.tile-found { --tile-bg: light-dark(#faeeda, #412402); --tile: light-dark(#854f0b, #fac775); }
 .tile-saved { --tile-bg: light-dark(#fbeaf0, #4b1528); --tile: light-dark(#a83260, #f29bbd); }
 .tile-applied { --tile-bg: light-dark(#e6f1fb, #042c53); --tile: light-dark(#185fa5, #85b7eb); }
 .tile-interviewing { --tile-bg: light-dark(#eeedfe, #26215c); --tile: light-dark(#534ab7, #afa9ec); }
@@ -1378,9 +1390,6 @@ summary::marker { color: var(--muted); }
   /* one line that scrolls sideways, or the jobs start far down */
   .filters { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 9rem; padding: var(--space-3); overflow-x: auto; }
   .picks ul { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(85%, 17rem); margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4) var(--space-3); overflow-x: auto; }
-  .stats a { column-gap: var(--space-2); padding: var(--space-3); }
-  .stats .icon { width: 2.25rem; height: 2.25rem; padding: 0.5rem; }
-  .stats { grid-template-columns: 1fr 1fr; }
   .info { flex-basis: 10rem; }
   .job .actions { flex: 1 0 100%; flex-direction: row; }
   .job .initial { display: none; } /* the name says it, and the text needs the room */

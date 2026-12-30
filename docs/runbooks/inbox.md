@@ -4,13 +4,13 @@
 - **Last checked:** 2026-12-30 (JOB-155)
 
 A board check outside JobOps writes one JSON file per check to a private GitHub repository, in one
-folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and puts their
-roles in the tracker of that profile. The format is described in `SPEC.md` of that repository.
+folder per profile: `runs-usa/` for the profile `usa`. JobOps reads the new files and lists their
+roles under **Found for you** in that profile. The format is described in `SPEC.md` of that repository.
 
 ## Symptoms
 
 - You want to switch the import on.
-- Roles of the last check are missing in the tracker.
+- Roles of the last check are missing under **Found for you**.
 - The log has an error that starts with `ALERT inbox`.
 
 ## Switch it on
@@ -50,7 +50,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 
 | In the file | In JobOps |
 | --- | --- |
-| A new role, live or unverified | Saved in the tracker, once. A job you skipped or took out stays out |
+| A new role, live or unverified | Listed under **Found for you**, until you save it, apply to it or skip it. Nothing is saved for you |
 | A role it knows | Its facts change. Your stage, notes and resumes never do |
 | `closed` | The posting closes. An application stays in the tracker |
 | `unverified`, for a role it knows | Nothing |
@@ -64,7 +64,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
   lists has none, its score and a tailored resume rest on little more than the title.
 - Without a `req_id`, a role is known by its link and title. Another title is another role.
 - Other sites list the same job under other links. Without a `req_id`, the same company, title and
-  places are the same job, with one entry in the tracker. The company's own number and link win.
+  places are the same job, listed once. The company's own number and link win.
 - A file may have 5 MiB and 500 roles. A larger one is rejected.
 
 ## Check
@@ -102,7 +102,7 @@ GitHub.
 ## Verify
 
 `python -m jobops.ingest inbox` prints the counts of each new file, and then `nothing new` when you run
-it again. The roles are in the tracker under **Saved**.
+it again. The roles are on the jobs page under **Found for you**.
 
 ## Related
 
