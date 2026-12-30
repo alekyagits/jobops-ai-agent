@@ -123,6 +123,8 @@ test:
 browser:
   extends: .postgres
   script:
+    # Playwright brings its own Node.js, which needs libatomic; the slim image lacks it
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends libatomic1 >/dev/null
     - uv run playwright install --with-deps chromium-headless-shell
     - >-
       uv run pytest -m browser tests/browser

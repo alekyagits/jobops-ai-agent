@@ -8,7 +8,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -110,8 +109,9 @@ def bela(page: Page, address: str, engine: Engine) -> Iterator[Person]:
     errors: list[str] = []
 
     def said(message: ConsoleMessage) -> None:
-        # Chrome also reports each refused form; the tests check those answers themselves
-        if message.type == "error" and not re.search(r"status of 4\d\d", message.text):
+        # Chrome also reports a refused form (400), which the tests check themselves. A script
+        # that is missing (404) is an error
+        if message.type == "error" and "status of 400" not in message.text:
             errors.append(message.text)
 
     def broke(error: Error) -> None:

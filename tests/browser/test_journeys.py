@@ -23,7 +23,7 @@ def test_signing_in_takes_a_password_and_a_code(bela: Person) -> None:
     expect(page.get_by_role("heading", name="Sign in to JobOps")).to_be_visible()
 
     bela.give_password("not the password")
-    expect(page.get_by_role("alert")).to_be_visible()
+    expect(page.get_by_role("alert")).to_contain_text("password is wrong")
 
     bela.give_password()
     codes = bela.connect_app()

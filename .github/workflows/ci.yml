@@ -161,6 +161,8 @@ jobs:
           path: /tmp/uv-cache
           key: uv-${{ hashFiles('uv.lock') }}
       - run: uv sync --frozen
+      # Playwright brings its own Node.js, which needs libatomic; the slim image lacks it
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends libatomic1 >/dev/null
       - run: uv run playwright install --with-deps chromium-headless-shell
       - run: >-
           uv run pytest -m browser tests/browser
