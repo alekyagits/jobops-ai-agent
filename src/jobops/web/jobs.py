@@ -524,8 +524,9 @@ def jobs_router(
     def tiles(
         me: Visit, profile: ProfileChoice, values: Mapping[str, str], now: datetime
     ) -> list[Tile]:
-        """A tile replaces the filters, so its list is as long as its number; the country and
-        the sort stay. "From inbox" is there for everybody who ever got such jobs."""
+        """A tile replaces the filters, so its list has as many jobs as its number, with those
+        that were skipped and are not shown; the country and the sort stay. "From inbox" is
+        there for everybody who ever got such jobs."""
         counts = job_counts(me.engine, profile.id, now, values.get("region"))
         stays = {k: v for k, v in values.items() if k in ("region", "sort")}
         filters = {k: v for k, v in values.items() if k not in stays}

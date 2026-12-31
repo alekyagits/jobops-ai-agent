@@ -212,7 +212,6 @@ def found_ids(engine: Engine, profile: int | None = None) -> dict[int, str]:
     """The list "From inbox"."""
     wanted = JobFilter(show="found")
     jobs = ranked_jobs(engine, profile or profile_id(engine), wanted, NOW, 1, 50).jobs
-    assert all(job.decision is None for job in jobs)
     return {job.posting_id: job.title for job in jobs}
 
 
@@ -441,17 +440,18 @@ def test_unverified_changes_nothing(db: Engine, github: GitHub, pull: Pull) -> N
 
 
 @pytest.mark.parametrize("action", ["save", "applied", "skip"])
-def test_a_decided_job_leaves_the_list_for_good(
+def test_a_new_file_keeps_what_was_decided(
     db: Engine, github: GitHub, pull: Pull, action: Any
 ) -> None:
     github.files["a.json"] = run("a", role())
     pull()
     assert decide(db, profile_id(db), posting(db).id, action, NOW)
     before = stages(db)
-    assert found(db) == []
+    listed = [] if action == "skip" else ["Site Reliability Engineer"]
+    assert found(db) == listed
     github.files["b.json"] = run("b", role(notes="x"), at="2026-12-28T19:33:00-06:00")
     pull()
-    assert (found(db), stages(db)) == ([], before)
+    assert (found(db), stages(db)) == (listed, before)
 
 
 @pytest.mark.parametrize("action", ["save", "skip"])
@@ -495,8 +495,29 @@ def test_the_tile_stays_once_there_were_jobs(db: Engine, github: GitHub, pull: P
     assert [name for name, _ in labels] == [
         "New today", "From inbox", "Saved", "Applied", "Interviews"
     ]  # fmt: skip
-    assert dict(labels)["From inbox"] == "0" and dict(labels)["Saved"] == "1"
-    assert "No new jobs from the inbox" in client.get("/?profile=usa&show=found").text
+    assert dict(labels)["From inbox"] == "1" and dict(labels)["Saved"] == "1"
+    with Session(db) as s:
+        s.execute(update(Posting).values(status="closed"))
+        s.commit()
+    assert "<span>From inbox</span> <b>0</b>" in client.get("/?profile=usa").text
+    assert "No open jobs from the inbox" in client.get("/?profile=usa&show=found").text
+
+
+def test_a_skipped_job_counts_and_is_not_shown(db: Engine, github: GitHub, pull: Pull) -> None:
+    app = FastAPI()
+    app.include_router(jobs_router(db, clock=lambda: NOW))
+    client = TestClient(app, base_url="http://127.0.0.1")
+    github.files["a.json"] = run("a", role(), role(title="Second", req_id="R-2"))
+    pull()
+    first, second = found_ids(db)
+    decide(db, profile_id(db), first, "skip", NOW)
+    page = client.get("/?profile=usa&show=found").text
+    assert "<b>2</b> open jobs from the inbox" in page and "1 skipped, not shown" in page
+    assert f'id="job-{second}"' in page and f'id="job-{first}"' not in page
+    decide(db, profile_id(db), second, "skip", NOW)
+    page = client.get("/?profile=usa").text
+    assert "<span>From inbox</span> <b>2</b>" in page
+    assert "You skipped all 2 of these jobs" in page
 
 
 def test_a_role_that_starts_closed_is_not_shown(db: Engine, github: GitHub, pull: Pull) -> None:
@@ -977,7 +998,7 @@ def seen_by(engine: Engine, user: str, profile: int, region: str | None = None) 
         user_id = s.scalars(select(User.id).where(User.name == user)).one()
     mine = engine_for(engine, user_id)
     page = ranked_jobs(mine, profile, JobFilter(show="found", region=region), NOW, 1, 50)
-    assert job_counts(mine, profile, NOW, region).found == len(page.jobs)
+    assert job_counts(mine, profile, NOW, region).found == len(page.jobs) + page.hidden
     return {job.title for job in page.jobs}
 
 
@@ -1014,8 +1035,16 @@ def test_what_one_person_does_is_not_shared(db: Engine, shared: tuple[int, int])
         jobs = {p.title: p.id for p in s.scalars(select(Posting))}
     decide(db, usa, jobs["American"], "save", NOW)
     decide(db, usa, jobs["Indian"], "skip", NOW)
-    assert seen_by(db, "owner", usa) == set()
+    assert seen_by(db, "owner", usa) == {"American"}  # still an open job
     assert seen_by(db, "bela", bela) == {"American", "Indian"}
+    for region in (None, "us", "india"):  # and the numbers are the same for both (JOB-163)
+        one, two = (job_counts(db, profile, NOW, region) for profile in shared)
+        assert (one.new, one.found) == (two.new, two.found)
+        one, two = (
+            ranked_jobs(db, profile, JobFilter(region=region), NOW, 1, 50) for profile in shared
+        )
+        assert (one.total, one.matching) == (two.total, two.matching)
+    assert job_counts(db, usa, NOW).saved == 1 and job_counts(db, bela, NOW).saved == 0
     with Session(db) as s:
         theirs = select(Application.id).where(Application.profile_id == bela)
         assert s.scalars(theirs).all() == []

@@ -5,7 +5,7 @@
   {% if search.skills %}
   <p class="count"><b>{{ result.matching }}</b> {{ "job matches" if result.matching == 1 else "jobs match" }} {{ search.skills | join(" or " if search.match else " + ") }}
   {%- else %}
-  <p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show and show != "found" %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if show == "found" %} from the inbox{% elif not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}{% if result.related %} · {{ result.matching - result.related }} for this role, then {{ result.related }} related{% endif %}</p>
+  <p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show and show != "found" %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if show == "found" %} from the inbox{% elif not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}{% if result.related %} · {{ result.matching - result.related }} for this role, then {{ result.related }} related{% endif %}{% if result.hidden %} · {{ result.hidden }} skipped, not shown{% endif %}</p>
   {% if chips %}
   <div class="active">
     <span>Filters:</span>
@@ -37,6 +37,8 @@
   {% if result.page < result.pages %}<a href="{{ url(result.page + 1) }}" hx-get="{{ url(result.page + 1) }}" rel="next">Next</a>{% endif %}
 </nav>
 {% endif %}
+{% elif result.hidden %}
+<p class="empty">You skipped {{ "this job" if result.hidden == 1 else "all " ~ result.hidden ~ " of these jobs" }}. To see skipped jobs again, choose Skipped under Show.</p>
 {% elif search.skills %}
 <div class="empty no-skills" hx-target="#results" hx-indicator="#results" hx-sync="#filters:replace">
   <p>{% if search.skills | length == 1 %}No jobs need this skill{% elif search.match %}No jobs need any of these skills{% else %}No jobs need all of these skills{% endif %}{% if chips or show %} with your other filters{% endif %}</p>
@@ -46,7 +48,7 @@
 {% elif result.total %}
 <p class="empty">None of the {{ result.total }} {{ show if show and show != 'found' else 'open' }} jobs match these filters. Set one of them back to any, or clear them all.</p>
 {% elif show == "found" %}
-<p class="empty">No new jobs from the inbox. Those of the next check appear here until you save, apply to or skip them.</p>
+<p class="empty">No open jobs from the inbox. Those of the next check appear here.</p>
 {% elif show == "interviewing" %}
 <p class="empty">No interviews yet. When a company replies, move the job to interviewing in the <a href="{{ tracker_url }}">Tracker</a>.</p>
 {% elif show %}
