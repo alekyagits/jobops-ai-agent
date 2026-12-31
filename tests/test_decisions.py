@@ -208,6 +208,49 @@ def test_skip_in_the_list_leaves_an_undo_line(db: Engine, client: TestClient) ->
     assert buttons(back.text) == ["Tailor resume", "Save", "Mark applied", "Skip this job"]
 
 
+def test_an_applied_job_leaves_the_list(db: Engine, client: TestClient) -> None:
+    _, posting = ids(db)
+    row = client.post(f"/jobs/{posting}/applied?view=row", headers=HTMX).text
+    assert row.strip().startswith('<li class="skipped"')  # one line, until the list loads again
+    assert "Applied" in row and f"/jobs/{posting}/save?" in row
+    html = client.get("/").text
+    assert titles(html) == [BACKEND]
+    assert "<b>2</b> open jobs " in html and "1 applied, not shown" in html
+    for address in ("/?sort=newest", "/?mode=unknown", "/?days=30", "/?page=2", "/?score=50"):
+        assert SRE not in titles(client.get(address).text)
+    assert titles(client.get("/?show=applied").text) == [SRE]
+    client.post(f"/jobs/{posting}/save?view=card", headers=HTMX)  # not applied yet
+    html = client.get("/").text
+    assert sorted(titles(html)) == sorted([BACKEND, SRE]) and "not shown" not in html
+
+
+@pytest.mark.parametrize("stage", ["interviewing", "offer", "rejected", "withdrawn"])
+def test_a_job_at_a_later_stage_stays_out_of_the_list(
+    db: Engine, client: TestClient, stage: str
+) -> None:
+    decide(db, *ids(db), "applied", NOW)
+    set_stage(db, stage)
+    assert titles(client.get("/").text) == [BACKEND]
+    assert titles(client.get("/?show=applied").text) == [SRE]
+
+
+def test_the_list_says_why_it_is_empty(db: Engine, client: TestClient) -> None:
+    profile, posting = ids(db)
+    with Session(db) as s:
+        other = s.scalars(select(Posting.id).where(Posting.title == BACKEND)).one()
+    decide(db, profile, posting, "applied", NOW)
+    decide(db, profile, other, "applied", NOW)
+    assert "You already applied to all 2 of these jobs" in client.get("/").text
+    set_stage(db, "applied")
+    with Session(db) as s:
+        s.execute(delete(Application).where(Application.posting_id == other))
+        s.commit()
+    decide(db, profile, other, "skip", NOW)
+    html = client.get("/").text
+    assert "1 applied and 1 skipped, not shown" in html
+    assert "You already applied to or skipped all 2 of these jobs" in html
+
+
 def toast(html: str) -> tuple[str, str | None]:
     """The message after a click, and the action its Undo asks for."""
     part = html[html.index('hx-swap-oob="innerHTML:#toast"') :]
@@ -337,7 +380,8 @@ def test_the_tiles_count_what_their_filter_shows(db: Engine, client: TestClient)
         assert "sort=newest" in url
         assert "city=" not in url  # a tile replaces the other filters
         page = client.get(url.replace("&amp;", "&")).text
-        assert len(titles(page)) == count
+        away = re.search(r"(\d+) applied, not shown", page)  # it counts, and the list says so
+        assert len(titles(page)) + (int(away[1]) if away else 0) == count
         assert page.count('aria-current="true"') == 1
 
 

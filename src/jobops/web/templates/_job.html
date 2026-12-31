@@ -1,7 +1,7 @@
 {% from "_icon.html" import icon %}
 {% set view = "row" %}
 {% set id = job.posting_id %}
-{% if job.decision == "skipped" and show != "skipped" %}
+{% if job.decision == "skipped" and show != "skipped" or job.done and show in (none, "found") %}
 <li class="skipped" id="job-{{ id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
   <span>{{ job.title }}, {{ job.company }}</span>
   {% include "_row_actions.html" %}
