@@ -259,12 +259,12 @@ def test_suggestions_count_the_jobs_the_list_shows(db: Engine, client: TestClien
         profile = s.scalars(select(Profile.id)).one()
         both = s.scalars(select(Posting.id).where(Posting.title == BOTH)).one()
     decide(db, profile, both, "skip", NOW)
-    assert jobs() == 1
+    assert jobs() == 2  # the list counts a skipped job too
     with Session(db) as s:
         old = NOW - timedelta(days=61)
         s.execute(update(Posting).where(Posting.title == TERRAFORM).values(posted_at=old))
         s.commit()
-    assert jobs() == 0
+    assert jobs() == 1
 
 
 def test_suggestions_are_for_this_computer_only(client: TestClient) -> None:

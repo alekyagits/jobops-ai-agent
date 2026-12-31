@@ -5,8 +5,11 @@ with the same weights. Filters hide postings, they never change a score.
 
 Skipped postings are left out. The saved, applied and skipped views show everything with
 that decision, however old and even when closed (JOB-47). "Applied" includes every later
-stage; "interviewing" is that stage alone. "Found" has the open jobs of the board check that
-nothing was decided about yet, however old (JOB-158).
+stage; "interviewing" is that stage alone. "Found" has the open jobs of the board check, however
+old (JOB-158).
+
+How many jobs there are depends on the country, never on what one person did (JOB-163): the
+skipped ones are not shown, but they count, and ``JobPage.hidden`` says how many they are.
 """
 
 from __future__ import annotations
@@ -88,7 +91,7 @@ class JobFilter:
     experience: int | Literal["unknown"] | None = None  # years a person has, or not stated
     min_score: int | None = None
     max_age_days: int | None = None
-    show: Show | None = None  # None: recent open postings that are not skipped
+    show: Show | None = None  # None: recent open postings
     sort: Sort | None = None  # None: best score first
     skills: tuple[str, ...] = ()  # names in job_skills, each once
     match: Match = "all"  # "any": one is enough, and the most matches come first
@@ -119,7 +122,8 @@ class JobPage:
     jobs: tuple[RankedJob, ...]
     page: int  # from 1; the last page when a later one was asked for
     pages: int
-    matching: int
+    matching: int  # with the hidden ones
+    hidden: int  # of those, skipped and not shown
     related: int  # how many of those are only close to the role
     total: int  # postings in this view, before filters
     max_age_days: int  # older postings are left out
@@ -127,10 +131,11 @@ class JobPage:
 
 @dataclass(frozen=True)
 class JobCounts:
-    """How many jobs a view has, without other filters."""
+    """How many jobs a view has, without other filters. The first two are the same for everyone
+    who sees these jobs; the others are the person's own."""
 
-    new: int  # posted in the last 24 hours, open and not skipped
-    found: int  # by the board check, open and not decided on
+    new: int  # posted in the last 24 hours and open
+    found: int  # by the board check, open
     saved: int
     applied: int  # and every later stage
     interviewing: int
@@ -172,8 +177,8 @@ def _in_regions(s: Session, profile_id: int, region: str | None) -> ColumnElemen
 def job_counts(
     engine: Engine, profile_id: int, now: datetime, region: str | None = None
 ) -> JobCounts:
-    """The numbers above the list. Each equals what ``ranked_jobs`` finds for that view."""
-    new = is_listed(now) & ~is_skipped(profile_id) & (posted() >= now - timedelta(days=1))
+    """The numbers above the list. Each equals ``matching`` of ``ranked_jobs`` for that view."""
+    new = is_listed(now) & (posted() >= now - timedelta(days=1))
     with Session(engine) as s:
         new &= _in_regions(s, profile_id, region)
         here = not_elsewhere(region) if region is not None else true()
@@ -201,17 +206,12 @@ def _from_inbox(profile_id: int) -> Exists:
 
 
 def _is_found(profile_id: int) -> ColumnElement[bool]:
-    """For a query joined with ``Application``: an open job of the board check (JOB-158) that the
-    person has not decided on. The check looked at it lately, so its age does not matter."""
+    """An open job of the board check (JOB-158), whatever the person decided. The check looked at
+    it lately, so its age does not matter."""
     reported = _from_inbox(profile_id).where(
         PostingSource.posting_id == Posting.id, PostingSource.missed_runs < MISSES_TO_CLOSE
     )
-    return and_(
-        reported.correlate(Posting),
-        Posting.status != "closed",
-        Application.id.is_(None),
-        ~is_skipped(profile_id),
-    )
+    return and_(reported.correlate(Posting), Posting.status != "closed")
 
 
 def skill_counts(
@@ -231,7 +231,6 @@ def skill_counts(
                 JobSkill.skill.in_(skills),
                 Prescore.profile_id == profile_id,
                 is_listed(now),
-                ~is_skipped(profile_id),
                 _in_regions(s, profile_id, region),
             )
             .group_by(JobSkill.skill)
@@ -252,7 +251,7 @@ def ranked_jobs(
     in_view: ColumnElement[bool]
     match wanted.show:
         case None:
-            in_view = is_listed(now) & ~skipped
+            in_view = is_listed(now)
         case "skipped":
             in_view = skipped
         case "found":
@@ -356,6 +355,9 @@ def ranked_jobs(
         related = [r for r in rows if fit[r.title] == "related"]
         rows = [r for r in rows if fit[r.title] == "exact"] + related
     close = {r.id for r in related}
+    matching = len(rows)
+    if wanted.show in (None, "found"):
+        rows = [r for r in rows if r.decision != "skipped"]
 
     pages = max(1, -(-len(rows) // size))
     page = min(max(1, page), pages)
@@ -386,7 +388,8 @@ def ranked_jobs(
         ),
         page=page,
         pages=pages,
-        matching=len(rows),
+        matching=matching,
+        hidden=matching - len(rows),
         related=len(related),
         total=total or 0,
         max_age_days=max_age_days(),

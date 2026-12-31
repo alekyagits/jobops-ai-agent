@@ -50,7 +50,7 @@ Outside the containers it is `make inbox DRY=1` and `make inbox`.
 
 | In the file | In JobOps |
 | --- | --- |
-| A new role, live or unverified | Listed under **From inbox**, until you save it, apply to it or skip it. Nothing is saved for you |
+| A new role, live or unverified | Listed under **From inbox** until it closes. Its number is the same for everyone and depends only on the India/USA switch; jobs you skip count but are not shown. Nothing is saved for you |
 | A role it knows | Its facts change. Your stage, notes and resumes never do |
 | `closed` | The posting closes. An application stays in the tracker |
 | `unverified`, for a role it knows | Nothing |
