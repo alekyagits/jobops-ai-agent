@@ -3,13 +3,13 @@
 The final score is the agent score when there is one, else the pre-score; both are 0-100
 with the same weights. Filters hide postings, they never change a score.
 
-Skipped postings are left out. The saved, applied and skipped views show everything with
-that decision, however old and even when closed (JOB-47). "Applied" includes every later
-stage; "interviewing" is that stage alone. "Found" has the open jobs of the board check, however
-old (JOB-158).
+The list and "Found" are for what is still to be done: postings that were skipped or applied to
+are left out (JOB-164). The saved, applied and skipped views show everything with that decision,
+however old and even when closed (JOB-47). "Applied" includes every later stage; "interviewing"
+is that stage alone. "Found" has the open jobs of the board check, however old (JOB-158).
 
 How many jobs there are depends on the country, never on what one person did (JOB-163): the
-skipped ones are not shown, but they count, and ``JobPage.hidden`` says how many they are.
+ones left out still count, and ``JobPage`` says how many were ``applied`` to and ``skipped``.
 """
 
 from __future__ import annotations
@@ -61,6 +61,9 @@ from jobops.scoring.rules import role_match
 type Show = Literal["found", "saved", "applied", "interviewing", "skipped"]
 type Match = Literal["all", "any"]
 type Sort = Literal["newest", "company"]
+
+#: What was decided about the jobs that stay in the list of open jobs.
+TO_DO = (None, "saved")
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,11 @@ class RankedJob:
     decided_at: datetime | None  # when the tracker stage was reached
     related: bool = False  # only close to the role that was asked for
 
+    @property
+    def done(self) -> bool:
+        """Skipped, or applied to and any later stage: no longer in the list of open jobs."""
+        return self.decision not in TO_DO
+
 
 @dataclass(frozen=True)
 class JobPage:
@@ -123,10 +131,15 @@ class JobPage:
     page: int  # from 1; the last page when a later one was asked for
     pages: int
     matching: int  # with the hidden ones
-    hidden: int  # of those, skipped and not shown
+    applied: int  # of those, not shown because of an application at any stage
+    skipped: int  # of those, not shown because they were skipped
     related: int  # how many of those are only close to the role
     total: int  # postings in this view, before filters
     max_age_days: int  # older postings are left out
+
+    @property
+    def hidden(self) -> int:
+        return self.applied + self.skipped
 
 
 @dataclass(frozen=True)
@@ -356,8 +369,11 @@ def ranked_jobs(
         rows = [r for r in rows if fit[r.title] == "exact"] + related
     close = {r.id for r in related}
     matching = len(rows)
+    applied = skips = 0
     if wanted.show in (None, "found"):
-        rows = [r for r in rows if r.decision != "skipped"]
+        skips = sum(r.decision == "skipped" for r in rows)
+        rows = [r for r in rows if r.decision in TO_DO]
+        applied = matching - skips - len(rows)
 
     pages = max(1, -(-len(rows) // size))
     page = min(max(1, page), pages)
@@ -389,7 +405,8 @@ def ranked_jobs(
         page=page,
         pages=pages,
         matching=matching,
-        hidden=matching - len(rows),
+        applied=applied,
+        skipped=skips,
         related=len(related),
         total=total or 0,
         max_age_days=max_age_days(),

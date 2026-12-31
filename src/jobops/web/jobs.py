@@ -287,7 +287,7 @@ def _selects(profile: ProfileChoice, params: Mapping[str, str]) -> list[Select]:
         Select("experience", "Experience", "Any experience", list(EXPERIENCE_LABELS.items())),
         Select("score", "Score", "Any score", [(str(n), f"{n} or more") for n in MIN_SCORES]),
         Select("days", "Posted", "Any time", [(str(d), text) for d, text in MAX_AGES.items()]),
-        Select("show", "Show", "All but skipped", list(SHOW_LABELS.items())),
+        Select("show", "Show", "All but applied and skipped", list(SHOW_LABELS.items())),
         Select("sort", "Sort by", "Best score", list(SORT_LABELS.items())),
     ]
     chosen: list[Select] = []
@@ -525,8 +525,8 @@ def jobs_router(
         me: Visit, profile: ProfileChoice, values: Mapping[str, str], now: datetime
     ) -> list[Tile]:
         """A tile replaces the filters, so its list has as many jobs as its number, with those
-        that were skipped and are not shown; the country and the sort stay. "From inbox" is
-        there for everybody who ever got such jobs."""
+        that were applied to or skipped and are not shown; the country and the sort stay. "From
+        inbox" is there for everybody who ever got such jobs."""
         counts = job_counts(me.engine, profile.id, now, values.get("region"))
         stays = {k: v for k, v in values.items() if k in ("region", "sort")}
         filters = {k: v for k, v in values.items() if k not in stays}

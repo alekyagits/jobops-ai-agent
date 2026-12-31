@@ -1,11 +1,14 @@
 {% from "_icon.html" import icon %}
 {% include "_picked.html" %}
 {% include "_picks.html" %}
+{% set hidden = [] %}
+{% if result.applied %}{% set _ = hidden.append(result.applied ~ " applied") %}{% endif %}
+{% if result.skipped %}{% set _ = hidden.append(result.skipped ~ " skipped") %}{% endif %}
 <div class="toolbar">
   {% if search.skills %}
   <p class="count"><b>{{ result.matching }}</b> {{ "job matches" if result.matching == 1 else "jobs match" }} {{ search.skills | join(" or " if search.match else " + ") }}
   {%- else %}
-  <p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show and show != "found" %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if show == "found" %} from the inbox{% elif not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}{% if result.related %} · {{ result.matching - result.related }} for this role, then {{ result.related }} related{% endif %}{% if result.hidden %} · {{ result.hidden }} skipped, not shown{% endif %}</p>
+  <p class="count"><b>{{ result.matching }}</b>{% if result.matching != result.total %} of {{ result.total }}{% endif %} {% if show and show != "found" %}{{ show }}{% else %}open{% endif %} {{ "job" if result.total == 1 else "jobs" }}{% if show == "found" %} from the inbox{% elif not show %} from the last {{ result.max_age_days }} days{% endif %}{% endif %} · {{ {"": "most matches first" if search.match else "best score first", "newest": "newest first", "company": "by company, A to Z"}[sort.selected] }}{% if result.related %} · {{ result.matching - result.related }} for this role, then {{ result.related }} related{% endif %}{% if result.hidden %} · {{ hidden | join(" and ") }}, not shown{% endif %}</p>
   {% if chips %}
   <div class="active">
     <span>Filters:</span>
@@ -38,7 +41,7 @@
 </nav>
 {% endif %}
 {% elif result.hidden %}
-<p class="empty">You skipped {{ "this job" if result.hidden == 1 else "all " ~ result.hidden ~ " of these jobs" }}. To see skipped jobs again, choose Skipped under Show.</p>
+<p class="empty">You already {{ "applied to or skipped" if hidden | length == 2 else "applied to" if result.applied else "skipped" }} {{ "this job" if result.hidden == 1 else "all " ~ result.hidden ~ " of these jobs" }}. To see {{ "it" if result.hidden == 1 else "them" }} again, choose {{ "Applied or Skipped" if hidden | length == 2 else "Applied" if result.applied else "Skipped" }} under Show.</p>
 {% elif search.skills %}
 <div class="empty no-skills" hx-target="#results" hx-indicator="#results" hx-sync="#filters:replace">
   <p>{% if search.skills | length == 1 %}No jobs need this skill{% elif search.match %}No jobs need any of these skills{% else %}No jobs need all of these skills{% endif %}{% if chips or show %} with your other filters{% endif %}</p>

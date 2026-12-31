@@ -23,7 +23,8 @@ gets a listing of their own, so nobody else sees the job. What the check says ab
 the person of the folder.
 
 **An import never touches what the person did**, and it saves nothing for them (JOB-158). An open
-role is in the list "From inbox" until it closes, unless the person skips it.
+role is in the list "From inbox" until it closes, unless the person applies to it or skips
+it.
 """
 
 from __future__ import annotations
