@@ -447,7 +447,7 @@ def test_a_new_file_keeps_what_was_decided(
     pull()
     assert decide(db, profile_id(db), posting(db).id, action, NOW)
     before = stages(db)
-    listed = [] if action == "skip" else ["Site Reliability Engineer"]
+    listed = ["Site Reliability Engineer"] if action == "save" else []
     assert found(db) == listed
     github.files["b.json"] = run("b", role(notes="x"), at="2026-12-28T19:33:00-06:00")
     pull()
@@ -517,7 +517,7 @@ def test_a_skipped_job_counts_and_is_not_shown(db: Engine, github: GitHub, pull:
     decide(db, profile_id(db), second, "skip", NOW)
     page = client.get("/?profile=usa").text
     assert "<span>From inbox</span> <b>2</b>" in page
-    assert "You skipped all 2 of these jobs" in page
+    assert "You already skipped all 2 of these jobs" in page
 
 
 def test_a_role_that_starts_closed_is_not_shown(db: Engine, github: GitHub, pull: Pull) -> None:

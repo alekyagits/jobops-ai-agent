@@ -641,7 +641,9 @@ Every job has three more buttons, a heart, a tick and a cross in the list:
 - **Save** keeps it in the tracker, also after it closes, and labels it good for the eval set.
 - **Skip** hides it from the list and from scoring sessions, and labels it bad. The numbers still
   count it, so they depend only on the country and are the same for every profile.
-- **Mark applied** moves it to applied in the tracker, and labels it good.
+- **Mark applied** moves it to applied in the tracker, and labels it good. The job leaves the list
+  and stays under **Applied**, at every later stage too. It counts like a skipped job, and the list
+  says how many are not shown. **Not applied yet** on its page brings it back.
 
 **Show** lists the saved, applied or skipped jobs, whatever their age, and each choice can be
 undone. **From inbox** has the jobs of a [board check](#import-roles-from-a-board-check). Undo
