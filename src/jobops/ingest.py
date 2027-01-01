@@ -309,7 +309,8 @@ def store_run_postings(engine: Engine, run_id: int, report: RunReport) -> None:
         postings, outside = split_by_area(normalized, target_area())
         stored = store_postings(engine, postings, run_id)
         checked = {name: r.checked for name, r in report.results.items()}
-        closed = close_missing(engine, run_id, checked)
+        gone = {name: r.gone for name, r in report.results.items()}
+        closed = close_missing(engine, run_id, checked, gone)
         span.set_attribute("jobops.outside", sum(outside.values()))
         span.set_attribute("jobops.postings", stored.postings)
         span.set_attribute("jobops.new", stored.new)

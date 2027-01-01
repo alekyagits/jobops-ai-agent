@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example feed</title>
+    <ttl>60</ttl>
+    <item>
+      <title>Example Corp: DevOps Engineer</title>
+      <region>USA Only</region>
+      <country></country>
+      <state>Example State</state>
+      <skills>Linux and Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Run Kubernetes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years with Linux&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 30 Dec 2026 11:55:44 +0000</pubDate>
+      <expires_at>Tue, 01 Jan 2099 00:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-corp-devops-engineer</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-corp-devops-engineer?utm_source=rss</link>
+    </item>
+    <item>
+      <title>Example Corp: Site Reliability Engineer: Night Shift</title>
+      <region>Anywhere in the World</region>
+      <country></country>
+      <state>Example State</state>
+      <skills>Linux and Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Run Kubernetes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years with Linux&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 30 Dec 2026 11:55:44 +0000</pubDate>
+      <expires_at>Tue, 01 Jan 2099 00:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-corp-sre</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-corp-sre?utm_source=rss</link>
+    </item>
+    <item>
+      <title>Example Corp: Cloud Engineer</title>
+      <region>Anywhere in the World</region>
+      <country>🇮🇳 India and 🇺🇸 United States of America</country>
+      <state>Example State</state>
+      <skills>Linux and Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Run Kubernetes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years with Linux&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 30 Dec 2026 11:55:44 +0000</pubDate>
+      <expires_at>Tue, 01 Jan 2099 00:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-corp-cloud</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-corp-cloud?utm_source=rss</link>
+    </item>
+    <item>
+      <title>Example Corp: Platform Engineer</title>
+      <region>Anywhere in the World</region>
+      <country>🇵🇱 Poland</country>
+      <state>Example State</state>
+      <skills>Linux and Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Run Kubernetes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years with Linux&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 30 Dec 2026 11:55:44 +0000</pubDate>
+      <expires_at>Tue, 01 Jan 2099 00:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-corp-poland</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-corp-poland?utm_source=rss</link>
+    </item>
+    <item>
+      <title>Example Corp: Content Writer</title>
+      <region>USA Only</region>
+      <country></country>
+      <state>Example State</state>
+      <skills>Linux and Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Run Kubernetes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years with Linux&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 30 Dec 2026 11:55:44 +0000</pubDate>
+      <expires_at>Tue, 01 Jan 2099 00:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-corp-writer</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-corp-writer?utm_source=rss</link>
+    </item>
+    <item>
+      <title>Example Corp: DevOps Engineer II</title>
+      <region>USA Only</region>
+      <country></country>
+      <state>Example State</state>
+      <skills>Linux and Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Run Kubernetes.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;3+ years with Linux&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Wed, 30 Dec 2026 11:55:44 +0000</pubDate>
+      <expires_at>Fri, 01 Jan 2021 00:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-corp-old</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-corp-old?utm_source=rss</link>
+    </item>
+  </channel>
+</rss>

@@ -4,7 +4,8 @@ After a run has stored what it found (``jobops.postings.dedupe``), ``close_missi
 
 1. adds a miss to every listing whose source **answered in full for its company** this
    run but did not include it. A company whose fetch failed is not "checked", so its
-   listings get no miss: a timeout or a 403 never closes anything;
+   listings get no miss: a timeout or a 403 never closes anything. A board of many
+   companies names the listings that are gone instead (JOB-165);
 2. closes postings whose listings have **all** been missed 2 runs in a row (a job still
    live on another source stays open), and postings left with no listing at all (a
    renamed job moved to a new posting);
@@ -42,15 +43,24 @@ MISSES_TO_CLOSE = 2
 
 
 def close_missing(
-    engine: Engine, run_id: int, checked: Mapping[str, Iterable[str]]
+    engine: Engine,
+    run_id: int,
+    checked: Mapping[str, Iterable[str]],
+    gone: Mapping[str, Iterable[str]] | None = None,
 ) -> Counter[str]:
     """Count misses for this run and close what is gone. Returns closed postings per
-    source they were listed on. ``checked`` maps source -> company names it answered for.
+    source they were listed on. ``checked`` maps source -> company names it answered for,
+    and ``gone`` source -> external ids it said are not open any more.
     """
     pairs = [
         and_(PostingSource.source == source, Posting.company_name.in_(sorted(set(names))))
         for source, names in checked.items()
         if names
+    ]
+    pairs += [
+        and_(PostingSource.source == source, PostingSource.external_id.in_(sorted(ids)))
+        for source, ids in (gone or {}).items()
+        if ids
     ]
     with Session(engine) as s:
         if pairs:
