@@ -18,6 +18,7 @@ from jobops.sources.http import FetchError, PoliteClient, RobotsDisallowed
 from jobops.sources.keka import KekaAdapter
 from jobops.sources.lever import LeverAdapter
 from jobops.sources.oracle import OracleAdapter
+from jobops.sources.remote_boards import HimalayasAdapter, WeWorkRemotelyAdapter
 from jobops.sources.sitemap import SitemapAdapter
 from jobops.sources.workable import WorkableAdapter
 
@@ -33,6 +34,8 @@ ADAPTERS: dict[str, type[SourceAdapter]] = {
     OracleAdapter.name: OracleAdapter,
     SitemapAdapter.name: SitemapAdapter,
     AdzunaAdapter.name: AdzunaAdapter,
+    HimalayasAdapter.name: HimalayasAdapter,
+    WeWorkRemotelyAdapter.name: WeWorkRemotelyAdapter,
 }
 
 __all__ = [
@@ -44,6 +47,7 @@ __all__ = [
     "EightfoldAdapter",
     "FetchError",
     "GreenhouseAdapter",
+    "HimalayasAdapter",
     "KekaAdapter",
     "LeverAdapter",
     "OracleAdapter",
@@ -54,6 +58,7 @@ __all__ = [
     "SourceAdapter",
     "SourcePosting",
     "SourceResult",
+    "WeWorkRemotelyAdapter",
     "WorkableAdapter",
     "collect_all",
     "collect_source",

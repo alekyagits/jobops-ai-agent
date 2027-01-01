@@ -134,7 +134,7 @@ class SitemapAdapter(SourceAdapter):
         new = [
             page
             for page in listed.values()
-            if page.id not in self.stored and page.id not in self.read and _wanted(page.title)
+            if page.id not in self.stored and page.id not in self.read and wanted_title(page.title)
         ]
         new.sort(key=lambda page: page.age, reverse=True)
         return known + await self._read(client, company, new[: self.pages_per_run])
@@ -242,7 +242,8 @@ def _on(host: str, url: str) -> bool:
     return parts.scheme == "https" and parts.netloc == host
 
 
-def _wanted(title: str) -> bool:
+def wanted_title(title: str) -> bool:
+    """Whether a title is one of the roles in ``roles.yaml``."""
     from jobops.scoring.rules import default_roles, is_role  # local: scoring imports sources
 
     roles = default_roles()

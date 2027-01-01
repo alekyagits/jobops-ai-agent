@@ -164,6 +164,22 @@ crawlers from its API host; we skip that check only for this keyed API, and the 
 masked in stored URLs, logs and errors. Search results are not a full listing, so an
 Adzuna listing never counts as missed.
 
+Two **remote job boards** are read without a key. `JOBOPS_REMOTE_BOARDS=false` switches both off.
+
+- **Himalayas**: its public job API, one search per profile role and country that is on. Saved jobs
+  are looked up again, 60 in a run, so a job it has closed is closed here too.
+- **We Work Remotely**: its public RSS feeds for DevOps and programming, read in full.
+
+Only jobs with one of the roles of `roles.yaml` in the title are kept, and only those open to a
+country you search: a job open to the whole world is outside the default area. Both boards ask
+for two things, so keep them when you change the pages: name the board as the source, and send
+people to the board's own link to apply. Himalayas also forbids passing its jobs on to other job
+boards or search engines.
+
+Other job portals have no feed for job seekers, or forbid automatic reading, so JobOps does not
+open them: HiringCafe, Wellfound, Y Combinator Jobs, Welcome to the Jungle, ZipRecruiter and
+Glassdoor. Add a job from there by pasting its text.
+
 Each run gets a row in `run` (status and counts per source) and every response is kept
 in `raw_fetch`. The postings are then normalized and upserted into `posting`, one row
 per job (company, normalized title and locations), with one `posting_source` row per

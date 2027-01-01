@@ -98,6 +98,11 @@ class SourceAdapter(ABC):
     #: posting missing from it may be gone (JOB-33). False for search results.
     full_listing: ClassVar[bool] = True
 
+    def gone(self) -> set[str]:
+        """After the run's fetches: the stored jobs, by external id, that the source itself said
+        are not open any more. For boards of many companies, which ``full_listing`` cannot do."""
+        return set()
+
     @classmethod
     def enabled(cls) -> bool:
         """Whether a run with no sources named includes this one."""
@@ -144,6 +149,8 @@ class SourceResult:
     #: Companies whose board answered in full this run. Only their postings can count
     #: as missing; a company whose fetch failed tells us nothing (JOB-33).
     checked: set[str] = field(default_factory=set[str])
+    #: External ids the source said are not open any more (``SourceAdapter.gone``).
+    gone: set[str] = field(default_factory=set[str])
     #: Postings this source added to ``posting`` for the first time (set by dedupe).
     new: int = 0
     #: Postings closed this run that were listed on this source (set by the lifecycle).
@@ -246,6 +253,7 @@ async def collect_source(
             if adapter.full_listing:
                 result.checked.add(company.name)
         current_company.set(None)
+        result.gone = adapter.gone()
         result.calls = client.calls[adapter.name] - calls_before
         span.set_attribute("jobops.source", adapter.name)
         span.set_attribute("jobops.fetched", result.fetched)

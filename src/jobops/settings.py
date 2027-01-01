@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     jobops_adzuna_monthly_calls: int = Field(default=5000, ge=0)
     #: Only ask for postings this many days old or newer.
     jobops_adzuna_max_days_old: int = Field(default=7, ge=1)
+    #: Read the remote job boards Himalayas and We Work Remotely (JOB-165). Neither needs a key.
+    jobops_remote_boards: bool = True
     #: Queue one catch-up run on worker start when a slot was missed (R1.2). Off only
     #: where the worker must not fetch, such as the CI image smoke test.
     jobops_catch_up: bool = True

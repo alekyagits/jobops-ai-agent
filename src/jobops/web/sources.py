@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 #: Sources whose own name does not say where a job is from. The inbox is filled by a board check.
-SOURCE_NAMES = {"inbox": "Inbox", "manual": "Added by you", "sitemap": "Company site"}
+SOURCE_NAMES = {
+    "inbox": "Inbox",
+    "manual": "Added by you",
+    "sitemap": "Company site",
+    "weworkremotely": "We Work Remotely",
+}
 
 
 def source_text(sources: Iterable[str]) -> str:

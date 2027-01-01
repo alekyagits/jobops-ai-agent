@@ -21,13 +21,16 @@ from jobops.sources import (
     CompanyTarget,
     EightfoldAdapter,
     GreenhouseAdapter,
+    HimalayasAdapter,
     KekaAdapter,
     LeverAdapter,
     OracleAdapter,
     SitemapAdapter,
+    WeWorkRemotelyAdapter,
     WorkableAdapter,
 )
 from jobops.sources.base import SourceAdapter, SourcePosting
+from jobops.sources.remote_boards import feed_items
 from jobops.sources.sitemap import job_page
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -42,6 +45,8 @@ SAMPLES: dict[str, tuple[type[SourceAdapter], str]] = {
     "oracle": (OracleAdapter, "oracle/jobs.json"),
     "sitemap": (SitemapAdapter, "sitemap/job.html"),
     "adzuna": (AdzunaAdapter, "adzuna/search.json"),
+    "himalayas": (HimalayasAdapter, "himalayas/search.json"),
+    "weworkremotely": (WeWorkRemotelyAdapter, "weworkremotely/feed.rss"),
 }
 
 
@@ -51,6 +56,10 @@ def sample_postings(source: str) -> list[SourcePosting]:
     if source == "sitemap":  # a page, with the address it was found at
         page = job_page("https://jobs.example.com/job/1000001/DevOps-Engineer")
         return SitemapAdapter().parse(COMPANY, {"page": page, "html": text})
+    if source == "weworkremotely":
+        # Only its jobs open to a country we search have a place
+        found = WeWorkRemotelyAdapter().parse(COMPANY, feed_items(text))
+        return [posting for posting in found if posting.locations]
     data = json.loads(text)
     # Eightfold and Oracle have two parts in their slug
     target = replace(COMPANY, board_slug="jobs.example.com/example.com")
@@ -102,10 +111,8 @@ def test_lever_sections_become_bullets() -> None:
     assert (devops.experience_min, devops.experience_max) == (1.0, 3.0)
 
 
-# Adzuna has one place per result; the other three samples are American
-@pytest.mark.parametrize(
-    "source", sorted(set(SAMPLES) - {"adzuna", "eightfold", "oracle", "sitemap"})
-)
+# Adzuna has one place per result; the others are remote only or have American samples
+@pytest.mark.parametrize("source", ["ashby", "greenhouse", "keka", "lever", "workable"])
 def test_locations_and_work_mode_are_parsed(source: str) -> None:
     by_id = {p.external_id: from_source(p) for p in sample_postings(source)}
     first, remote, *_ = by_id.values()
