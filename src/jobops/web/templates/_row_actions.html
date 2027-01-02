@@ -7,7 +7,11 @@
 <button formaction="{{ url }}" hx-post="{{ url }}" class="tool {{ name }}" id="{{ name }}-{{ job.posting_id }}" aria-label="{{ label }}: {{ job.title }}" title="{{ label }}"{% if pressed is not none %} aria-pressed="{{ 'true' if pressed else 'false' }}"{% endif %}>{{ icon(image) }}</button>
 {%- endmacro %}
 <form class="actions" method="post" hx-target="closest li" hx-swap="outerHTML">
-  {% if job.decision == "skipped" %}
+  {% if job.hidden %}
+  <strong class="decision">Closed</strong>
+  {% if job.unlisted %}{% set url = action_url(job.posting_id, "reopen", "row") %}
+  <button formaction="{{ url }}" hx-post="{{ url }}" class="quiet" aria-label="Put it back: {{ job.title }}">Put it back</button>{% endif %}
+  {% elif job.decision == "skipped" %}
   <strong class="decision">Skipped</strong>
   {% set url = action_url(job.posting_id, "undo", "row") %}
   <button formaction="{{ url }}" hx-post="{{ url }}" class="quiet" id="skip-{{ job.posting_id }}" aria-label="Undo: {{ job.title }}">Undo</button>

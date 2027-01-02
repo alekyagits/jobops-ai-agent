@@ -5,8 +5,9 @@ with the same weights. Filters hide postings, they never change a score.
 
 The list and "Found" are for what is still to be done: postings that were skipped or applied to
 are left out (JOB-164). The saved, applied and skipped views show everything with that decision,
-however old and even when closed (JOB-47). "Applied" includes every later stage; "interviewing"
-is that stage alone. "Found" has the open jobs of the board check, however old (JOB-158).
+however old (JOB-47). "Applied" includes every later stage; "interviewing" is that stage alone.
+A closed job is in no view unless the person applied to it (JOB-166). "Found" has the
+open jobs of the board check, however old (JOB-158).
 
 How many jobs there are depends on the country, never on what one person did (JOB-163): the
 ones left out still count, and ``JobPage`` says how many were ``applied`` to and ``skipped``.
@@ -34,6 +35,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 
 from jobops.db.models import (
+    PERSONAL_SOURCES,
     AgentScore,
     Application,
     JobSkill,
@@ -42,7 +44,7 @@ from jobops.db.models import (
     Prescore,
     Profile,
 )
-from jobops.decisions import is_skipped
+from jobops.decisions import is_shown, is_skipped
 from jobops.postings.area import own_regions
 from jobops.postings.lifecycle import MISSES_TO_CLOSE
 from jobops.postings.location import place_labels
@@ -123,6 +125,16 @@ class RankedJob:
     def done(self) -> bool:
         """Skipped, or applied to and any later stage: no longer in the list of open jobs."""
         return self.decision not in TO_DO
+
+    @property
+    def hidden(self) -> bool:
+        """Closed, and not applied to: shown nowhere. ``jobops.decisions.is_shown`` in Python."""
+        return self.closed and self.decision in (None, "saved", "skipped")
+
+    @property
+    def unlisted(self) -> bool:
+        """On no board: added by hand or from the inbox. So a person may say that it is closed."""
+        return bool(self.sources) and set(self.sources) <= set(PERSONAL_SOURCES)
 
 
 @dataclass(frozen=True)
@@ -207,7 +219,7 @@ def job_counts(
             .select_from(Prescore)
             .join(Posting, Posting.id == Prescore.posting_id)
             .outerjoin(Application, _tracked(profile_id))
-            .where(Prescore.profile_id == profile_id)
+            .where(Prescore.profile_id == profile_id, is_shown(profile_id))
         ).one()
     return JobCounts(*row)
 
@@ -275,7 +287,11 @@ def ranked_jobs(
             in_view = Application.state != "saved"
         case "interviewing":
             in_view = Application.state == "interviewing"
-    view: list[ColumnElement[bool]] = [Prescore.profile_id == profile_id, in_view]
+    view: list[ColumnElement[bool]] = [
+        Prescore.profile_id == profile_id,
+        in_view,
+        is_shown(profile_id),
+    ]
     where = list(view)
     tracked = _tracked(profile_id)
     best = (score.desc(), posted().desc(), Posting.id)

@@ -5,7 +5,8 @@
 
 1. It lists the folder of each profile, such as ``runs-usa/*.json``, and downloads the files that
    ``inbox_run`` does not know, with a token that can only read that repository. Nothing else is
-   fetched: a role's ``official_url`` is stored for the person's browser and never opened here.
+   fetched: a role's ``official_url`` is stored for the person's browser and not opened here.
+   ``jobops.links`` looks once a day whether it still works.
 2. A file is untrusted input. A file that is too large, broken, of another version or for another
    profile is rejected as a whole. A role that breaks the rules is skipped, the others count.
 3. Each file is one transaction, the oldest first: all of it is imported, or nothing.
@@ -62,6 +63,7 @@ from sqlalchemy.orm import Session
 from jobops.db.models import (
     InboxRole,
     InboxRun,
+    LinkCheck,
     Posting,
     PostingSource,
     Profile,
@@ -586,9 +588,11 @@ def _close(s: Session, known: InboxRole) -> None:
 
 
 def _reopen(s: Session, posting_id: int) -> None:
+    """Not when its own page or a person says that it is closed: that is newer (JOB-166)."""
+    found_closed = exists().where(LinkCheck.posting_id == Posting.id, LinkCheck.closed)
     s.execute(
         update(Posting)
-        .where(Posting.id == posting_id, Posting.status == "closed")
+        .where(Posting.id == posting_id, Posting.status == "closed", ~found_closed)
         .values(status="reposted", closed_at=None)
     )
 

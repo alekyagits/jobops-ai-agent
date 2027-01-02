@@ -655,7 +655,7 @@ of them. **Apply** opens the job on the company's site; it does not mark the job
 
 Every job has three more buttons, a heart, a tick and a cross in the list:
 
-- **Save** keeps it in the tracker, also after it closes, and labels it good for the eval set.
+- **Save** keeps it in the tracker while it is open, and labels it good for the eval set.
 - **Skip** hides it from the list and from scoring sessions, and labels it bad. The numbers still
   count it, so they depend only on the country and are the same for every profile.
 - **Mark applied** moves it to applied in the tracker, and labels it good. The job leaves the list
@@ -715,6 +715,17 @@ can carry the text of each job, which is then used for its skills and score, unl
 lists the job too. An import never changes a stage, a note or a resume. It is off until you set it
 up ([runbook](docs/runbooks/inbox.md)); `make inbox` imports at once, and `make inbox DRY=1` only
 counts.
+
+## Jobs that close
+
+A job from a job board closes when the board stops listing it. Jobs from the inbox and jobs you added
+are on no board, so every morning at 06:30 JobOps opens their links. If the page says that the job is
+closed, it leaves the list. If the page is gone or leads to other jobs, it leaves when the next
+check finds the same. A page that cannot be read changes nothing, and some sites are never
+opened: click **Job closed?** on such a job. A closed job is
+shown nowhere, also not under Saved or Resumes, unless you applied to it: applications keep their
+place, notes and resume
+([runbook](docs/runbooks/closed-links.md)).
 
 ## Add a job yourself
 

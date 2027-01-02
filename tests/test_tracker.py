@@ -302,7 +302,7 @@ def test_refused_requests(db: Engine, client: TestClient) -> None:
 
 
 def test_titles_are_escaped(db: Engine, client: TestClient) -> None:
-    move(db, *ids(db), "saved", NOW)
+    move(db, *ids(db), "applied", NOW)
     with Session(db) as s:
         s.execute(update(Posting).values(title="<script>x</script>", status="closed"))
         s.commit()

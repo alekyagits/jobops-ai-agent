@@ -661,14 +661,22 @@ def test_the_list_links_to_the_card_and_back_keeps_the_filters(
     assert f'<a href="/{query}&amp;page=2">Back to the list</a>' in html
 
 
-def test_a_closed_or_old_posting_still_has_a_card(db: Engine, client: TestClient) -> None:
-    with Session(db) as s:
-        values = {"status": "closed", "posted_at": NOW - timedelta(days=400)}
-        s.execute(update(Posting).where(Posting.title == SRE).values(**values))
-        s.commit()
-    resp = client.get(card_path(db, SRE))
-    assert resp.status_code == 200
-    assert "This posting is closed" in resp.text
+def test_an_old_posting_still_has_a_card_and_a_closed_one_has_not(
+    db: Engine, client: TestClient
+) -> None:
+    def change(**values: object) -> None:
+        with Session(db) as s:
+            s.execute(update(Posting).where(Posting.title == SRE).values(**values))
+            s.commit()
+
+    path = card_path(db, SRE)
+    change(posted_at=NOW - timedelta(days=400))
+    assert client.get(path).status_code == 200
+    change(status="closed")
+    resp = client.get(path)
+    assert resp.status_code == 404
+    assert "This job is closed" in resp.text
+    assert "put it back" not in resp.text  # a board lists it, so the board decides
 
 
 @pytest.mark.parametrize("key", ["0", "999999999", "abc", "-1", "9" * 30])

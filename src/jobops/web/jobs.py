@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlencode, urlsplit
 
 import httpx2 as httpx
@@ -34,6 +34,7 @@ from starlette.datastructures import QueryParams
 from jobops.decisions import ACTIONS, Action, decide
 from jobops.inbox import FIT_LABELS, SPONSORSHIP_LABELS, board_check, salary_text
 from jobops.limits import SIGN_IN_TRIES, SIGN_IN_WITHIN, Limiter, client_of
+from jobops.links import say_closed, say_open
 from jobops.notes import MAX_LENGTH, find_note, save_note
 from jobops.outbox import Mail, send
 from jobops.postings.job_skills import named_skills
@@ -141,6 +142,8 @@ RECENT_DAYS = 3
 #: Skills shown on a row: those the person has, and those they miss.
 MAX_HAVE = 3
 MAX_LACKING = 2
+#: A person found that a job on no board is closed, or that it is open after all (JOB-166).
+type Closing = Literal["closed", "reopen"]
 #: What a button in the list did, by what the job was before, and the action that takes it back.
 TOASTS: dict[tuple[str, str | None], tuple[str, Action | None]] = {
     ("save", None): ("Saved to your tracker", "undo"),
@@ -157,7 +160,7 @@ TOASTS: dict[tuple[str, str | None], tuple[str, Action | None]] = {
 @dataclass(frozen=True)
 class Toast:
     text: str
-    back: Action | None = None
+    back: Action | Closing | None = None
 
 
 @dataclass(frozen=True)
@@ -608,6 +611,8 @@ def jobs_router(
 
         partial = request.headers.get("HX-Request") == "true"
         opened = None if partial else find_card(me, params.get("job", ""))
+        if opened and opened.job.hidden:
+            opened = None
         return templates.TemplateResponse(
             request,
             "_results.html" if partial else "jobs.html",
@@ -704,7 +709,8 @@ def jobs_router(
         }
         key = _posting_id(posting_id)
         card = job_card(me.engine, profile.id, key) if key is not None else None
-        if card is None:
+        if card is None or card.job.hidden:
+            page["closed"] = card.job if card else None
             return templates.TemplateResponse(
                 request, "no_job.html", page, status_code=404, headers=HEADERS
             )
@@ -745,7 +751,7 @@ def jobs_router(
         params = request.query_params
         profile = me.profile
         card = find_card(me, posting_id)
-        if profile is None or card is None:
+        if profile is None or card is None or card.job.hidden:
             raise HTTPException(404)
         values = _chosen(profile, _selects(profile, params), params)
         return templates.TemplateResponse(
@@ -853,21 +859,28 @@ def jobs_router(
 
     @router.post("/jobs/{posting_id}/{action}", dependencies=[Depends(own_page_only)])
     def act(request: Request, posting_id: str, action: str, me: Visit = Depends(visit)) -> Response:  # pyright: ignore[reportUnusedFunction]
-        """Save, skip, applied or undo. An action that no longer fits the job's stage, such
-        as from an old tab, changes nothing; the answer shows the job as it is now."""
+        """Save, skip, applied or undo; or closed and reopen. An action that no longer fits the
+        job, such as from an old tab, changes nothing; the answer shows the job as it is now."""
         params = request.query_params
         profile = me.profile
         key = _posting_id(posting_id)
-        if profile is None or key is None or action not in ACTIONS:
+        if profile is None or key is None or action not in (*ACTIONS, "closed", "reopen"):
             raise HTTPException(404)
         before = job_card(me.engine, profile.id, key)
         if before is None:
             raise HTTPException(404)
         now = clock()
-        changed = decide(me.engine, profile.id, key, cast("Action", action), now)
         toast = None
+        if action in ("closed", "reopen"):  # for everyone, so not with the person's engine
+            changed = say_closed(system, key, now) if action == "closed" else say_open(system, key)
+        else:
+            changed = decide(me.engine, profile.id, key, cast("Action", action), now)
         if changed and params.get("back"):
             toast = Toast("Undone")
+        elif changed and action == "closed":
+            toast = Toast("Marked as closed", "reopen")
+        elif changed and action == "reopen":
+            toast = Toast("Back in the list")
         elif changed and (says := TOASTS.get((action, before.job.decision))):
             toast = Toast(*says)
 

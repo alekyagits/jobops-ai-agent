@@ -338,24 +338,27 @@ def test_the_card_shows_the_decision(db: Engine, client: TestClient) -> None:
     assert buttons(client.get(f"/jobs/{posting}").text) == ["Tailor resume"]
 
 
-def test_tracked_jobs_stay_listed_when_old_or_closed(db: Engine, client: TestClient) -> None:
+def test_old_jobs_stay_and_closed_ones_only_if_applied_to(db: Engine, client: TestClient) -> None:
     assert "No saved jobs yet" in client.get("/?show=saved").text
     decide(db, *ids(db), "save", NOW)
-    with Session(db) as s:
-        s.execute(
-            update(Posting)
-            .where(Posting.title == SRE)
-            .values(status="closed", posted_at=NOW - timedelta(days=200))
-        )
-        s.commit()
+
+    def change(**values: object) -> None:
+        with Session(db) as s:
+            s.execute(update(Posting).where(Posting.title == SRE).values(**values))
+            s.commit()
+
+    change(posted_at=NOW - timedelta(days=200))
     html = client.get("/?show=saved").text
     assert titles(html) == [SRE]
     assert "<b>1</b> saved job " in html
-    assert "<li>Closed</li>" in html
+    change(status="closed")
+    assert titles(client.get("/?show=saved").text) == []
     assert titles(client.get("/").text) == [BACKEND]
     assert titles(client.get("/?show=applied").text) == []
     set_stage(db, "interviewing")
-    assert titles(client.get("/?show=applied").text) == [SRE]
+    html = client.get("/?show=applied").text
+    assert titles(html) == [SRE]
+    assert "<li>Closed</li>" in html
 
 
 def tile_counts(html: str) -> dict[str, int]:
