@@ -80,10 +80,18 @@ logging.getLogger(httpx.__name__).addFilter(_RedactUrls())
 class FetchError(Exception):
     """A request that failed for good: retries used up, or not worth retrying."""
 
-    def __init__(self, message: str, *, url: str, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        url: str,
+        status_code: int | None = None,
+        response: httpx.Response | None = None,
+    ) -> None:
         super().__init__(message)
         self.url = url
         self.status_code = status_code
+        self.response = response  # of a 4xx: an error page can say why
 
 
 class RetryableStatus(FetchError):
@@ -290,6 +298,7 @@ class PoliteClient:
                 f"{source}: HTTP {response.status_code} from {url}",
                 url=url,
                 status_code=response.status_code,
+                response=response,
             )
         return response
 

@@ -102,6 +102,7 @@ SHARED_TABLES = {"company"}
 SYSTEM_ONLY = {
     "run",
     "inbox_run",
+    "link_check",
     "raw_fetch",
     "discovered_company",
     "user_session",
@@ -310,7 +311,7 @@ def every_request(p: People) -> list[tuple[str, str]]:
         "posting_id": [str(p.jobs[SHARED]), str(p.jobs[PRIVATE])],
         "email_id": [str(e) for e in p.emails.values()],
         "stage": ["interviewing", "rejected"],
-        "action": ["save", "skip", "applied", "undo", "retract"],
+        "action": ["save", "skip", "applied", "undo", "retract", "closed", "reopen"],
         "name": ["owner"],
         "request_id": ["1"],
         "turn_id": [str(p.turn)],

@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -57,6 +58,7 @@ POSTING_STATUSES = ("new", "updated", "reposted", "closed")
 #: Sources of a listing that belongs to one person, who alone sees it: a job they added by hand,
 #: or one from their board-check inbox (JOB-150).
 PERSONAL_SOURCES = ("manual", "inbox")
+LINK_RESULTS = ("open", "closed", "gone", "unknown")
 WORK_MODES = ("onsite", "hybrid", "remote", "unknown")
 
 
@@ -1023,6 +1025,29 @@ class InboxRole(Base):
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     #: When an import put it in the tracker as saved. Imports stopped doing that (JOB-158).
     saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LinkCheck(Base):
+    """What the own page of a job on no board says about it (JOB-166, ``jobops.links``)."""
+
+    __tablename__ = "link_check"
+    __table_args__ = (
+        CheckConstraint(_in("result", LINK_RESULTS), name="result"),
+        CheckConstraint("person IN ('closed', 'open')", name="person"),
+    )
+
+    posting_id: Mapped[int] = mapped_column(
+        ForeignKey("posting.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[str | None] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(Text)
+    #: Checks in a row that found the page gone
+    gone: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    #: This check or a person closed the job, so the inbox does not open it again
+    closed: Mapped[bool] = mapped_column(default=False, server_default=false())
+    #: What a person said instead: "closed" or "open". The page is not asked then.
+    person: Mapped[str | None] = mapped_column(String(16))
 
 
 class InboxRun(Base):

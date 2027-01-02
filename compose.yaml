@@ -76,6 +76,8 @@ services:
       JOBOPS_MAIL_USER: ${JOBOPS_MAIL_USER:-}
       JOBOPS_MAIL_PASSWORD: ${JOBOPS_MAIL_PASSWORD:-}
       JOBOPS_MAIL_FOLDER: ${JOBOPS_MAIL_FOLDER:-INBOX}
+      # Close jobs whose own page says they are gone (JOB-166)
+      JOBOPS_LINK_CHECK: ${JOBOPS_LINK_CHECK:-true}
       # Roles of the board check, read-only (JOB-150)
       JOBOPS_INBOX_ENABLED: ${JOBOPS_INBOX_ENABLED:-false}
       JOBOPS_INBOX_REPO: ${JOBOPS_INBOX_REPO:-}

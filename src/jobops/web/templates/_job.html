@@ -1,7 +1,7 @@
 {% from "_icon.html" import icon %}
 {% set view = "row" %}
 {% set id = job.posting_id %}
-{% if job.decision == "skipped" and show != "skipped" or job.done and show in (none, "found") %}
+{% if job.decision == "skipped" and show != "skipped" or job.done and show in (none, "found") or job.hidden %}
 <li class="skipped" id="job-{{ id }}"{% if swap %} hx-swap-oob="true"{% endif %}>
   <span>{{ job.title }}, {{ job.company }}</span>
   {% include "_row_actions.html" %}
@@ -57,7 +57,7 @@
         {% if skills.total %}<li class="tally"{% if skills.rest %} title="Also: {{ skills.rest | join(', ') }}"{% endif %}>{{ skills.matched }} of {{ skills.total }} skills</li>{% endif %}
       </ul>
       {% endif %}
-      <form class="resume-line" method="post">{% include "_tailor.html" %}</form>
+      <form class="resume-line" method="post">{% include "_tailor.html" %}{% if job.unlisted and not job.closed and not job.done %}{% set url = action_url(id, "closed", "row") %}<button class="gone" formaction="{{ url }}" hx-post="{{ url }}" hx-target="closest li" hx-swap="outerHTML" title="The link no longer leads to this job" aria-label="Job closed: {{ job.title }}">Job closed?</button>{% endif %}</form>
     </div>
     {% include "_row_actions.html" %}
   </article>

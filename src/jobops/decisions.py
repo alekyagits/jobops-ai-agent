@@ -48,6 +48,17 @@ def is_skipped(profile_id: int) -> ColumnElement[bool]:
     return labelled_bad.correlate(Posting) & ~tracked.correlate(Posting)
 
 
+def is_shown(profile_id: int) -> ColumnElement[bool]:
+    """For a query on ``Posting``: a closed job is shown nowhere (JOB-166), except one the person
+    applied to. That one is part of the record of their applications."""
+    applied = exists().where(
+        Application.profile_id == profile_id,
+        Application.posting_id == Posting.id,
+        Application.state != "saved",
+    )
+    return (Posting.status != "closed") | applied.correlate(Posting)
+
+
 def decide(engine: Engine, profile_id: int, posting_id: int, action: Action, now: datetime) -> bool:
     """Apply an action. False when it does not fit the current stage; nothing changes then."""
     with Session(engine) as s:

@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 {% block main %}
+{% if closed %}
+<h1>This job is closed</h1>
+<p class="empty">JobOps no longer shows it. <a href="{{ back }}">Go back to the list</a>.</p>
+{% if closed.unlisted %}<form class="actions" method="post"><button formaction="{{ action_url(closed.posting_id, "reopen", "card") }}">It is open: put it back</button></form>{% endif %}
+{% else %}
 <h1>No such job</h1>
 <p class="empty">It may have closed more than two weeks ago and been deleted. <a href="{{ back }}">Go back to the list</a>.</p>
+{% endif %}
 {% endblock %}

@@ -147,7 +147,8 @@ def change_stage(
 
 
 def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
-    """Everything in a profile's tracker, the latest change first."""
+    """Everything in a profile's tracker, the latest change first. Without jobs that closed before
+    the person applied (JOB-166)."""
     with Session(engine) as s:
         events = s.scalars(
             select(ApplicationEvent)
@@ -168,7 +169,10 @@ def tracked_jobs(engine: Engine, profile_id: int) -> list[TrackedJob]:
         rows = s.execute(
             select(Application, Posting.title, Posting.company_name, Posting.status)
             .join(Posting, Posting.id == Application.posting_id)
-            .where(Application.profile_id == profile_id)
+            .where(
+                Application.profile_id == profile_id,
+                (Posting.status != "closed") | (Application.state != "saved"),
+            )
             .order_by(Application.changed_at.desc(), Application.id.desc())
         ).all()
         sources = sources_of(s, [app.posting_id for app, *_ in rows])

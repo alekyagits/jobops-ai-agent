@@ -70,7 +70,15 @@ REQUEST_LASTS = timedelta(days=30)
 
 #: Child tables that belong to a posting and go with it, so they do not protect it.
 OWNED_BY_POSTING = frozenset(
-    {"posting_source", "prescore", "agent_score", "tailor_request", "job_skills", "inbox_role"}
+    {
+        "posting_source",
+        "prescore",
+        "agent_score",
+        "tailor_request",
+        "job_skills",
+        "inbox_role",
+        "link_check",
+    }
 )
 
 

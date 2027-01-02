@@ -1244,7 +1244,10 @@ async def test_the_worker_carries_on(db: Engine, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(inbox, "import_new", fails)
     assert await worker.check_inbox(0) == 0
     monkeypatch.setattr(inbox, "import_new", works)
-    assert await worker.check_inbox(0) == 2
+    queue = InMemoryConnector()
+    with worker.app.replace_connector(queue):
+        assert await worker.check_inbox(0) == 2
+    assert [job["task_name"] for job in queue.jobs.values()] == ["links.check"]  # the new jobs
 
 
 @pytest.mark.anyio

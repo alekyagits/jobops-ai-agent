@@ -102,6 +102,9 @@ class Settings(BaseSettings):
         pattern=r"^ *[a-z0-9][a-z0-9-]*(=[a-z0-9][a-z0-9-]*)? *"
         r"(, *[a-z0-9][a-z0-9-]*(=[a-z0-9][a-z0-9-]*)? *)*$",
     )
+    #: Open the links of jobs that no board checks once a day, and close those that are gone
+    #: (JOB-166).
+    jobops_link_check: bool = True
     #: Sign-in with Google (JOB-101): the id and secret of an OAuth client. Set both or none.
     #: Without them there is no sign-in, which is allowed only on this computer.
     jobops_google_client_id: str = Field(

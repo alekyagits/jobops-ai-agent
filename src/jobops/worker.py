@@ -29,6 +29,10 @@ then every hour (JOB-117). A mailbox that cannot be read is a warning; runs carr
 With ``JOBOPS_INBOX_ENABLED=true`` and a token it also imports the roles of the board check, at the
 start and then every hour (JOB-150, ``jobops.inbox``).
 
+Every day at 06:30, at the start and when the inbox brought new jobs, it looks whether the pages of
+jobs that no board checks are still there (JOB-166, ``jobops.links``). A page is opened at most
+every 12 hours, whatever asks for it.
+
 With ``JOBOPS_STATS_*`` it also publishes totals of the runs for a public page, at the start and
 after every run (JOB-153, ``jobops.public_stats``).
 
@@ -83,6 +87,8 @@ CHECK_EVERY = 60.0
 #: time zone: India is half an hour off, so the same minute there would be too early.
 INBOX_CRON = "45 * * * *"
 INBOX_ZONE = ZoneInfo("America/Chicago")
+#: Before the morning run, so that the list is clean for it.
+LINKS_CRON = "30 6 * * *"
 #: The running checks leave a task alone for this long after its last queue event. That
 #: covers the moment between a job starting and its run row, and spaces out retries.
 INGEST_QUIET = timedelta(minutes=10)
@@ -166,7 +172,19 @@ async def check_inbox(timestamp: int = 0) -> int:
         results = await asyncio.to_thread(import_new, engine())
     except InboxError:  # logged; the next hour tries again
         return 0
-    return sum(result.counts.inserted for result in results)
+    new = sum(result.counts.inserted for result in results)
+    if new:
+        await maybe_check_links()
+    return new
+
+
+@app.periodic(cron=LINKS_CRON, periodic_id="links", tzinfo=ZONE)
+@app.task(name="links.check", queueing_lock="links")
+async def check_job_links(timestamp: int = 0) -> int:
+    """Close jobs on no board whose page says they are gone. Returns how many."""
+    from jobops.links import check_links
+
+    return (await asyncio.to_thread(check_links, engine()))["closed"]
 
 
 def last_slot(now: datetime) -> datetime:
@@ -300,6 +318,19 @@ async def maybe_check_inbox() -> bool:
     return True
 
 
+async def maybe_check_links() -> bool:
+    """Queue one look at the pages that are due. Returns True if queued."""
+    from procrastinate.exceptions import AlreadyEnqueued
+
+    if not get_settings().jobops_link_check:
+        return False
+    try:
+        await check_job_links.defer_async()
+    except AlreadyEnqueued:
+        return False
+    return True
+
+
 def recently_active(db: Engine, tasks: Sequence[str], since: datetime) -> bool:
     """True when a job of these tasks was queued, started or ended after ``since``."""
     with Session(db) as s:
@@ -342,6 +373,7 @@ async def main_async() -> None:
         await maybe_clean_up()
         await maybe_check_mail()
         await maybe_check_inbox()
+        await maybe_check_links()
         await publish_totals()
         watch = asyncio.create_task(watch_clock())
         try:

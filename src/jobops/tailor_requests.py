@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from jobops.db.models import BaseResume, Posting, Profile, RoleResume, TailoredOutput, TailorRequest
+from jobops.decisions import is_shown
 from jobops.llm import UnknownTask
 from jobops.profiles import ResumeDetails
 from jobops.resume_style import style_for
@@ -261,12 +262,12 @@ def saved_resumes(engine: Engine, profile_id: int) -> list[SavedResume]:
             )
             .join(RoleResume, RoleResume.posting_id == Posting.id)
             .join(Profile, Profile.id == RoleResume.profile_id)
-            .where(RoleResume.profile_id == profile_id)
+            .where(RoleResume.profile_id == profile_id, is_shown(profile_id))
         ).all()
         by_bank: Sequence[Any] = s.execute(
             select(*posting, TailoredOutput.created_at)
             .join(TailoredOutput, TailoredOutput.posting_id == Posting.id)
-            .where(TailoredOutput.profile_id == profile_id)
+            .where(TailoredOutput.profile_id == profile_id, is_shown(profile_id))
         ).all()
     found = [
         SavedResume(
@@ -308,7 +309,11 @@ def open_requests(engine: Engine, profile_id: int) -> list[tuple[int, str, str, 
             for r in s.execute(
                 select(Posting.id, Posting.title, Posting.company_name, TailorRequest.region)
                 .join(TailorRequest, TailorRequest.posting_id == Posting.id)
-                .where(TailorRequest.profile_id == profile_id, TailorRequest.state != "done")
+                .where(
+                    TailorRequest.profile_id == profile_id,
+                    TailorRequest.state != "done",
+                    is_shown(profile_id),
+                )
                 .order_by(TailorRequest.requested_at)
             )
         ]
