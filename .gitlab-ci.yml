@@ -163,6 +163,7 @@ authorship:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
   script:
     - python scripts/check_commit_msg.py --range "$CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_COMMIT_SHA"
+    - python scripts/check_docs.py --range "$CI_MERGE_REQUEST_DIFF_BASE_SHA...$CI_COMMIT_SHA"
 
 # Secret scan of the whole git history (the pre-commit hook only sees staged changes).
 secrets:

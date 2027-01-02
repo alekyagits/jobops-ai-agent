@@ -5,7 +5,8 @@ United States, scores each one against your profile and says why, tracks your ap
 tailors your resume to a job. It runs on your own computer or on a small server, for one person or
 several.
 
-- **Collects** jobs three times a day from company career sites, and from Adzuna if you switch it on.
+- **Collects** jobs three times a day from company career sites and two remote job boards (Himalayas
+  and We Work Remotely), and from Adzuna if you switch it on.
 - **Scores** every job from 0 to 100 by rules, and the best ones again with a language model.
 - **Tracks** each application through six stages, with follow-up reminders and a weekly goal. It can
   read company replies from your mailbox and suggest the next stage.
@@ -25,7 +26,7 @@ works without one.
 
 ```mermaid
 flowchart LR
-    sources[Career sites and Adzuna] --> worker[Worker]
+    sources[Career sites and job boards] --> worker[Worker]
     mailbox[Job mailbox] --> worker
     inbox[Board-check inbox] --> worker
     worker --> db[(PostgreSQL)]
