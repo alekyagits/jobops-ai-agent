@@ -2,7 +2,9 @@
 and the daily retention cleanup at 03:00 (R10).
 
 These are times in ``JOBOPS_TIMEZONE`` (default: India), not on the server's own clock, which
-is often UTC (JOB-91).
+is often UTC (JOB-91). Ingestion also runs at the same three times in US Central time, so six
+times a day. It follows daylight saving there: seen from India those runs are an hour earlier
+in summer.
 
 Procrastinate (a Postgres-backed task queue) defers ``ingest.scheduled`` at each slot,
 and this worker runs it. One task is one run over every source: sources already run
@@ -48,7 +50,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from functools import cache
 from zoneinfo import ZoneInfo
 
@@ -67,7 +69,10 @@ log = logging.getLogger(__name__)
 
 #: Slots, crons and log lines are in this time zone. Read once: a change needs a restart.
 ZONE = get_settings().jobops_timezone
-SLOTS = (time(8, 0), time(13, 0), time(19, 0))
+US_CENTRAL = ZoneInfo("America/Chicago")
+#: One zone, and three runs, when ``JOBOPS_TIMEZONE`` already is US Central time.
+ZONES = tuple(dict.fromkeys((ZONE, US_CENTRAL)))
+SLOTS = tuple(time(hour, tzinfo=zone) for zone in ZONES for hour in (8, 13, 19))
 CRON = "0 8,13,19 * * *"
 #: Shared by both ingest tasks: Procrastinate refuses to queue a second one while one
 #: is still waiting, so runs never pile up.
@@ -86,8 +91,9 @@ CHECK_EVERY = 60.0
 #: Every hour, and so about half an hour after the board check starts at 09:08 and 19:08. In its
 #: time zone: India is half an hour off, so the same minute there would be too early.
 INBOX_CRON = "45 * * * *"
-INBOX_ZONE = ZoneInfo("America/Chicago")
-#: Before the morning run, so that the list is clean for it.
+INBOX_ZONE = US_CENTRAL
+#: Before the morning run, so that the list is clean for it. The US evening run starts at the
+#: same time in winter: the worker does one job at a time, so one waits for the other.
 LINKS_CRON = "30 6 * * *"
 #: The running checks leave a task alone for this long after its last queue event. That
 #: covers the moment between a job starting and its run row, and spaces out retries.
@@ -124,12 +130,16 @@ async def run_and_publish(trigger: str) -> int:
     return run_id
 
 
-@app.periodic(cron=CRON, periodic_id="ingest", tzinfo=ZONE)
 @app.task(name="ingest.scheduled", queueing_lock=QUEUEING_LOCK)
 async def scheduled_ingest(timestamp: int) -> int:
     """Periodic run. ``timestamp`` is the slot Procrastinate deferred it for."""
     log.info("scheduled run for slot %s", datetime.fromtimestamp(timestamp, ZONE).isoformat())
     return await run_and_publish("scheduled")
+
+
+for _zone in ZONES:
+    _id = "ingest" if _zone == ZONE else "ingest-us"
+    app.periodic(cron=CRON, periodic_id=_id, tzinfo=_zone)(scheduled_ingest)
 
 
 @app.task(name="ingest.catch_up", queueing_lock=QUEUEING_LOCK)
@@ -188,14 +198,17 @@ async def check_job_links(timestamp: int = 0) -> int:
 
 
 def last_slot(now: datetime) -> datetime:
-    """The most recent 08:00/13:00/19:00 slot in ``ZONE`` at or before ``now``."""
-    local = now.astimezone(ZONE)
-    for day in (local.date(), local.date() - timedelta(days=1)):
-        for slot in reversed(SLOTS):
-            candidate = datetime.combine(day, slot, ZONE)
-            if candidate <= local:
-                return candidate
-    raise AssertionError("unreachable: yesterday's 19:00 is always in the past")
+    """The most recent slot at or before ``now``, in the time zone it belongs to."""
+    return max(
+        start
+        for slot in SLOTS
+        for back in (0, 1)
+        if (start := datetime.combine(_date_in(slot, now) - timedelta(days=back), slot)) <= now
+    )
+
+
+def _date_in(slot: time, now: datetime) -> date:
+    return now.astimezone(slot.tzinfo).date()
 
 
 @cache

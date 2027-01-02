@@ -59,11 +59,14 @@ async def test_retention_task_purges(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("now", "slot"),
     [
-        (at(8, 7, 59), at(7, 19)),  # before 08:00: yesterday evening
+        (at(8, 0, 29), at(7, 19, 30)),  # the US morning run, 08:00 CST
+        (at(8, 0, 30), at(8, 0, 30)),  # 13:00 CST
+        (at(8, 7, 59), at(8, 6, 30)),  # 19:00 CST
         (at(8, 8, 0), at(8, 8)),
         (at(8, 12, 30), at(8, 8)),
         (at(8, 13, 0), at(8, 13)),
-        (at(8, 23, 0), at(8, 19)),
+        (at(8, 19, 29), at(8, 19)),
+        (at(8, 23, 0), at(8, 19, 30)),
     ],
 )
 def test_last_slot(now: datetime, slot: datetime) -> None:

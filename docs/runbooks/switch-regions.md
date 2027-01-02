@@ -21,7 +21,7 @@ It says for each country whether it is on, and how many open postings are stored
 
 ### Switch a country on
 
-1. Add it in `.env`, then restart outside the hours of a run (08:00, 13:00, 19:00):
+1. Add it in `.env`, then restart when [no run is going or about to start](catch-up.md#fix):
 
    ```sh
    JOBOPS_REGIONS=["india", "us"]
