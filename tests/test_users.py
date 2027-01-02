@@ -103,6 +103,7 @@ SYSTEM_ONLY = {
     "run",
     "inbox_run",
     "link_check",
+    "backup_run",
     "raw_fetch",
     "discovered_company",
     "user_session",

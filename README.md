@@ -347,7 +347,9 @@ make restore FILE=<name> TO=new_db   # fill a new or empty database, never an ex
 ```
 
 With `JOBOPS_BACKUP_*` set in `.env`, each backup is also uploaded to a private bucket
-(Cloudflare R2 or Backblaze B2). The last 14 days are kept in both places. `.env`, `profiles/`
+(Cloudflare R2 or Backblaze B2). The last 14 days are kept in both places
+(`JOBOPS_BACKUP_KEEP_DAYS`). When a backup failed, or none worked in the last 24 hours, the admin gets
+an email at 07:00, if `JOBOPS_SMTP_*` is set. `.env`, `profiles/`
 and `prompts/` are not in a backup. See [docs/runbooks/backup.md](docs/runbooks/backup.md).
 
 ## Profiles
