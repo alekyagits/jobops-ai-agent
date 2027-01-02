@@ -77,6 +77,13 @@ services:
       JOBOPS_MAIL_USER: ${JOBOPS_MAIL_USER:-}
       JOBOPS_MAIL_PASSWORD: ${JOBOPS_MAIL_PASSWORD:-}
       JOBOPS_MAIL_FOLDER: ${JOBOPS_MAIL_FOLDER:-INBOX}
+      # Emails the admin when a backup failed (JOB-169). The settings ask for the token with them,
+      # as in the app.
+      JOBOPS_SMTP_HOST: ${JOBOPS_SMTP_HOST:-}
+      JOBOPS_SMTP_PORT: ${JOBOPS_SMTP_PORT:-465}
+      JOBOPS_SMTP_USER: ${JOBOPS_SMTP_USER:-}
+      JOBOPS_SMTP_PASSWORD: ${JOBOPS_SMTP_PASSWORD:-}
+      JOBOPS_MCP_TOKEN: ${JOBOPS_MCP_TOKEN:-}
       # Close jobs whose own page says they are gone (JOB-166)
       JOBOPS_LINK_CHECK: ${JOBOPS_LINK_CHECK:-true}
       # Roles of the board check, read-only (JOB-150)

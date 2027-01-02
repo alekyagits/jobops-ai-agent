@@ -35,6 +35,9 @@ Every day at 06:30, at the start and when the inbox brought new jobs, it looks w
 jobs that no board checks are still there (JOB-166, ``jobops.links``). A page is opened at most
 every 12 hours, whatever asks for it.
 
+Every day at 07:00 it looks whether the nightly backup worked, and emails the admin if not (JOB-169,
+``jobops.backup_alert``).
+
 With ``JOBOPS_STATS_*`` it also publishes totals of the runs for a public page, at the start and
 after every run (JOB-153, ``jobops.public_stats``).
 
@@ -54,7 +57,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from functools import cache
 from zoneinfo import ZoneInfo
 
-from procrastinate import App, PsycopgConnector
+from procrastinate import App, PsycopgConnector, RetryStrategy
 from procrastinate.jobs import Status
 from procrastinate.periodic import MAX_DELAY
 from sqlalchemy import Engine, select, text
@@ -95,6 +98,8 @@ INBOX_ZONE = US_CENTRAL
 #: Before the morning run, so that the list is clean for it. The US evening run starts at the
 #: same time in winter: the worker does one job at a time, so one waits for the other.
 LINKS_CRON = "30 6 * * *"
+#: After a nightly backup, when people are awake to read the email.
+BACKUP_CRON = "0 7 * * *"
 #: The running checks leave a task alone for this long after its last queue event. That
 #: covers the moment between a job starting and its run row, and spaces out retries.
 INGEST_QUIET = timedelta(minutes=10)
@@ -195,6 +200,17 @@ async def check_job_links(timestamp: int = 0) -> int:
     from jobops.links import check_links
 
     return (await asyncio.to_thread(check_links, engine()))["closed"]
+
+
+@app.periodic(cron=BACKUP_CRON, periodic_id="backup", tzinfo=ZONE)
+@app.task(
+    name="backup.check", queueing_lock="backup", retry=RetryStrategy(max_attempts=5, wait=600)
+)
+async def check_backup(timestamp: int = 0) -> int:
+    """Email the admin when the database was not backed up. Returns how many emails were sent."""
+    from jobops.backup_alert import check_backups
+
+    return await asyncio.to_thread(check_backups, engine(), datetime.now(UTC))
 
 
 def last_slot(now: datetime) -> datetime:

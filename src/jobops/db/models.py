@@ -1050,6 +1050,16 @@ class LinkCheck(Base):
     person: Mapped[str | None] = mapped_column(String(16))
 
 
+class BackupRun(Base):
+    """A backup that worked, or the ``problem`` of one that did not (JOB-169)."""
+
+    __tablename__ = "backup_run"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    problem: Mapped[str | None] = mapped_column(Text)
+
+
 class InboxRun(Base):
     """One file of the inbox that was dealt with, and what it changed (JOB-150).
 

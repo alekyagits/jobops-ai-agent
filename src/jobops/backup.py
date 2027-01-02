@@ -4,6 +4,9 @@
 and uploads it when a bucket is set. ``make restore`` reads one into an **empty** database: it
 never drops or overwrites anything. Both use the Postgres tools inside the ``db`` container,
 so their version always matches the server and nothing has to be installed.
+
+The result goes into the database, and the worker emails the admin when a backup failed or is
+missing (``jobops.backup_alert``).
 """
 
 from __future__ import annotations
@@ -18,7 +21,9 @@ from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import SQLAlchemyError
 
+from jobops.backup_alert import record
 from jobops.bucket import Bucket, BucketError, bucket_from
 from jobops.retention import megabytes
 from jobops.settings import get_settings
@@ -212,6 +217,17 @@ def back_up(url: URL, folder: Path, bucket: Bucket | None, keep: int, now: datet
     print(f"kept the last {keep} days; deleted {here} old copies here, {there} in the bucket")
 
 
+def note(url: URL, now: datetime, problem: str | None = None) -> None:
+    """Tell ``jobops.backup_alert`` how it went. A backup counts also when this does not work."""
+    engine = create_engine(url)
+    try:
+        record(engine, now, problem)
+    except SQLAlchemyError as err:
+        print(f"the result was not noted in the database: {type(err).__name__}", file=sys.stderr)
+    finally:
+        engine.dispose()
+
+
 def show(folder: Path, bucket: Bucket | None) -> None:
     here = {p.name for p in folder.iterdir()} if folder.is_dir() else set[str]()
     there = set(bucket.names(PREFIX)) if bucket else set[str]()
@@ -249,7 +265,12 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input) -> No
     try:
         if a.command == "create":
             now = datetime.now(UTC).astimezone(settings.jobops_timezone)
-            back_up(url, FOLDER, bucket, settings.jobops_backup_keep_days, now)
+            try:
+                back_up(url, FOLDER, bucket, settings.jobops_backup_keep_days, now)
+            except (BackupError, BucketError) as err:
+                note(url, now, str(err))
+                raise
+            note(url, now)
         elif a.command == "list":
             show(FOLDER, bucket)
         else:

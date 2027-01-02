@@ -1,10 +1,11 @@
 # Runbook: Back up and restore the database
 
 - **Applies to:** Postgres (the `db` service), `make backup`, `make backups`, `make restore`
-- **Last checked:** 2026-12-23 (JOB-92)
+- **Last checked:** 2027-01-02 (JOB-169)
 
 ## Symptoms
 
+- An email says that the backup failed, or that there was none in the last 24 hours.
 - The disk or the server is lost, or the `pgdata` volume was deleted.
 - JobOps moves to another computer.
 - `make backup` or `make restore` fails.
@@ -36,6 +37,22 @@ make backups     # every backup, and whether it is here, in the bucket or both
 | `403 AccessDenied` | The key may not use this bucket | Give it read and write access to this bucket |
 | `404 NoSuchBucket` | Wrong bucket name or endpoint | Compare with the storage's page |
 | `database ... is not empty` | The target already has tables | Nothing was changed. Use `TO=another_name` |
+
+### The email about a failed backup
+
+`make backup` notes its result in the database. Every day at 07:00 (`JOBOPS_TIMEZONE`) the worker emails
+the admin when the last backup failed, or when none worked in the last 24 hours, such as when cron did
+not start it. It comes every day until a backup works. It needs `JOBOPS_SMTP_*`
+([sign-in](sign-in.md)) and an admin with an address. A database that was never backed up gives no
+email. Neither does a server, worker or database that is down.
+
+The reason is in the email and here, with the newest first:
+
+```sh
+docker compose exec db psql -U jobops -d jobops -c "SELECT at, problem FROM backup_run ORDER BY at DESC LIMIT 5;"
+```
+
+When nothing was noted for last night, look at the end of `backups/backup.log` and at `crontab -l`.
 
 After a failed upload the new backup is still in `backups/`, and nothing was deleted.
 

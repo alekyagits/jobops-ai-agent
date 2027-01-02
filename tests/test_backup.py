@@ -5,18 +5,24 @@ from __future__ import annotations
 import subprocess
 import uuid
 from collections.abc import Iterator, Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine, text
+import yaml
+from sqlalchemy import Engine, create_engine, delete, select, text, update
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from jobops import backup
+from jobops import backup, backup_alert
 from jobops.backup import BackupError, back_up, fetch, main, restore, show, too_old
+from jobops.backup_alert import check_backups, record
 from jobops.bucket import BucketError
-from jobops.db.models import Company
+from jobops.db.models import BackupRun, Company, User
+from jobops.outbox import Mail
+from jobops.settings import get_settings
 
 NOW = datetime(2026, 12, 23, 2, 30)
 NAME = "jobops-2026-12-23-023000.dump"
@@ -228,8 +234,6 @@ def test_the_list_says_where_each_backup_is(
 
 @pytest.fixture
 def commands(url: URL, tmp_path: Path, fake_tools: list[str], monkeypatch: pytest.MonkeyPatch):
-    from jobops.settings import get_settings
-
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     monkeypatch.setattr(backup, "FOLDER", tmp_path)
     get_settings.cache_clear()
@@ -267,3 +271,136 @@ def test_a_full_database_is_refused_before_the_question(commands: list[str]) -> 
         main(["restore", NAME], ask=ask)
     with pytest.raises(SystemExit, match="small letters"):
         main(["restore", NAME, "--to", 'x"; DROP'], ask=ask)
+
+
+# --- telling the admin (JOB-169) --------------------------------------------------
+
+
+@pytest.fixture
+def results(engine: Engine) -> Iterator[Engine]:
+    def wipe() -> None:
+        with Session(engine) as s:
+            s.execute(delete(BackupRun))
+            s.execute(update(User).where(User.name == "owner").values(email=None, is_admin=False))
+            s.commit()
+
+    wipe()
+    yield engine
+    wipe()
+
+
+@pytest.fixture
+def post(results: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Mail]]:
+    """Emails that are sent, to an admin with an address."""
+    with Session(results) as s:
+        s.execute(
+            update(User).where(User.name == "owner").values(email="a@example.com", is_admin=True)
+        )
+        s.commit()
+    for name, value in {
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_USER": "jobops@example.com",
+        "SMTP_PASSWORD": "x",
+        "MCP_TOKEN": "t" * 43,
+        "SECRET_KEY": "k" * 43 + "=",
+    }.items():
+        monkeypatch.setenv(f"JOBOPS_{name}", value)
+    get_settings.cache_clear()
+    sent: list[Mail] = []
+    monkeypatch.setattr(backup_alert, "send", lambda mail: sent.append(mail) or True)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    yield sent
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
+SEVEN = datetime(2027, 1, 3, 1, 30, tzinfo=UTC)  # 07:00 in India
+NIGHT = SEVEN - timedelta(hours=5)
+
+
+def test_a_backup_that_worked_is_no_news(results: Engine, post: list[Mail]) -> None:
+    assert check_backups(results, SEVEN) == 0  # never used
+    record(results, NIGHT - timedelta(days=1), "disk full")
+    record(results, NIGHT)
+    assert check_backups(results, SEVEN) == 0
+    assert post == []
+
+
+def test_a_failed_backup_is_told_every_day(results: Engine, post: list[Mail]) -> None:
+    record(results, NIGHT - timedelta(days=1))
+    record(results, NIGHT, "pg_dump failed: disk full")
+    assert [check_backups(results, SEVEN + timedelta(days=n)) for n in range(2)] == [1, 1]
+    assert post[0].to == "a@example.com"
+    assert "disk full" in post[0].text
+    assert "Last backup that worked: 02 January 2027, 02:00" in post[0].text
+
+
+def test_a_backup_that_never_started_is_told(results: Engine, post: list[Mail]) -> None:
+    record(results, NIGHT - timedelta(days=1))
+    assert check_backups(results, SEVEN) == 1
+    assert "not backed up in the last 24 hours" in post[0].text
+
+
+def test_an_email_that_is_not_sent_is_tried_again(
+    results: Engine, post: list[Mail], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record(results, NIGHT, "disk full")
+    monkeypatch.setattr(backup_alert, "send", lambda _mail: False)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    with pytest.raises(backup_alert.AlertNotSent):
+        check_backups(results, SEVEN)
+
+
+def test_without_email_it_is_only_logged(results: Engine, caplog: pytest.LogCaptureFixture) -> None:
+    record(results, NIGHT, "disk full")
+    assert check_backups(results, SEVEN) == 0
+    assert "disk full" in caplog.text
+    assert "nobody was told" in caplog.text
+
+
+def test_the_command_notes_how_it_went(
+    commands: list[str], results: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def noted() -> list[str | None]:
+        with Session(results) as s:
+            return list(s.scalars(select(BackupRun.problem).order_by(BackupRun.id)))
+
+    main(["create"])
+    assert noted() == [None]
+
+    def full(*_a: object, **_k: object) -> str:
+        raise BackupError("disk full")
+
+    monkeypatch.setattr(backup, "run_tool", full)
+    with pytest.raises(SystemExit, match="create failed: disk full"):
+        main(["create"])
+    assert noted() == [None, "disk full"]
+
+
+def test_a_backup_counts_when_it_cannot_be_noted(
+    commands: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def no_table(*_a: object) -> None:
+        raise SQLAlchemyError("no such table")
+
+    monkeypatch.setattr(backup, "record", no_table)
+    main(["create"])
+    assert len(list(tmp_path.iterdir())) == 1
+    assert "was not noted" in capsys.readouterr().err
+
+
+def test_the_worker_looks_every_morning() -> None:
+    from jobops import worker
+
+    registry: Any = worker.app.periodic_registry
+    crons = {task.task.name: task.cron for task in registry.periodic_tasks.values()}
+    assert crons["backup.check"] == "0 7 * * *"
+
+
+def test_the_worker_gets_what_the_email_settings_need() -> None:
+    """Or it would not start: the settings refuse email without the token and the key."""
+    compose = yaml.safe_load((Path(__file__).parents[1] / "compose.yaml").read_text("utf-8"))
+    given = set(compose["services"]["worker"]["environment"])
+    for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "MCP_TOKEN", "SECRET_KEY"):
+        assert f"JOBOPS_{name}" in given
