@@ -77,7 +77,7 @@ make test         # pytest
 make test-browser # the app in a real browser (Playwright)
 ```
 
-CI adds four gates on top:
+CI adds five gates on top:
 
 - **Lockfile:** `uv lock --check` in the `lint` job. After changing dependencies in
   `pyproject.toml`, run `uv lock` and commit `uv.lock` with it.
@@ -92,10 +92,29 @@ CI adds four gates on top:
 - **Browser:** the `browser` job signs in, searches, tracks and chats in a real browser. Give a
   new page script a test there; keep everything else in the faster `make test`.
 
+- **Docs:** the `docs` job fails when a pull request changes the app and no `.md` file; see
+  [Docs](#docs).
+
 New code needs type hints and tests. Keep secrets and personal data out of commits;
 gitleaks will stop most mistakes, but not all.
 
 ## Docs
+
+Docs are part of a change, and a change is done only when every `.md` file is still true. Search them
+for what you changed (names, settings, commands, numbers), and update in the same pull request:
+
+| What changed | Update |
+| --- | --- |
+| A feature, page, button, setting or command | `README.md`, and `.env.example` for a setting |
+| A job source | `README.md` and the [source contract](docs/runbooks/source-contract.md) runbook |
+| How to run, fix or recover something | its runbook, and the [index](docs/runbooks/README.md) |
+| A decision that is hard to reverse | a new decision record; an old one is replaced, not rewritten |
+| Checks, branches or the way of working | this file |
+| Where it runs, who can reach it, how secrets are kept | [`SECURITY.md`](SECURITY.md) |
+
+If nothing needs an update, say why on a line of a commit message:
+`Docs: none, the page looks the same`. `tests/test_docs.py` also fails when the docs name a command,
+module or file that does not exist, or leave out a setting or a job source.
 
 - Architecture decisions: [`docs/adr/`](docs/adr/)
 - Runbooks: [`docs/runbooks/`](docs/runbooks/)
