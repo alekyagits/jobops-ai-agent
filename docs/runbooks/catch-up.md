@@ -1,13 +1,14 @@
 # Runbook: A scheduled run was missed
 
 - **Applies to:** `jobops.worker`, catch-up runs
-- **Last checked:** 2026-12-20
+- **Last checked:** 2027-01-02
 
 ## Symptoms
 
-- No run for the 08:00, 13:00 or 19:00 IST slot in the `run` table, or on the dashboard under
-  **Last runs**.
-- **Last good run** on the dashboard is more than 13 hours ago.
+- No run for a slot in the `run` table, or on the dashboard under **Last runs**. The slots are
+  08:00, 13:00 and 19:00 IST, and the same times in US Central time: 19:30, 00:30 and 06:30 IST,
+  or an hour earlier during US daylight saving.
+- **Last good run** on the dashboard is more than 7 hours ago.
 
 Runs only happen while Docker Desktop and the worker are up. A computer that is off at a slot
 misses it; that is expected, and catch-up is how it is made good.
@@ -39,6 +40,7 @@ minutes before the next one.
    | --- | --- |
    | `missed the 19:00 IST run: queued one catch-up run` | Catch-up is queued or running |
    | `run 21 was interrupted: marked failed` | A run was cut off; catch-up follows if needed |
+   | `missed the 13:00 CST run: ...` | The same, for a slot in US Central time (`CDT` in summer) |
    | `3 runs failed since ...: not catching up` | Runs keep failing: see the worker logs and [source failures](source-failures.md) |
    | `catch-up is off (JOBOPS_CATCH_UP=false)` | Turned off in `.env` |
    | `the check for missed runs failed` | Usually the database was not ready; it tries again in a minute |
@@ -66,8 +68,8 @@ the worker stops a run halfway (see the
 docker compose exec db psql -U jobops -d jobops -c "SELECT id, trigger, started_at FROM run WHERE status = 'running';"
 ```
 
-No rows: safe. A row: wait for it to finish, usually within 3 minutes. Avoid the minutes
-just after 08:00, 13:00 and 19:00 IST, and just after Docker Desktop starts, when catch-up
+No rows: safe. A row: wait for it to finish, usually within 10 minutes. Avoid the minutes
+just after a slot (see [Symptoms](#symptoms)), and just after Docker Desktop starts, when catch-up
 may begin. The same goes for the first minutes after the computer wakes.
 
 ## Verify

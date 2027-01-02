@@ -54,7 +54,7 @@
       "id": 1,
       "title": "Last good run",
       "type": "stat",
-      "description": "Time since a run ended as succeeded or partial. Runs are at 08:00, 13:00 and 19:00 IST, so up to 13 hours is normal overnight.",
+      "description": "Time since a run ended as succeeded or partial. Runs are at 08:00, 13:00 and 19:00, in India and in US Central time, so up to 6 hours is normal.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

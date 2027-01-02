@@ -50,6 +50,9 @@ DAYS = 30
 ON_TIME = timedelta(minutes=15)
 #: A slot counts as missed only after this long: its run may be going, or be tried again.
 DUE_AFTER = timedelta(minutes=30)
+#: Slots outside the main time zone (the US ones) count from this day on. Before it they did
+#: not run, and would all show as missed.
+OTHER_ZONES_SINCE = date(2027, 1, 9)
 #: A run that found jobs, even if some sources had errors.
 GOOD = ("succeeded", "partial")
 
@@ -62,7 +65,9 @@ class RunFacts:
 
 
 def collect(engine: Engine, settings: Settings, slots: Sequence[time], now: datetime) -> Any:
-    """Everything that is published. Runs started by hand are left out of the days."""
+    """Everything that is published. Runs started by hand are left out of the days.
+
+    ``slots`` carry their time zones; all are published as times in ``JOBOPS_TIMEZONE``."""
     zone = settings.jobops_timezone
     first = now.astimezone(zone).date() - timedelta(days=DAYS - 1)
     with Session(engine) as s:
@@ -93,7 +98,7 @@ def collect(engine: Engine, settings: Settings, slots: Sequence[time], now: date
     return {
         "version": VERSION,
         "published_at": _utc(now),
-        "schedule": {"timezone": str(zone), "slots": [f"{slot:%H:%M}" for slot in slots]},
+        "schedule": {"timezone": str(zone), "slots": _times(slots, zone, now)},
         "last_good_run_at": _utc(good) if good else None,
         "latest_run": latest_run,
         "sources": {
@@ -103,6 +108,12 @@ def collect(engine: Engine, settings: Settings, slots: Sequence[time], now: date
         "ranking": ranking,
         "days": days(runs, oldest, slots, zone, now),
     }
+
+
+def _times(slots: Sequence[time], zone: ZoneInfo, now: datetime) -> list[str]:
+    """When the slots are in ``zone`` today: US daylight saving moves some of them."""
+    today = now.astimezone(zone).date()
+    return sorted(f"{datetime.combine(today, slot).astimezone(zone):%H:%M}" for slot in slots)
 
 
 def _latest_run(s: Session, run: Run, profiles: Sequence[int]) -> dict[str, Any]:
@@ -169,10 +180,19 @@ def days(
 
     A run belongs to the last slot before it. A slot is on time when its first run was the
     scheduled one and worked, caught up when a later or a late one did, and missed otherwise.
-    Slots before the first run ever, or not due yet, are not counted."""
+    Slots before the first run ever, or not due yet, are not counted. Each slot counts for
+    its date in ``zone``."""
     today = now.astimezone(zone).date()
     dates = [today - timedelta(days=back) for back in range(DAYS - 1, -1, -1)]
-    starts = [datetime.combine(day, slot, zone) for day in dates for slot in slots]
+    # The evening slot of another zone can be on the next date here, or on the one before
+    around = [dates[0] - timedelta(days=1), *dates, today + timedelta(days=1)]
+    starts = sorted(
+        start
+        for day in around
+        for slot in slots
+        if slot.tzinfo == zone or day >= OTHER_ZONES_SINCE
+        if (start := datetime.combine(day, slot).astimezone(zone)).date() in dates
+    )
     by_slot: dict[datetime, list[RunFacts]] = defaultdict(list)
     for run in sorted(runs, key=lambda r: r.started_at):
         before = [start for start in starts if start <= run.started_at]

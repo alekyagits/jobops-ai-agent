@@ -5,7 +5,7 @@ United States, scores each one against your profile and says why, tracks your ap
 tailors your resume to a job. It runs on your own computer or on a small server, for one person or
 several.
 
-- **Collects** jobs three times a day from company career sites and two remote job boards (Himalayas
+- **Collects** jobs six times a day from company career sites and two remote job boards (Himalayas
   and We Work Remotely), and from Adzuna if you switch it on.
 - **Scores** every job from 0 to 100 by rules, and the best ones again with a language model.
 - **Tracks** each application through six stages, with follow-up reminders and a weekly goal. It can
@@ -194,9 +194,11 @@ off in the watchlist close at once. Each run's counts include `closed`.
 
 ### Scheduler
 
-The `worker` service runs ingestion at **08:00, 13:00 and 19:00 IST** (Procrastinate
-periodic task). These are India times on any server, even one whose clock is in UTC; set
-`JOBOPS_TIMEZONE` (for example `Europe/London`) for another time zone. When it starts after a missed
+The `worker` service runs ingestion six times a day (Procrastinate periodic tasks): at **08:00,
+13:00 and 19:00 IST**, and at **08:00, 13:00 and 19:00 US Central time**. In India the US runs are
+at 19:30, 00:30 and 06:30, and an hour earlier during US daylight saving (March to November).
+The times do not depend on the server's clock. `JOBOPS_TIMEZONE` (for example `Europe/London`)
+moves the first three to another time zone; the US runs stay. When it starts after a missed
 slot (the computer was off), it queues exactly one catch-up run. A running worker also checks the clock every minute, so a slot missed
 while the computer slept is caught up soon after it wakes. If the worker was killed during a
 run, it marks that run failed at its next start and catches up, with at most 3 runs per

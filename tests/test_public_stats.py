@@ -96,6 +96,21 @@ def test_a_run_after_midnight_belongs_to_the_evening_before() -> None:
     assert found[-1]["state"] == "no_data"  # nothing was due yet today
 
 
+def test_the_us_slots_count_from_their_first_day() -> None:
+    def count(day: int) -> dict[str, Any]:
+        now = datetime(2027, 1, day, 23, tzinfo=INDIA)
+        runs = [
+            RunFacts(datetime(2027, 1, day, hour, minute, tzinfo=INDIA), "succeeded", "scheduled")
+            for hour, minute in ((6, 30), (8, 0), (13, 0), (19, 0), (19, 30))
+        ]
+        return days(runs, OLD, SLOTS, INDIA, now)[-1]
+
+    before, first, then = count(8), count(9), count(10)
+    assert (before["on_time"], before["missed"]) == (3, 0)
+    assert (first["on_time"], first["missed"]) == (4, 0)  # 08:00 CST is 19:30 in India
+    assert (then["on_time"], then["missed"]) == (5, 1)  # nothing ran at 00:30, 13:00 CST
+
+
 def test_days_before_the_first_run_have_no_data() -> None:
     found = days([ran(13)], at(29, 13), SLOTS, INDIA, NOW)
     assert len(found) == 30
@@ -262,7 +277,7 @@ def test_nothing_private_is_published(filled: Engine) -> None:
     }
     assert found["schedule"] == {
         "timezone": "Asia/Kolkata",
-        "slots": ["08:00", "13:00", "19:00"],
+        "slots": ["00:30", "06:30", "08:00", "13:00", "19:00", "19:30"],  # with the US ones
     }
 
 

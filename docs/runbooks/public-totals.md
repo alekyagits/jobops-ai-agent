@@ -5,7 +5,8 @@
 
 JobOps is private, so a public page cannot ask it anything. The worker writes one file,
 `jobops-stats.json`, to a public bucket when it starts and after every scheduled or catch-up run.
-The page reads that file.
+The page reads that file. The times of the runs in it are all in `JOBOPS_TIMEZONE`, also those of the
+US Central runs, which count in the last 30 days from 9 January 2027 on.
 
 Everyone can read it. It holds counts and times: the latest run, how many sources work, how good
 the ranking is, and how the runs of the last 30 days went. It never holds a job, a company, an
